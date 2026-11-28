@@ -30,6 +30,7 @@ extern "C" {
 #include "thumbnailprovider.h"
 #include "context.h"
 #include "stallwatch.h"
+#include "hwdecode.h"
 #include "recordersecrets.h"
 #include "eventfilter.h"
 #include "clipboard.h"
@@ -560,6 +561,20 @@ int main(int argc, char *argv[])
     auto *thumbnailProvider = new ThumbnailProvider();
     qmlRegisterSingletonInstance("CCTV_Viewer.Utils", 1, 0, "ThumbnailProvider", thumbnailProvider);
     engine.addImageProvider(QStringLiteral("thumbnail"), new ThumbnailImageProvider(thumbnailProvider));
+
+    // Probe before the first live tile. Off skips it. A stuck driver is abandoned after two seconds.
+    auto *hwDecode = new HwDecode();
+    QString hardwareDecode = QStringLiteral("auto");
+    if (Context::config()) {
+        QSettings hwSettings(Context::config()->fileName(), QSettings::IniFormat);
+        hardwareDecode = hwSettings.value(QStringLiteral("hardwareDecode"), QStringLiteral("auto")).toString();
+    }
+    if (hardwareDecode == QLatin1String("auto"))
+        hwDecode->probe();
+    else
+        fprintf(stderr, "Hardware decode: off\n");
+        fflush(stderr);
+    qmlRegisterSingletonInstance("CCTV_Viewer.Core", 1, 0, "HwDecode", hwDecode);
 
     engine.addImportPath(":/src/imports");
     const QUrl url(QStringLiteral("qrc:/src/RootWindow.qml"));

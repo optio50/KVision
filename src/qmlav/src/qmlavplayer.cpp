@@ -1,4 +1,5 @@
 #include "qmlavplayer.h"
+#include "qmlavhwoutput.h"
 #include <QDateTime>
 #include <QDebug>
 #include <QImage>
@@ -110,6 +111,11 @@ void QmlAVPlayer::stop()
         delete m_demuxer;
         m_demuxer = nullptr;
     }
+    {
+        QMutexLocker lock(&m_liveVideoMutex);
+        m_liveVideo.take();
+    }
+    m_hardwareRejectSent = false;
     // The stream is gone, so is its codec (this also covers the early return just below).
     setVideoCodec(QString());
     
@@ -205,26 +211,34 @@ void QmlAVPlayer::frameHandler(const std::shared_ptr<QmlAVFrame> frame)
                                << ')';
                     if (!m_videoSurface->start(f)) {
                         logDebug() << "Error starting the video surface presenting frames. Waiting for surface to release.";
+                        if (qvf.handleType() == QAbstractVideoBuffer::GLTextureHandle && !m_hardwareRejectSent) {
+                            m_hardwareRejectSent = true;
+                            rejectHardware();
+                        }
                         return;
-                    }
-
-                    if (m_videoSurface->present(qvf)) {
-                        m_fpsCounter++;
-                        noteFramePresented();
                     }
 
                     setHasVideo(true);
                 }
 
                 if (m_videoSurface->isActive()) {
-                    if (m_videoSurface->present(qvf)) {
+                    const bool presented = m_videoSurface->present(qvf);
+                    const bool glRejected = qvf.handleType() == QAbstractVideoBuffer::GLTextureHandle
+                            && (!presented || (vf->videoDecoder() && vf->videoDecoder()->hwOutput()
+                                               && vf->videoDecoder()->hwOutput()->handleFailed()));
+                    if (presented && !glRejected) {
                         m_fpsCounter++;
                         noteFramePresented();
                         if (!m_hasVideo) {
                             setHasVideo(true);
                         }
                     } else {
-                        m_videoSurface->stop();
+                        if (glRejected && !m_hardwareRejectSent) {
+                            m_hardwareRejectSent = true;
+                            rejectHardware();
+                        } else if (!presented) {
+                            m_videoSurface->stop();
+                        }
                     }
                 }
 
@@ -350,6 +364,46 @@ void QmlAVPlayer::setSource(QmlAVPropertyType<QUrl> source)
     emit sourceChanged(source);
 }
 
+void QmlAVPlayer::enqueueFrame(const std::shared_ptr<QmlAVFrame> &frame)
+{
+    if (!frame)
+        return;
+
+    // The decoder thread calls this. Live video keeps the newest frame and posts
+    // one flush. Audio and file playback are posted as they arrive.
+    if (!coalesceLiveVideo(frame->type() == QmlAVFrame::TypeVideo, frame->realTime())) {
+        const std::shared_ptr<QmlAVFrame> deliver = frame;
+        QMetaObject::invokeMethod(this, [this, deliver]() { frameHandler(deliver); }, Qt::QueuedConnection);
+        return;
+    }
+
+    bool schedule = false;
+    {
+        QMutexLocker lock(&m_liveVideoMutex);
+        schedule = m_liveVideo.push(frame);
+    }
+    if (schedule)
+        QMetaObject::invokeMethod(this, [this]() { flushLiveVideo(); }, Qt::QueuedConnection);
+}
+
+void QmlAVPlayer::flushLiveVideo()
+{
+    std::shared_ptr<QmlAVFrame> frame;
+    {
+        QMutexLocker lock(&m_liveVideoMutex);
+        std::optional<std::shared_ptr<QmlAVFrame>> taken = m_liveVideo.take();
+        if (taken)
+            frame = std::move(*taken);
+    }
+    if (frame)
+        frameHandler(frame);
+}
+
+void QmlAVPlayer::rejectHardware()
+{
+    QMetaObject::invokeMethod(this, [this]() { emit hardwareRejected(); }, Qt::QueuedConnection);
+}
+
 void QmlAVPlayer::noteFramePresented()
 {
     if (!m_framePresented)
@@ -374,6 +428,17 @@ void QmlAVPlayer::setMuted(QmlAVPropertyType<bool> muted)
     }
 
     emit mutedChanged(muted);
+}
+
+void QmlAVPlayer::setDecodeAudio(QmlAVPropertyType<bool> decodeAudio)
+{
+    if (m_decodeAudio == decodeAudio)
+        return;
+
+    m_decodeAudio = decodeAudio;
+    if (m_demuxer)
+        m_demuxer->setDecodeAudio(decodeAudio);
+    emit decodeAudioChanged(decodeAudio);
 }
 
 void QmlAVPlayer::releaseAudioOutput()
@@ -429,8 +494,11 @@ bool QmlAVPlayer::load()
 {
     if (!m_demuxer && m_source.isValid()) {
         m_demuxer = new QmlAVDemuxer();
+        m_demuxer->setDecodeAudio(m_decodeAudio);
 
-        connect(m_demuxer, &QmlAVDemuxer::frameFinished, this, &QmlAVPlayer::frameHandler, Qt::QueuedConnection);
+        connect(m_demuxer, &QmlAVDemuxer::frameFinished, this,
+                [this](const std::shared_ptr<QmlAVFrame> &frame) { enqueueFrame(frame); },
+                Qt::DirectConnection);
         connect(m_demuxer, &QmlAVDemuxer::playbackStateChanged, this, &QmlAVPlayer::setPlaybackState, Qt::QueuedConnection);
         connect(m_demuxer, &QmlAVDemuxer::mediaStatusChanged, this, &QmlAVPlayer::setStatus, Qt::QueuedConnection);
 

@@ -4,17 +4,22 @@
 #include "qmlavframe.h"
 #include "qmlavhwoutput.h"
 
+#include <QByteArray>
+
+#include <mutex>
+
 extern "C" {
 #include <libavformat/avformat.h>
 #include <libavcodec/avcodec.h>
 #include <libavutil/hwcontext.h>
+#include <libswscale/swscale.h>
 }
 
 #define PACKETS_LIMIT 64
 #define VIDEO_FRAMES_LIMIT 8
 #define AUDIO_FRAMES_LIMIT 32
 
-QmlAVDecoder::QmlAVDecoder(QmlAVMediaContextHolder *context, Type type)
+QmlAVDecoder::QmlAVDecoder(QmlAVMediaContextHolder *context, Type type, bool startThread)
     : m_avCodecCtx(nullptr)
     , m_type(type)
     , m_context(context)
@@ -23,7 +28,8 @@ QmlAVDecoder::QmlAVDecoder(QmlAVMediaContextHolder *context, Type type)
 {
     qRegisterMetaType<std::shared_ptr<QmlAVFrame>>();
 
-    m_thread = m_threadTask.getLiveController();
+    if (startThread)
+        m_thread = m_threadTask.getLiveController();
     m_threadTask.argsQueue()->setProducerLimit(PACKETS_LIMIT);
 }
 
@@ -65,12 +71,21 @@ bool QmlAVDecoder::open(const AVStream *avStream, const QmlAVOptions &avOptions)
         ret = avcodec_open2(m_avCodecCtx, codec, opts);
         if (ret  < 0) {
             logWarning() << QString("Unable initialize codec context: \"%1\" (%2)").arg(av_err2str(ret)).arg(ret);
+            // The codec refused the hardware device. Drop it and open the same stream in software, once.
+            if (retryWithoutHardware()) {
+                avcodec_free_context(&m_avCodecCtx);
+                return open(avStream, avOptions);
+            }
             return false;
         }
 
         logDebug() << "avcodec_open2() options ignored: " << QmlAV::Quote << opts.toString();
 
         m_avStream = avStream;
+
+        // Audio leaves this until the tile wants sound. Video already started it.
+        if (!m_thread.isRunning())
+            m_thread = m_threadTask.getLiveController();
 
         return true;
     }
@@ -176,9 +191,89 @@ QmlAVVideoDecoder::QmlAVVideoDecoder(QmlAVMediaContextHolder *context)
 
 QmlAVVideoDecoder::~QmlAVVideoDecoder()
 {
+    if (m_swsCtx) {
+        sws_freeContext(m_swsCtx);
+        m_swsCtx = nullptr;
+    }
     if (m_avCodecCtx) {
         av_buffer_unref(&m_avCodecCtx->hw_device_ctx);
     }
+}
+
+namespace {
+QMutex g_sharedVaapiMutex;
+AVBufferRef *g_sharedVaapi = nullptr;
+}
+
+void QmlAVVideoDecoder::prepareVaapiDisplay()
+{
+    // libva reads this when the VA display is opened. iHD's X11 vaPutSurface
+    // rejects every pixmap with invalid parameter if that open used DRI3.
+    // The DRI2 open accepts the same pixmap and the same BT.601 flag.
+    // Qt's own GL does not read this variable.
+    static std::once_flag once;
+    std::call_once(once, []() {
+        if (qEnvironmentVariableIsSet("LIBVA_DRI3_DISABLE"))
+            return;
+        qputenv("LIBVA_DRI3_DISABLE", QByteArray("1"));
+    });
+}
+
+void QmlAVVideoDecoder::setSharedVaapiDevice(AVBufferRef *device)
+{
+    QMutexLocker lock(&g_sharedVaapiMutex);
+    av_buffer_unref(&g_sharedVaapi);
+    if (device)
+        g_sharedVaapi = av_buffer_ref(device);
+}
+
+AVBufferRef *QmlAVVideoDecoder::sharedVaapiDevice()
+{
+    QMutexLocker lock(&g_sharedVaapiMutex);
+    if (!g_sharedVaapi)
+        return nullptr;
+    return av_buffer_ref(g_sharedVaapi);
+}
+
+AVFramePtr QmlAVVideoDecoder::scaleFrame(const AVFrame *src, int srcFormat, int dstFormat)
+{
+    AVFramePtr out;
+    if (!src)
+        return out;
+
+    QMutexLocker lock(&m_swsMutex);
+    m_swsCtx = sws_getCachedContext(m_swsCtx,
+                                    src->width, src->height, static_cast<AVPixelFormat>(srcFormat),
+                                    src->width, src->height, static_cast<AVPixelFormat>(dstFormat),
+                                    SWS_BILINEAR,
+                                    nullptr, nullptr, nullptr);
+    if (!m_swsCtx)
+        return out;
+
+    out->width = src->width;
+    out->height = src->height;
+    out->format = dstFormat;
+    if (av_frame_get_buffer(out, FFMPEG_ALIGNMENT) < 0)
+        return {};
+
+    sws_scale(m_swsCtx, src->data, src->linesize, 0, src->height, out->data, out->linesize);
+    return out;
+}
+
+bool QmlAVVideoDecoder::retryWithoutHardware()
+{
+    if (m_hwRetried || m_forceSoftware)
+        return false;
+    if (!m_avCodecCtx || !m_avCodecCtx->hw_device_ctx)
+        return false;
+
+    m_hwRetried = true;
+    m_forceSoftware = true;
+    m_hwOutput.reset();
+    const char *codecName = avcodec_get_name(m_avCodecCtx->codec_id);
+    logWarning() << QString("Hardware decode was refused for %1. Opening the software decoder.")
+                    .arg(QString::fromLatin1(codecName ? codecName : "video"));
+    return true;
 }
 
 bool QmlAVVideoDecoder::initVideoDecoder(const QmlAVOptions &avOptions)
@@ -188,6 +283,11 @@ bool QmlAVVideoDecoder::initVideoDecoder(const QmlAVOptions &avOptions)
     }
 
     m_avCodecCtx->get_format = negotiatePixelFormatCb;
+
+    if (m_forceSoftware) {
+        m_hwOutput.reset();
+        return true;
+    }
 
     AVHWDeviceType avHWDeviceType = avOptions.avHWDeviceType();
     if (avHWDeviceType != AV_HWDEVICE_TYPE_NONE) {
@@ -200,7 +300,22 @@ bool QmlAVVideoDecoder::initVideoDecoder(const QmlAVOptions &avOptions)
             opts.set("connection_type", "x11");
         }
 
+        // The probe already opened one VAAPI device. A tile that asked for VAAPI shares it
+        // and still keeps its own GLX output. Any other device type opens its own.
+        if (avHWDeviceType == AV_HWDEVICE_TYPE_VAAPI) {
+            if (AVBufferRef *shared = sharedVaapiDevice()) {
+                if (!m_hwOutput) {
+                    av_buffer_unref(&shared);
+                    logWarning() << "VAAPI has no GLX output. Using software decoding.";
+                    return true;
+                }
+                m_avCodecCtx->hw_device_ctx = shared;
+                return true;
+            }
+        }
+
         // TODO: Use parameters to initialize the HW device. See ffmpeg_hw.c (-hwaccel_device, -init_hw_device options)
+        prepareVaapiDisplay();
         if (av_hwdevice_ctx_create(&avHWDeviceCtx, avHWDeviceType, nullptr, opts, 0) < 0) {
             logWarning() << "Failed to create specified HW device - falling back to software decoding";
             m_hwOutput.reset();
@@ -310,7 +425,7 @@ const std::shared_ptr<QmlAVFrame> QmlAVVideoDecoder::makeFrame(const AVFramePtr 
 }
 
 QmlAVAudioDecoder::QmlAVAudioDecoder(QmlAVMediaContextHolder *context)
-    : QmlAVDecoder(context)
+    : QmlAVDecoder(context, TypeUnknown, false)
 {
     m_frameQueueLimit.setLimit(AUDIO_FRAMES_LIMIT);
 }

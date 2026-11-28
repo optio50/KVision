@@ -17,6 +17,7 @@ foreach (ITEM ${QT_LINK_DEPENDENCIES})
     target_link_libraries(${BUILD_TARGET} PRIVATE Qt${QT_VERSION_MAJOR}::${ITEM})
 endforeach()
 target_link_libraries(${BUILD_TARGET} PRIVATE ${QMLAV_LINK_DEPENDENCIES})
+target_include_directories(${BUILD_TARGET} PRIVATE "${CMAKE_SOURCE_DIR}/src")
 
 gtest_add_tests(TARGET ${BUILD_TARGET})
 

@@ -3715,6 +3715,39 @@ FocusScope {
                                 anchors.fill: parent
                                 spacing: 12
 
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 4
+
+                                    Text {
+                                        text: qsTr("Hardware decode")
+                                        color: "white"
+                                        font.pixelSize: 11
+                                    }
+
+                                    ComboBox {
+                                        id: hardwareDecodeCombo
+                                        Layout.fillWidth: true
+                                        model: [qsTr("Auto"), qsTr("Off")]
+                                        currentIndex: generalSettings.hardwareDecode === "auto" ? 0 : 1
+                                        onActivated: generalSettings.hardwareDecode = index === 0 ? "auto" : "off"
+                                    }
+
+                                    Text {
+                                        text: qsTr("Auto uses this computer's graphics chip when it answers. Off is the software decoder. A camera that cannot use the chip stays on software.")
+                                        color: "#8898a6"
+                                        font.pixelSize: 11
+                                        Layout.fillWidth: true
+                                        wrapMode: Text.WordWrap
+                                    }
+                                }
+
+                                Rectangle {
+                                    Layout.fillWidth: true
+                                    height: 1
+                                    color: "#2a3540"
+                                }
+
                                 CheckBox {
                                     id: activateMediaChangesCheckbox
                                     text: qsTr("LNG_00231")

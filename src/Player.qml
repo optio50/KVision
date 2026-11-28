@@ -137,7 +137,17 @@ FocusScope {
     }
 
     property var avOptions: ({})
+    property bool hardwareDecodeRejected: false
     property bool ignoreGlobalAVFormatOptions: false
+
+    function applyHardwareDecode(avOpts, setting, rejected) {
+        if (rejected)
+            return avOpts;
+        if (typeof HwDecode === "undefined")
+            return avOpts;
+        var decided = HwDecode.optionsFor(setting, avOpts);
+        return decided || avOpts;
+    }
     property int index: -1
     property bool isFullScreen: false
     property var layoutModel: null
@@ -2318,6 +2328,7 @@ FocusScope {
 
             autoLoad: false
             property bool isSubStreamOfPlayer: false
+            decodeAudio: root.volume > 0 && !(typeof generalSettings !== "undefined" && generalSettings.disableAudio)
 
             avOptions: {
                 var avOpts = {};
@@ -2337,8 +2348,12 @@ FocusScope {
                 }
                 if (root.aacRepairLive)
                     avOpts["rtsp_transport"] = "tcp";
+                var hwSetting = (typeof generalSettings !== "undefined") ? generalSettings.hardwareDecode : "off";
+                avOpts = root.applyHardwareDecode(avOpts, hwSetting, root.hardwareDecodeRejected);
                 return avOpts;
             }
+
+            onHardwareRejected: root.hardwareDecodeRejected = true
 
             onStatusChanged: {
                 handlePlayerStatus(1, status);
@@ -2369,6 +2384,7 @@ FocusScope {
 
             autoLoad: false
             property bool isSubStreamOfPlayer: false
+            decodeAudio: root.volume > 0 && !(typeof generalSettings !== "undefined" && generalSettings.disableAudio)
 
             avOptions: {
                 var avOpts2 = {};
@@ -2388,8 +2404,12 @@ FocusScope {
                 }
                 if (root.aacRepairLive)
                     avOpts2["rtsp_transport"] = "tcp";
+                var hwSetting2 = (typeof generalSettings !== "undefined") ? generalSettings.hardwareDecode : "off";
+                avOpts2 = root.applyHardwareDecode(avOpts2, hwSetting2, root.hardwareDecodeRejected);
                 return avOpts2;
             }
+
+            onHardwareRejected: root.hardwareDecodeRejected = true
 
             onStatusChanged: {
                 handlePlayerStatus(2, status);

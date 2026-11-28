@@ -80,6 +80,9 @@ public:
 
     void load(const QUrl &url, const QmlAVOptions &avOptions);
     void start();
+    // The tile's volume. False discards audio packets and leaves a decoder that
+    // is already running unfed. The picture stays open either way.
+    void setDecodeAudio(bool decodeAudio);
 
     const auto &clock() const { return m_context->clock; }
     int64_t startTime() const;
@@ -87,7 +90,8 @@ public:
     QVariantMap stat() const;
     qint64 bytesRead() const { return m_bytesRead.load(std::memory_order_relaxed); }
     bool hasVideo() const { return m_context && m_context->videoDecoder && m_context->videoDecoder->isOpen(); }
-    bool hasAudio() const { return m_context && m_context->audioDecoder && m_context->audioDecoder->isOpen(); }
+    // True when the stream has an audio track, including while that decoder is closed.
+    bool hasAudio() const { return m_audioStreamIndex.load(std::memory_order_relaxed) >= 0; }
     QString videoCodec() const { return (m_context && m_context->videoDecoder) ? m_context->videoDecoder->codecLabel() : QString(); }
 
 signals:
@@ -101,6 +105,7 @@ protected:
     bool isRealTime(QUrl url) const;
     bool isLoaded() const { return m_context->videoDecoder->isOpen() || m_context->audioDecoder->isOpen(); }
     void initDecoders(const QmlAVOptions &avOptions);
+    void openAudioDecoder();
 
     void frameHandler(const std::shared_ptr<QmlAVFrame> frame);
     
@@ -111,6 +116,10 @@ private:
     QmlAVThreadLiveController<QmlAVLoopController> m_demuxerThread;
 
     std::atomic<qint64> m_bytesRead{0};
+    std::atomic<bool> m_decodeAudio{true};
+    std::atomic<int> m_audioStreamIndex{-1};
+    std::atomic<bool> m_audioOpenAttempted{false};
+    QmlAVOptions m_audioOptions;
     std::atomic<bool> m_closing{false};
     std::atomic<bool> m_streamsCounted{false}; // pairs with the dtor: a counted demuxer is uncounted exactly once
     std::shared_ptr<QmlAVMediaContextHolder> m_context;

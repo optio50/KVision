@@ -274,6 +274,9 @@ ApplicationWindow {
         property string snapshotPath: ""
         property string videoPath: ""
         property bool disableAudio: false
+        // This computer only. "auto" asks the graphics chip, "off" stays on software.
+        // Anything else is left as written and does not turn hardware decode on.
+        property string hardwareDecode: "auto"
         property bool disableTalk: false
         // The browser KVision opens web pages in: "" = the system default, "id:<launcher>.desktop", or "cmd:<command>".
         property string webBrowserChoice: ""
@@ -705,6 +708,10 @@ ApplicationWindow {
             var diskDisableAudio = Context.readSetting("", "disableAudio", false);
             if (generalSettings.disableAudio !== diskDisableAudio) {
                 generalSettings.disableAudio = diskDisableAudio;
+            }
+            var diskHardwareDecode = String(Context.readSetting("", "hardwareDecode", "auto"));
+            if (generalSettings.hardwareDecode !== diskHardwareDecode) {
+                generalSettings.hardwareDecode = diskHardwareDecode;
             }
             var diskTargetHold = parseInt(Context.readSetting("", "targetHoldSeconds", 10));
             if (!(diskTargetHold >= 3 && diskTargetHold <= 30)) diskTargetHold = 10;
@@ -2800,6 +2807,7 @@ ApplicationWindow {
         Context.writeSetting("", "snapshotPath", generalSettings.snapshotPath);
         Context.writeSetting("", "videoPath", generalSettings.videoPath);
         Context.writeSetting("", "disableAudio", generalSettings.disableAudio);
+        Context.writeSetting("", "hardwareDecode", generalSettings.hardwareDecode);
         Context.writeSetting("", "webBrowserChoice", generalSettings.webBrowserChoice);
         Context.writeSetting("", "disableTalk", generalSettings.disableTalk);
         Context.writeSetting("", "showTargetIndicator", generalSettings.showTargetIndicator);

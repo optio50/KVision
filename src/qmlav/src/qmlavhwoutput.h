@@ -25,6 +25,8 @@ public:
     virtual QmlAVPixelFormat pixelFormat() const = 0;
     virtual QAbstractVideoBuffer::HandleType handleType() const = 0;
     virtual QVariant handle(const AVFramePtr &avFrame) = 0;
+    // True after the output could not turn a frame into a texture. Stays set.
+    virtual bool handleFailed() const { return false; }
 };
 
 #if defined(__linux__) && !defined(__ANDROID__)
@@ -41,12 +43,19 @@ public:
     QmlAVPixelFormat pixelFormat() const override { return AV_PIX_FMT_BGR32; }
     QAbstractVideoBuffer::HandleType handleType() const override { return QAbstractVideoBuffer::GLTextureHandle; }
     QVariant handle(const AVFramePtr &avFrame) override;
+    bool handleFailed() const override { return m_handleFailed; }
 
 private:
+    void releasePixmap();
+    bool createPixmap(int width, int height);
+
     Display *m_glxDisplay;
     GLuint m_glTexture;    // Resulting GL texture
     Pixmap m_x11Pixmap;    // Target X11 pixmap for vaPutSurface()
     GLXPixmap m_glXPixmap; // Associated GLX pixmap for glXBindTexImageEXT()
+    int m_pixW;
+    int m_pixH;
+    bool m_handleFailed;
 
     PFNGLXBINDTEXIMAGEEXTPROC m_glXBindTexImageEXT;
     PFNGLXRELEASETEXIMAGEEXTPROC m_glXReleaseTexImageEXT;

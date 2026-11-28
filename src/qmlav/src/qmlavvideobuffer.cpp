@@ -10,7 +10,6 @@ QmlAVVideoBuffer::QmlAVVideoBuffer(const QmlAVVideoFrame &videoFrame, QAbstractV
     : QAbstractPlanarVideoBuffer(type)
     , m_videoFrame(videoFrame)
     , m_mapMode(NotMapped)
-    , m_swsCtx(nullptr)
 {
 }
 
@@ -76,29 +75,28 @@ bool QmlAVVideoBuffer::planeSizes(int size[]) const
 
 AVFramePtr QmlAVVideoBuffer::swsScale(const QmlAVPixelFormat &dstFormat)
 {
+    const AVPixelFormat srcAVFormat = QmlAVPixelFormat(m_videoFrame.avFrame()->format); // Normalize
+
+    // The decoder keeps one converter for the stream. A frame whose decoder is already
+    // gone converts this single picture and frees that converter.
+    if (QmlAVVideoDecoder *decoder = m_videoFrame.videoDecoder())
+        return decoder->scaleFrame(m_videoFrame.avFrame(), srcAVFormat, dstFormat);
+
     AVFramePtr avFrameSws;
-    AVPixelFormat srcAVFormat = QmlAVPixelFormat(m_videoFrame.avFrame()->format); // Normalize
-
-    // TODO: Test different "flags" for performance improvement
-    m_swsCtx = sws_getCachedContext(m_swsCtx,
-                                    m_videoFrame.avFrame()->width, m_videoFrame.avFrame()->height,
-                                    srcAVFormat,
-                                    m_videoFrame.avFrame()->width, m_videoFrame.avFrame()->height,
-                                    dstFormat,
-                                    SWS_BILINEAR,
-                                    nullptr, nullptr, nullptr);
-
-    if (m_swsCtx) {
+    SwsContext *swsCtx = sws_getContext(m_videoFrame.avFrame()->width, m_videoFrame.avFrame()->height,
+                                        srcAVFormat,
+                                        m_videoFrame.avFrame()->width, m_videoFrame.avFrame()->height,
+                                        dstFormat,
+                                        SWS_BILINEAR,
+                                        nullptr, nullptr, nullptr);
+    if (swsCtx) {
         avFrameSws->width = m_videoFrame.avFrame()->width;
         avFrameSws->height = m_videoFrame.avFrame()->height;
         avFrameSws->format = dstFormat;
         av_frame_get_buffer(avFrameSws, FFMPEG_ALIGNMENT);
-
-        sws_scale(m_swsCtx, m_videoFrame.avFrame()->data, m_videoFrame.avFrame()->linesize, 0, m_videoFrame.avFrame()->height, avFrameSws->data, avFrameSws->linesize);
-        sws_freeContext(m_swsCtx);
-        m_swsCtx = nullptr;
+        sws_scale(swsCtx, m_videoFrame.avFrame()->data, m_videoFrame.avFrame()->linesize, 0, m_videoFrame.avFrame()->height, avFrameSws->data, avFrameSws->linesize);
+        sws_freeContext(swsCtx);
     }
-
     return avFrameSws;
 }
 

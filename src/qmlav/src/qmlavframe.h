@@ -26,6 +26,12 @@ public:
     virtual ~QmlAVFrame();
 
     Type type() const { return m_type; }
+    // True for a live network stream. File playback is false, so its frames stay in order.
+    bool realTime() const {
+        if (auto ctx = context())
+            return ctx->clock.realTime;
+        return false;
+    }
 
     virtual bool isValid() const = 0;
     AVFramePtr &avFrame() { return m_avFrame; }
@@ -61,6 +67,8 @@ public:
     QmlAVVideoFrame(const AVFramePtr &avFrame, const std::shared_ptr<QmlAVMediaContextHolder> &context);
 
     bool isValid() const override;
+
+    QmlAVVideoDecoder *videoDecoder() const { return decoder<QmlAVVideoDecoder>(); }
 
     QSize size() const { return {avFrame()->width, avFrame()->height}; }
     AVRational sampleAspectRatio() const;

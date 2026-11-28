@@ -12,32 +12,104 @@ QmlAVHWOutput_VAAPI_GLX::QmlAVHWOutput_VAAPI_GLX()
     , m_glTexture(0)
     , m_x11Pixmap(0)
     , m_glXPixmap(0)
+    , m_pixW(0)
+    , m_pixH(0)
+    , m_handleFailed(false)
 {
     m_glXBindTexImageEXT = reinterpret_cast<PFNGLXBINDTEXIMAGEEXTPROC>(glXGetProcAddressARB(reinterpret_cast<const GLubyte*>("glXBindTexImageEXT")));
     m_glXReleaseTexImageEXT = reinterpret_cast<PFNGLXRELEASETEXIMAGEEXTPROC>(glXGetProcAddressARB(reinterpret_cast<const GLubyte*>("glXReleaseTexImageEXT")));
 }
 
+void QmlAVHWOutput_VAAPI_GLX::releasePixmap()
+{
+    if (m_glxDisplay && m_glXPixmap && m_glXReleaseTexImageEXT)
+        m_glXReleaseTexImageEXT(m_glxDisplay, m_glXPixmap, GLX_FRONT_EXT);
+    if (m_glxDisplay && m_glXPixmap)
+        glXDestroyPixmap(m_glxDisplay, m_glXPixmap);
+    m_glXPixmap = 0;
+    if (m_glxDisplay && m_x11Pixmap)
+        XFreePixmap(m_glxDisplay, m_x11Pixmap);
+    m_x11Pixmap = 0;
+    m_pixW = 0;
+    m_pixH = 0;
+}
+
+bool QmlAVHWOutput_VAAPI_GLX::createPixmap(int width, int height)
+{
+    if (!m_glxDisplay || width <= 0 || height <= 0)
+        return false;
+
+    const int x11Screen = DefaultScreen(m_glxDisplay);
+    const int fbConfigAttribs[] = {
+        GLX_RENDER_TYPE, GLX_RGBA_BIT,
+        GLX_DRAWABLE_TYPE, GLX_WINDOW_BIT | GLX_PIXMAP_BIT,
+        GLX_BIND_TO_TEXTURE_RGBA_EXT, True,
+        GLX_BIND_TO_TEXTURE_TARGETS_EXT, GLX_TEXTURE_2D_BIT_EXT,
+        GLX_DOUBLEBUFFER, False,
+        None
+    };
+
+    int nItems = 0;
+    GLXFBConfig *fbConfigs = glXChooseFBConfig(m_glxDisplay, x11Screen, fbConfigAttribs, &nItems);
+    if (!fbConfigs || nItems < 1) {
+        if (fbConfigs)
+            XFree(fbConfigs);
+        logWarning() << "Failed to retrieve a GLX framebuffer config!";
+        return false;
+    }
+
+    const int depth = DefaultDepth(m_glxDisplay, x11Screen);
+    Pixmap pixmap = XCreatePixmap(m_glxDisplay, DefaultRootWindow(m_glxDisplay), width, height, depth);
+    if (!pixmap) {
+        XFree(fbConfigs);
+        logWarning() << "Failed to create an X pixmap.";
+        return false;
+    }
+
+    const int pixmapAttribs[] = {
+        GLX_TEXTURE_TARGET_EXT, GLX_TEXTURE_2D_EXT,
+        GLX_TEXTURE_FORMAT_EXT, depth == 32 ? GLX_TEXTURE_FORMAT_RGBA_EXT : GLX_TEXTURE_FORMAT_RGB_EXT,
+        GLX_MIPMAP_TEXTURE_EXT, False,
+        None,
+    };
+
+    GLXPixmap glxPixmap = glXCreatePixmap(m_glxDisplay, fbConfigs[0], pixmap, pixmapAttribs);
+    XFree(fbConfigs);
+    if (!glxPixmap) {
+        XFreePixmap(m_glxDisplay, pixmap);
+        logWarning() << "Failed to create a GLX pixmap.";
+        return false;
+    }
+
+    m_x11Pixmap = pixmap;
+    m_glXPixmap = glxPixmap;
+    m_pixW = width;
+    m_pixH = height;
+    return true;
+}
+
 QmlAVHWOutput_VAAPI_GLX::~QmlAVHWOutput_VAAPI_GLX()
 {
-    m_glXReleaseTexImageEXT(m_glxDisplay, m_glXPixmap, GLX_FRONT_EXT);
-    glXDestroyPixmap(m_glxDisplay, m_glXPixmap);
-    if (m_x11Pixmap) {
-        XFreePixmap(m_glxDisplay, m_x11Pixmap);
-    }
-    glDeleteTextures(1, &m_glTexture);
+    // The display belongs to Qt. Release only the pixmap and texture this output created.
+    releasePixmap();
+    if (m_glTexture)
+        glDeleteTextures(1, &m_glTexture);
 }
 
 QVariant QmlAVHWOutput_VAAPI_GLX::handle(const AVFramePtr &avFrame)
 {
     if (!m_glXBindTexImageEXT || !m_glXReleaseTexImageEXT) {
-        logWarning() << "Failed to get GLX proc addresses.";
+        if (!m_handleFailed)
+            logWarning() << "Failed to get GLX proc addresses.";
+        m_handleFailed = true;
         return {};
     }
     if (avFrame->format != AV_PIX_FMT_VAAPI) {
         logWarning() << QString("Wrong pixel format: ") << QmlAVPixelFormat(avFrame->format);
         return {};
-
     }
+    if (!avFrame->hw_frames_ctx || !avFrame->hw_frames_ctx->data)
+        return {};
 
     auto avHWFramesCtx = reinterpret_cast<AVHWFramesContext *>(avFrame->hw_frames_ctx->data);
     auto vaDeviceCtx = static_cast<AVVAAPIDeviceContext *>(avHWFramesCtx->device_ctx->hwctx);
@@ -46,47 +118,32 @@ QVariant QmlAVHWOutput_VAAPI_GLX::handle(const AVFramePtr &avFrame)
 
     if (!m_glxDisplay) {
         Display *glxDisplay = glXGetCurrentDisplay();
-        int x11Screen = DefaultScreen(glxDisplay);
-
-        if (!QString(glXQueryExtensionsString(glxDisplay, x11Screen)).contains("GLX_EXT_texture_from_pixmap")) {
-            logWarning() << "GLX extension \"GLX_EXT_texture_from_pixmap\" is not supported!";
+        if (!glxDisplay) {
+            if (!m_handleFailed)
+                logWarning() << "No current GLX display.";
+            m_handleFailed = true;
+            return {};
+        }
+        const int x11Screen = DefaultScreen(glxDisplay);
+        const char *ext = glXQueryExtensionsString(glxDisplay, x11Screen);
+        if (!ext || !QString(ext).contains(QStringLiteral("GLX_EXT_texture_from_pixmap"))) {
+            if (!m_handleFailed)
+                logWarning() << "GLX extension \"GLX_EXT_texture_from_pixmap\" is not supported!";
+            m_handleFailed = true;
             return {};
         }
 
         glGenTextures(1, &m_glTexture);
+        m_glxDisplay = glxDisplay;
+    }
 
-        const int fbConfigAttribs[] = {
-            GLX_RENDER_TYPE, GLX_RGBA_BIT,
-            GLX_DRAWABLE_TYPE, GLX_WINDOW_BIT | GLX_PIXMAP_BIT,
-            GLX_BIND_TO_TEXTURE_RGBA_EXT, True,
-            GLX_BIND_TO_TEXTURE_TARGETS_EXT, GLX_TEXTURE_2D_BIT_EXT,
-            GLX_DOUBLEBUFFER, False,
-            None
-        };
-
-        int nItems;
-        GLXFBConfig *fbConfigs = glXChooseFBConfig(glxDisplay, x11Screen, fbConfigAttribs, &nItems);
-        if (!fbConfigs) {
-            logWarning() << "Failed to retrieve a GLX framebuffer config!";
+    // A main/sub switch changes the picture size. The pixmap has to match the frame.
+    if (!m_x11Pixmap || m_pixW != avFrame->width || m_pixH != avFrame->height) {
+        releasePixmap();
+        if (!createPixmap(avFrame->width, avFrame->height)) {
+            m_handleFailed = true;
             return {};
         }
-
-        int depth = DefaultDepth(glxDisplay, x11Screen);
-
-        m_x11Pixmap = XCreatePixmap(glxDisplay, DefaultRootWindow(glxDisplay), avFrame->width, avFrame->height, depth);
-
-        const int pixmapAttribs[] = {
-            GLX_TEXTURE_TARGET_EXT, GLX_TEXTURE_2D_EXT,
-            GLX_TEXTURE_FORMAT_EXT, depth == 32 ? GLX_TEXTURE_FORMAT_RGBA_EXT : GLX_TEXTURE_FORMAT_RGB_EXT,
-            GLX_MIPMAP_TEXTURE_EXT, False,
-            None,
-        };
-
-        m_glXPixmap = glXCreatePixmap(glxDisplay, fbConfigs[0], m_x11Pixmap, pixmapAttribs);
-
-        m_glxDisplay = glxDisplay;
-
-        XFree(fbConfigs);
     } else {
         glBindTexture(GL_TEXTURE_2D, m_glTexture);
         m_glXReleaseTexImageEXT(m_glxDisplay, m_glXPixmap, GLX_FRONT_EXT);
@@ -99,7 +156,9 @@ QVariant QmlAVHWOutput_VAAPI_GLX::handle(const AVFramePtr &avFrame)
                                0, 0, avFrame->width, avFrame->height,
                                nullptr, 0, VA_FRAME_PICTURE | VA_SRC_BT601);
     if (status != VA_STATUS_SUCCESS) {
-        logWarning() << "vaPutSurface() failed: 0x" << QmlAV::Hex << status;
+        if (!m_handleFailed)
+            logWarning() << "vaPutSurface() failed: 0x" << QmlAV::Hex << status;
+        m_handleFailed = true;
         return {};
     }
 

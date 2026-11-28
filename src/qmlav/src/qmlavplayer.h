@@ -8,6 +8,9 @@
 #include <QAudioOutput>
 #include <QTimer>
 #include <atomic>
+#include <QMutex>
+
+#include "hwdecode_decision.h"
 
 #include "qmlavframe.h"
 #include "qmlavdemuxer.h"
@@ -35,6 +38,8 @@ class QmlAVPlayer : public QObject, public QQmlParserStatus
     QMLAV_PROPERTY_READONLY(QMediaPlayer::MediaStatus, status, statusChanged) = QMediaPlayer::NoMedia;
     QMLAV_PROPERTY_READONLY(QVariant, bufferProgress, bufferProgressChanged) = 1.0; // TODO:
     QMLAV_PROPERTY_DECL(bool, muted, setMuted, mutedChanged) = false;
+    // Follows the tile volume. It is not part of avOptions, so changing it leaves the picture up.
+    QMLAV_PROPERTY_DECL(bool, decodeAudio, setDecodeAudio, decodeAudioChanged) = true;
     QMLAV_PROPERTY_DECL(double, volume, setVolume, volumeChanged) = 0.0;
     QMLAV_PROPERTY_READONLY(bool, hasVideo, hasVideoChanged) = false;
     QMLAV_PROPERTY_READONLY(QString, videoCodec, videoCodecChanged) = QString(); // "H.265", "H.264"... once the video is open
@@ -58,6 +63,8 @@ public:
 signals:
     void fpsChanged();
     void lastFrameAtMsChanged();
+    // The window rejected a GL texture. The tile retries once without the hardware keys.
+    void hardwareRejected();
 
 public slots:
     void play();
@@ -78,6 +85,9 @@ protected:
     void setFramePresented(bool framePresented);
     void noteFramePresented();
     void releaseAudioOutput();
+    void enqueueFrame(const std::shared_ptr<QmlAVFrame> &frame);
+    void flushLiveVideo();
+    void rejectHardware();
 
 private:
     bool m_complete;
@@ -93,6 +103,9 @@ private:
     int m_fpsCounter = 0;
     qint64 m_lastFpsTime = 0;
     qint64 m_lastFrameAtMs = 0;
+    bool m_hardwareRejectSent = false;
+    QMutex m_liveVideoMutex;
+    LatestHold<std::shared_ptr<QmlAVFrame>> m_liveVideo;
 };
 
 #endif // QMLAVPLAYER_H

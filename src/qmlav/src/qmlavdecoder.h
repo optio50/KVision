@@ -7,12 +7,15 @@ extern "C" {
 
 #include <QVideoSurfaceFormat>
 #include <QAudioOutput>
+#include <QMutex>
 
 #include "qmlavthread.h"
 #include "qmlavresampler.h"
 
 struct AVCodecContext;
 struct AVFrame;
+struct AVBufferRef;
+struct SwsContext;
 
 class QmlAVMediaContextHolder;
 class QmlAVOptions;
@@ -49,7 +52,9 @@ public:
     };
 
 protected:
-    QmlAVDecoder(QmlAVMediaContextHolder *context, Type type = TypeUnknown);
+    // startThread is false for audio: the worker starts in open(), so a tile
+    // that never decodes sound does not keep that thread running.
+    QmlAVDecoder(QmlAVMediaContextHolder *context, Type type = TypeUnknown, bool startThread = true);
 
 public:
     virtual ~QmlAVDecoder();
@@ -83,6 +88,8 @@ protected:
     QmlAVLoopController worker(const AVPacketPtr &avPacket);
 
     virtual bool initVideoDecoder([[maybe_unused]] const QmlAVOptions &avOptions) { return true; }
+    // Video overrides this so a hardware open that the codec refuses is tried once in software.
+    virtual bool retryWithoutHardware() { return false; }
     // Audio publishes every frame. Video holds the picture until a clean keyframe.
     virtual bool publishFrame([[maybe_unused]] const AVFrame *frame) { return true; }
     virtual const std::shared_ptr<QmlAVFrame> makeFrame([[maybe_unused]] const AVFramePtr &avFrame,
@@ -117,6 +124,16 @@ public:
 
     std::shared_ptr<QmlAVHWOutput> hwOutput() const { return m_hwOutput; }
 
+    // One converter for this stream. The buffer asks for it when a frame is not a format Qt accepts.
+    AVFramePtr scaleFrame(const AVFrame *src, int srcFormat, int dstFormat);
+
+    // The process keeps one VAAPI device. Each decoder takes its own reference.
+    static void setSharedVaapiDevice(AVBufferRef *device);
+    static AVBufferRef *sharedVaapiDevice();
+    // iHD returns invalid parameter from vaPutSurface when libva opened the
+    // display through DRI3. Asking libva for the DRI2 path makes that put succeed.
+    static void prepareVaapiDisplay();
+
 protected:
     bool initVideoDecoder(const QmlAVOptions &avOptions) override;
     bool publishFrame(const AVFrame *frame) override;
@@ -125,8 +142,14 @@ protected:
 
 private:
     bool isCleanKeyframe(const AVFrame *frame) const;
+    bool retryWithoutHardware() override;
 
     std::shared_ptr<QmlAVHWOutput> m_hwOutput;
+    SwsContext *m_swsCtx = nullptr;
+    QMutex m_swsMutex;
+    // Set after a hardware open is refused, so the second open stays on software.
+    bool m_forceSoftware = false;
+    bool m_hwRetried = false;
     // A new decoder starts false. Frames before the first clean keyframe are not presented.
     bool m_pictureAccepted = false;
     int64_t m_firstHeldUs = 0;

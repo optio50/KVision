@@ -139,6 +139,7 @@ void QmlAVDemuxer::start()
 
     emit playbackStateChanged(QMediaPlayer::PlayingState);
 
+    bool audioWanted = m_decodeAudio.load(std::memory_order_relaxed);
     auto stop = [this](QMediaPlayer::MediaStatus status = QMediaPlayer::InvalidMedia) {
         emit mediaStatusChanged(status);
         emit playbackStateChanged(QMediaPlayer::StoppedState);
@@ -181,8 +182,18 @@ void QmlAVDemuxer::start()
 
         if (avPacket->stream_index == m_context->videoDecoder->streamIndex()) {
             m_context->videoDecoder->decodeAVPacket(avPacket) || stop();
-        } else if (avPacket->stream_index == m_context->audioDecoder->streamIndex()) {
-            m_context->audioDecoder->decodeAVPacket(avPacket) || stop();
+        } else if (m_audioStreamIndex.load(std::memory_order_relaxed) >= 0
+                   && avPacket->stream_index == m_audioStreamIndex.load(std::memory_order_relaxed)) {
+            const bool want = m_decodeAudio.load(std::memory_order_relaxed);
+            // A rising edge gets one open attempt. A decoder that is already running is left up.
+            if (want && !audioWanted && !m_context->audioDecoder->isOpen())
+                m_audioOpenAttempted.store(false, std::memory_order_relaxed);
+            audioWanted = want;
+            if (want) {
+                openAudioDecoder();
+                if (m_context->audioDecoder->isOpen())
+                    m_context->audioDecoder->decodeAVPacket(avPacket) || stop();
+            }
         } else {
             return 1; // Minimal sleep time
         }
@@ -236,12 +247,43 @@ void QmlAVDemuxer::initDecoders(const QmlAVOptions &avOptions)
         }
     }
 
+    m_audioStreamIndex.store(-1, std::memory_order_relaxed);
+    m_audioOpenAttempted.store(false, std::memory_order_relaxed);
     int bestAudioStream = av_find_best_stream(m_context->avFormatCtx, AVMEDIA_TYPE_AUDIO, -1, bestVideoStream, nullptr, 0);
     if (bestAudioStream >= 0 && !avOptions.audioDisable()) {
-        if (m_context->audioDecoder->open(m_context->avFormatCtx->streams[bestAudioStream], avOptions)) {
-            logDebug() << QString("Codec \"%1\" for stream #%2 opened.").arg(m_context->audioDecoder->name()).arg(bestAudioStream);
-        }
+        m_audioStreamIndex.store(bestAudioStream, std::memory_order_relaxed);
+        m_audioOptions = avOptions;
+        if (m_decodeAudio.load(std::memory_order_relaxed))
+            openAudioDecoder();
     }
+}
+
+void QmlAVDemuxer::setDecodeAudio(bool decodeAudio)
+{
+    m_decodeAudio.store(decodeAudio, std::memory_order_relaxed);
+}
+
+void QmlAVDemuxer::openAudioDecoder()
+{
+    if (m_audioOpenAttempted.load(std::memory_order_relaxed))
+        return;
+    if (!m_context || !m_context->audioDecoder || m_context->audioDecoder->isOpen())
+        return;
+    const int index = m_audioStreamIndex.load(std::memory_order_relaxed);
+    AVFormatContext *fmt = m_context->avFormatCtx;
+    if (!fmt || index < 0 || index >= static_cast<int>(fmt->nb_streams))
+        return;
+
+    m_audioOpenAttempted.store(true, std::memory_order_relaxed);
+    AVStream *stream = fmt->streams[index];
+    if (m_context->audioDecoder->open(stream, m_audioOptions)) {
+        logDebug() << QString("Codec \"%1\" for stream #%2 opened.").arg(m_context->audioDecoder->name()).arg(index);
+        return;
+    }
+
+    const char *codecName = (stream && stream->codecpar) ? avcodec_get_name(stream->codecpar->codec_id) : nullptr;
+    logWarning() << QString("Audio decoder did not open for %1. This tile stays silent.")
+                    .arg(QString::fromUtf8(codecName && codecName[0] ? codecName : "unknown"));
 }
 
 void QmlAVDemuxer::frameHandler(const std::shared_ptr<QmlAVFrame> frame)

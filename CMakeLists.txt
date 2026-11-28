@@ -167,6 +167,7 @@ set(PROJ_FILES
     src/hikvisionmanager.cpp src/hikvisionmanager.h
     src/loginguard.cpp src/loginguard.h
     src/stallwatch.cpp src/stallwatch.h
+    src/hwdecode.cpp src/hwdecode.h src/hwdecode_decision.h
     src/eventalert.cpp src/eventalert.h
     src/vcaparse.cpp src/vcaparse.h
     src/recordersecrets.cpp src/recordersecrets.h
@@ -211,7 +212,7 @@ add_subdirectory(src/qmlav)
 
 add_executable(kvision ${PROJ_FILES} ${QMLAV_FILES})
 
-target_include_directories(kvision PRIVATE ${QMLAV_INCLUDE})
+target_include_directories(kvision PRIVATE ${QMLAV_INCLUDE} "${CMAKE_SOURCE_DIR}/src")
 
 target_compile_definitions(kvision
     PRIVATE $<$<OR:$<CONFIG:Debug>,$<CONFIG:RelWithDebInfo>>:QT_QML_DEBUG>)
@@ -295,6 +296,8 @@ if(NOT ANDROID)
             src/recordersecrets.cpp
             src/tests/recordersecrets_tests.cpp
             src/tests/playback_tests.cpp
+            src/tests/hwdecode_tests.cpp
+            src/tests/liveaudio_tests.cpp
             src/tests/tempsensor_tests.cpp
             src/rtspaudiocompat.cpp src/rtspaudiocompat.h
             src/tests/rtspaudiocompat_tests.cpp
