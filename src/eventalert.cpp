@@ -322,3 +322,23 @@ QVector<FaceJpeg> faceCaptureJpegs(const QByteArray &data)
     }
     return found;
 }
+
+QVector<AlertTextSpan> alertTextSpans(const QByteArray &data)
+{
+    QVector<AlertTextSpan> spans;
+    int cursor = 0;
+    while (cursor < data.size()) {
+        const int jpeg = data.indexOf("\xff\xd8\xff", cursor);
+        if (jpeg < 0) {
+            spans.append(AlertTextSpan{cursor, data.size()});
+            break;
+        }
+        if (jpeg > cursor)
+            spans.append(AlertTextSpan{cursor, jpeg});
+        const int marker = data.indexOf("\xff\xd9", jpeg + 3);
+        if (marker < 0)
+            break; // the rest of this picture has not arrived, so it is not text
+        cursor = marker + 2;
+    }
+    return spans;
+}

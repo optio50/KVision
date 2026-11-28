@@ -460,12 +460,30 @@ void HikvisionEvents::parseIncoming(const QString &ip, const QByteArray &chunk, 
     }
 
     int consumed = 0;
-    // Pictures ride in the same stream and contain zero bytes. QString::fromLatin1(QByteArray) stops at the first one,
-    // which hid every event that came after a picture, so the length is given explicitly.
-    const QString text = QString::fromLatin1(c->buffer.constData(), c->buffer.size());
+    // Pictures ride in the same stream. Copying the whole buffer into a QString copied every JPEG
+    // into UTF-16 on each chunk, including a picture that was still waiting for the next alert.
+    // The text on either side of a picture is copied on its own. Indexes stay buffer offsets.
+    struct Piece {
+        int start = 0;
+        QString text;
+    };
+    QVector<Piece> pieces;
+    for (const AlertTextSpan &span : alertTextSpans(c->buffer)) {
+        Piece piece;
+        piece.start = span.start;
+        piece.text = QString::fromLatin1(c->buffer.constData() + span.start, span.end - span.start);
+        pieces.append(piece);
+    }
     // A G3 with face detection on sends JSON faceCapture instead of the XML facedetection alert, then
     // the pictures. Line and intrusion stay on the XML path and are unchanged when the camera is switched back.
-    const QVector<FaceCaptureEvent> faceCaptures = splitFaceCaptures(text);
+    QVector<FaceCaptureEvent> faceCaptures;
+    for (const Piece &piece : pieces) {
+        for (FaceCaptureEvent face : splitFaceCaptures(piece.text)) {
+            face.start += piece.start;
+            face.end += piece.start;
+            faceCaptures.append(face);
+        }
+    }
     for (const FaceCaptureEvent &face : faceCaptures) {
         if (face.end <= c->faceJsonScanned)
             continue;
@@ -474,7 +492,14 @@ void HikvisionEvents::parseIncoming(const QString &ip, const QByteArray &chunk, 
             continue;
         handleFaceCapture(c, ip, face);
     }
-    const QVector<EventAlertSpan> spans = splitEventAlerts(text);
+    QVector<EventAlertSpan> spans;
+    for (const Piece &piece : pieces) {
+        for (EventAlertSpan span : splitEventAlerts(piece.text)) {
+            span.start += piece.start;
+            span.end += piece.start;
+            spans.append(span);
+        }
+    }
     const QDateTime now = QDateTime::currentDateTime();
     for (const EventAlertSpan &span : spans) {
         if (c->pendingValid && span.start > consumed)
@@ -563,32 +588,36 @@ void HikvisionEvents::parseIncoming(const QString &ip, const QByteArray &chunk, 
         "\"channelID\":\\s*(\\d+),[\\s\\S]{0,160}?\"eventType\":\\s*\"presetSwitchingInformation\"[\\s\\S]{0,260}?\"switchStatus\":\\s*\"([^\"]*)\""));
     static const QRegularExpression gisRx(QStringLiteral(
         "\"channelID\":\\s*(\\d+),[\\s\\S]{0,160}?\"eventType\":\\s*\"GISInfo\""));
-    if (text.contains(QLatin1String("presetSwitchingInformation")) || text.contains(QLatin1String("GISInfo"))) {
-        // Each message is acted on once: only matches that end after what was searched before count.
-        int scannedTo = c->jsonScanned;
-        QRegularExpressionMatchIterator pi = presetRx.globalMatch(text, qMax(0, c->jsonScanned - 300));
+    // Each message is acted on once: only matches that end after what was searched before count.
+    int scannedTo = c->jsonScanned;
+    for (const Piece &piece : pieces) {
+        if (!piece.text.contains(QLatin1String("presetSwitchingInformation"))
+            && !piece.text.contains(QLatin1String("GISInfo")))
+            continue;
+        const int from = qMax(0, c->jsonScanned - 300 - piece.start);
+        QRegularExpressionMatchIterator pi = presetRx.globalMatch(piece.text, from);
         while (pi.hasNext()) {
             const QRegularExpressionMatch pm = pi.next();
-            if (pm.capturedEnd() <= c->jsonScanned)
+            if (pm.capturedEnd() + piece.start <= c->jsonScanned)
                 continue;
-            scannedTo = qMax(scannedTo, int(pm.capturedEnd()));
+            scannedTo = qMax(scannedTo, int(pm.capturedEnd()) + piece.start);
             const int channel = pm.captured(1).toInt();
             const bool leave = pm.captured(2) == QLatin1String("leave");
             emit trackingChanged(ip, channel, leave);
             notePtzLeave(c, ip, channel, leave);
         }
-        QRegularExpressionMatchIterator gi = gisRx.globalMatch(text, qMax(0, c->jsonScanned - 300));
+        QRegularExpressionMatchIterator gi = gisRx.globalMatch(piece.text, from);
         while (gi.hasNext()) {
             const QRegularExpressionMatch gm = gi.next();
-            if (gm.capturedEnd() <= c->jsonScanned)
+            if (gm.capturedEnd() + piece.start <= c->jsonScanned)
                 continue;
-            scannedTo = qMax(scannedTo, int(gm.capturedEnd()));
+            scannedTo = qMax(scannedTo, int(gm.capturedEnd()) + piece.start);
             const int channel = gm.captured(1).toInt();
             emit ptzMoved(ip, channel);
             notePtzMoved(c, ip, channel);
         }
-        c->jsonScanned = scannedTo;
     }
+    c->jsonScanned = scannedTo;
     if (c->pendingFace)
         takeFaceCapturePictures(c, c->buffer.size());
     if (consumed > 0) {
@@ -771,7 +800,7 @@ void HikvisionEvents::takeFaceCapturePictures(Conn *c, int limit)
     const QByteArray tail = slice.mid(used);
     if (tail.contains("\xff\xd8\xff"))
         return; // another picture is still arriving
-    const QString tailText = QString::fromLatin1(tail);
+    const QString tailText = QString::fromLatin1(tail.constData(), tail.size());
     if (tailText.contains(QStringLiteral("EventNotificationAlert"))
         || tailText.contains(QStringLiteral("\"eventType\"")))
         c->pendingFace = false; // the next alert started, so no further picture belongs to this capture

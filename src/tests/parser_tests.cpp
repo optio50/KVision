@@ -392,6 +392,61 @@ TEST(EventAlert, ZeroByteBetweenAlertsDoesNotHideTheSecond)
     EXPECT_EQ(intrusion.frame, EventAlert::Flash);
 }
 
+TEST(EventAlert, TextSpansLeaveThePictureOut)
+{
+    const QByteArray first = alertXml(QStringLiteral("VMD"), QStringLiteral("active"), kFresh,
+                                      QStringLiteral("<targetType>human</targetType>"))
+                                 .toLatin1();
+    const QByteArray second = alertXml(QStringLiteral("fielddetection"), QStringLiteral("active"), kFresh,
+                                       QStringLiteral("<detectionTarget>vehicle</detectionTarget>"))
+                                  .toLatin1();
+    QByteArray jpeg("\xff\xd8\xff", 3);
+    jpeg.append(QByteArray(5000, '\0'));
+    jpeg.append("<EventNotificationAlert>not an alert");
+    jpeg.append("\xff\xd9", 2);
+
+    QByteArray buffer = first;
+    buffer.append(jpeg);
+    buffer.append('\0');
+    buffer.append(second);
+
+    const QVector<AlertTextSpan> spans = alertTextSpans(buffer);
+    ASSERT_EQ(spans.size(), 2);
+    EXPECT_EQ(spans[0].start, 0);
+    EXPECT_EQ(spans[0].end, first.size());
+    EXPECT_EQ(spans[1].start, first.size() + jpeg.size());
+    EXPECT_EQ(spans[1].end, buffer.size());
+    const int textBytes = (spans[0].end - spans[0].start) + (spans[1].end - spans[1].start);
+    EXPECT_LT(textBytes, jpeg.size());
+
+    QVector<EventAlertSpan> found;
+    for (const AlertTextSpan &span : spans) {
+        const QString text = QString::fromLatin1(buffer.constData() + span.start, span.end - span.start);
+        for (EventAlertSpan ev : splitEventAlerts(text)) {
+            ev.start += span.start;
+            ev.end += span.start;
+            found.append(ev);
+        }
+    }
+    ASSERT_EQ(found.size(), 2);
+    EXPECT_TRUE(found[0].body.contains(QStringLiteral("VMD")));
+    EXPECT_TRUE(found[1].body.contains(QStringLiteral("fielddetection")));
+    EXPECT_GT(found[1].start, first.size() + jpeg.size() - 1);
+}
+
+TEST(EventAlert, UnfinishedPictureIsNotText)
+{
+    QByteArray buffer = alertXml(QStringLiteral("linedetection"), QStringLiteral("active"), kFresh).toLatin1();
+    const int textEnd = buffer.size();
+    buffer.append("\xff\xd8\xff", 3);
+    buffer.append(QByteArray(8000, 'x'));
+
+    const QVector<AlertTextSpan> spans = alertTextSpans(buffer);
+    ASSERT_EQ(spans.size(), 1);
+    EXPECT_EQ(spans[0].start, 0);
+    EXPECT_EQ(spans[0].end, textEnd);
+}
+
 TEST(VcaParse, OlderRuleGapOfFourKeepsARuleThatStartsWithZero)
 {
     unsigned char packet[36];

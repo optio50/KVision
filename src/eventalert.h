@@ -1,6 +1,7 @@
 #ifndef EVENTALERT_H
 #define EVENTALERT_H
 
+#include <QByteArray>
 #include <QDateTime>
 #include <QSet>
 #include <QString>
@@ -88,5 +89,15 @@ struct FaceJpeg {
 };
 
 QVector<FaceJpeg> faceCaptureJpegs(const QByteArray &data);
+
+// Text in a detection-stream buffer. A JPEG (FF D8 FF through FF D9, or an
+// unfinished picture through the end of the buffer) is left out. start and end
+// are indexes in `data`, so the caller can turn each span into a string on its own.
+struct AlertTextSpan {
+    int start = 0;
+    int end = 0;
+};
+
+QVector<AlertTextSpan> alertTextSpans(const QByteArray &data);
 
 #endif
