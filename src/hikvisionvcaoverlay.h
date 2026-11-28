@@ -76,6 +76,8 @@ private:
     void setStatus(const QString &s);
     void onData(); // called on the GUI thread when new smart data arrived
     void syncReportClock(); // follow the newest target report, including after the clock jumped ahead of it
+    bool targetIsMoving() const; // a box whose newest report is not in the same place as the one before
+    void scheduleFade();         // one repaint when a box that has stopped being reported should disappear
 
     QString m_ip;
     int m_port = 8000;
@@ -90,7 +92,7 @@ private:
 
     std::shared_ptr<Link> m_link;
     QTimer m_retry;      // reconnects after a failure
-    QTimer m_frame;      // repaints while a box is gliding (stops when it has arrived)
+    QTimer m_frame;      // repaints while a box is gliding to a new place (stays stopped when it has not moved)
     QTimer m_follow;     // picks up target reports if a repaint request was missed
     // Smoothing: the box moves from the previous report to the newest over the time between them.
     qint64 m_lastReportMs = -1;   // stream time of the newest report seen

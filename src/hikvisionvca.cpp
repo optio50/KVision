@@ -123,15 +123,6 @@ QVector<HikVcaDecoder::Rule> parseG3RuleList(const unsigned char *p, int len)
 // A packet's PTS minus the first video PTS is the decoder stamp (FRAME_INFO::nStamp) of its frame.
 // ---------------------------------------------------------------------------------------------
 
-static qint64 psPts(const unsigned char *pes)
-{
-    if (!(pes[7] & 0x80))
-        return -1;
-    const unsigned char *b = pes + 9;
-    return (static_cast<qint64>((b[0] >> 1) & 7) << 30) | (static_cast<qint64>(b[1]) << 22)
-         | (static_cast<qint64>(b[2] >> 1) << 15) | (static_cast<qint64>(b[3]) << 7) | (b[4] >> 1);
-}
-
 void HikVcaDecoder::reset()
 {
     std::lock_guard<std::mutex> lock(m_mutex);
@@ -146,64 +137,43 @@ void HikVcaDecoder::reset()
 void HikVcaDecoder::feed(const unsigned char *data, int size)
 {
     std::lock_guard<std::mutex> lock(m_mutex);
-    m_carry.append(reinterpret_cast<const char *>(data), size);
-    const unsigned char *buf = reinterpret_cast<const unsigned char *>(m_carry.constData());
-    const int n = m_carry.size();
-    int pos = 0;
-    int keepFrom = n;
-    while (pos + 4 <= n) {
-        if (!(buf[pos] == 0 && buf[pos + 1] == 0 && buf[pos + 2] == 1)) {
-            ++pos;
-            continue;
-        }
-        const unsigned char id = buf[pos + 3];
-        if (id == 0xBA) { // pack header: 14 bytes plus stuffing
-            if (pos + 14 > n) { keepFrom = pos; break; }
-            pos += 14 + (buf[pos + 13] & 0x07);
-            continue;
-        }
-        if (id < 0xBB) { // not a PES start code (e.g. a start code inside the video data)
-            pos += 3;
-            continue;
-        }
-        if (pos + 9 > n) { keepFrom = pos; break; }
-        const int pesLen = (buf[pos + 4] << 8) | buf[pos + 5];
-        // Video data can contain bytes that look like a start code ("00 00 01 bd" inside a picture). A real
-        // video or private-stream header has the MPEG-2 marker bits (10xx xxxx) and a header length that
-        // fits; anything else is skipped, so it cannot inject a nonsense time stamp (which made every box
-        // vanish about every 30 seconds).
-        if ((id == 0xE0 || id == 0xBD)
-                && ((buf[pos + 6] & 0xC0) != 0x80 || pesLen < 3 + buf[pos + 8] || pesLen < 8)) {
-            pos += 3;
-            continue;
-        }
-        const int total = 6 + pesLen;
-        if (pos + total > n) { keepFrom = pos; break; }
-        if ((id == 0xE0 || id == 0xBD) && pesLen >= 8) {
-            const qint64 pts = psPts(buf + pos);
-            if (id == 0xE0) {
-                const qint64 base = vcaRebasedVideoPts(m_videoBasePts, pts);
-                if (base != m_videoBasePts) {
-                    // Reports already stored were measured from the old base.
-                    if (m_videoBasePts >= 0) {
-                        m_samples.clear();
-                        m_alarms.clear();
-                    }
-                    m_videoBasePts = base;
-                }
-            } else {
-                const int hl = buf[pos + 8];
-                const int payload = pesLen - 3 - hl;
-                if (payload > 0 && pts >= 0)
-                    handlePacket(buf + pos + 9 + hl, payload, pts);
-            }
-        }
-        pos += total;
+    // A finished chunk is read in place. The video payload is never copied. Only an
+    // unfinished packet is kept, and the next chunk is joined onto that short tail.
+    const unsigned char *buf = data;
+    int n = size;
+    QByteArray joined;
+    if (!m_carry.isEmpty()) {
+        joined.reserve(m_carry.size() + size);
+        joined.append(m_carry);
+        if (data && size > 0)
+            joined.append(reinterpret_cast<const char *>(data), size);
+        buf = reinterpret_cast<const unsigned char *>(joined.constData());
+        n = joined.size();
+    } else if (!data || size <= 0) {
+        return;
     }
-    if (keepFrom >= n)
+    const VcaPsRead read = vcaReadProgramStream(buf, n);
+    for (const VcaPsEvent &ev : read.events) {
+        if (ev.video) {
+            const qint64 base = vcaRebasedVideoPts(m_videoBasePts, ev.pts);
+            if (base != m_videoBasePts) {
+                // Reports already stored were measured from the old base.
+                if (m_videoBasePts >= 0) {
+                    m_samples.clear();
+                    m_alarms.clear();
+                }
+                m_videoBasePts = base;
+            }
+        } else if (ev.length > 0 && ev.pts >= 0) {
+            handlePacket(buf + ev.offset, ev.length, ev.pts);
+        }
+    }
+    if (read.consumed >= n)
         m_carry.clear();
+    else if (joined.isEmpty())
+        m_carry = QByteArray(reinterpret_cast<const char *>(buf + read.consumed), n - read.consumed);
     else
-        m_carry.remove(0, keepFrom);
+        m_carry = joined.mid(read.consumed);
     if (m_carry.size() > 512 * 1024)
         m_carry.clear(); // lost sync; start again
 }

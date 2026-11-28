@@ -349,3 +349,95 @@ bool mergeKeptRules(QVector<VcaRule> *rules, const QVector<VcaRule> &got)
     }
     return changed;
 }
+
+namespace {
+qint64 psPts(const unsigned char *pes)
+{
+    if (!(pes[7] & 0x80))
+        return -1;
+    const unsigned char *b = pes + 9;
+    return (static_cast<qint64>((b[0] >> 1) & 7) << 30) | (static_cast<qint64>(b[1]) << 22)
+         | (static_cast<qint64>(b[2] >> 1) << 15) | (static_cast<qint64>(b[3]) << 7) | (b[4] >> 1);
+}
+
+// The next 00 00 01 at or after `from`. `size` when there is none.
+int findStartCode(const unsigned char *data, int from, int size)
+{
+    const unsigned char *b = data + from;
+    int left = size - from;
+    while (left >= 4) {
+        const void *zero = memchr(b, 0, static_cast<size_t>(left - 3));
+        if (!zero)
+            return size;
+        const auto *p = static_cast<const unsigned char *>(zero);
+        if (p[1] == 0 && p[2] == 1)
+            return static_cast<int>(p - data);
+        const int step = static_cast<int>(p - b) + 1;
+        b += step;
+        left -= step;
+    }
+    return size;
+}
+}
+
+VcaPsRead vcaReadProgramStream(const unsigned char *data, int size)
+{
+    VcaPsRead read;
+    if (!data || size <= 0)
+        return read;
+    int pos = 0;
+    int keepFrom = size;
+    while (pos + 4 <= size) {
+        if (!(data[pos] == 0 && data[pos + 1] == 0 && data[pos + 2] == 1)) {
+            const int next = findStartCode(data, pos, size);
+            if (next >= size || next + 4 > size) {
+                keepFrom = size; // a short tail that is not a packet yet is dropped, as before
+                break;
+            }
+            pos = next;
+        }
+        const unsigned char id = data[pos + 3];
+        if (id == 0xBA) { // pack header: 14 bytes plus stuffing
+            if (pos + 14 > size) { keepFrom = pos; break; }
+            pos += 14 + (data[pos + 13] & 0x07);
+            continue;
+        }
+        if (id < 0xBB) { // not a PES start code (a start code inside the picture)
+            pos += 3;
+            continue;
+        }
+        if (pos + 9 > size) { keepFrom = pos; break; }
+        const int pesLen = (data[pos + 4] << 8) | data[pos + 5];
+        // A picture can contain bytes that look like a start code. A real video or private
+        // header has the MPEG-2 marker bits and a header length that fits.
+        if ((id == 0xE0 || id == 0xBD)
+                && ((data[pos + 6] & 0xC0) != 0x80 || pesLen < 3 + data[pos + 8] || pesLen < 8)) {
+            pos += 3;
+            continue;
+        }
+        const int total = 6 + pesLen;
+        if (pos + total > size) { keepFrom = pos; break; }
+        if ((id == 0xE0 || id == 0xBD) && pesLen >= 8) {
+            const qint64 pts = psPts(data + pos);
+            if (id == 0xE0) {
+                VcaPsEvent ev;
+                ev.video = true;
+                ev.pts = pts;
+                read.events.append(ev);
+            } else {
+                const int hl = data[pos + 8];
+                const int payload = pesLen - 3 - hl;
+                if (payload > 0 && pts >= 0) {
+                    VcaPsEvent ev;
+                    ev.pts = pts;
+                    ev.offset = pos + 9 + hl;
+                    ev.length = payload;
+                    read.events.append(ev);
+                }
+            }
+        }
+        pos += total; // video, audio and padding are skipped whole
+    }
+    read.consumed = keepFrom;
+    return read;
+}

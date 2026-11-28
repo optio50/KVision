@@ -638,6 +638,88 @@ TEST(VcaParse, AlarmIds)
     EXPECT_EQ(readVcaAlarm(legacy, 20).layout, VcaAlarmIds::None);
 }
 
+namespace {
+QByteArray psPack()
+{
+    QByteArray pack(14, '\0');
+    pack[2] = 1;
+    pack[3] = char(0xBA);
+    return pack;
+}
+
+// A PES packet with a PTS of 90000 (one second at 90 kHz).
+QByteArray psPes(unsigned char id, const QByteArray &payload)
+{
+    const int headerDataLen = 5;
+    const int pesLen = 3 + headerDataLen + payload.size();
+    QByteArray out;
+    out.append('\0');
+    out.append('\0');
+    out.append('\1');
+    out.append(char(id));
+    out.append(char((pesLen >> 8) & 0xff));
+    out.append(char(pesLen & 0xff));
+    out.append(char(0x80));
+    out.append(char(0x80));
+    out.append(char(headerDataLen));
+    out.append(char(0x21));
+    out.append(char(0x00));
+    out.append(char(0x05));
+    out.append(char(191));
+    out.append(char(33));
+    out.append(payload);
+    return out;
+}
+}
+
+TEST(VcaParse, ProgramStreamSkipsThePicture)
+{
+    QByteArray picture(6000, '\0');
+    // A private packet buried in the picture must not be read as a target list.
+    picture[100] = 0;
+    picture[101] = 0;
+    picture[102] = 1;
+    picture[103] = char(0xBD);
+    picture[104] = 0;
+    picture[105] = 40;
+    picture[106] = char(0x80);
+    picture[107] = char(0x80);
+    picture[108] = 5;
+    picture[120] = 0x00;
+    picture[121] = 0x14;
+
+    const QByteArray realPayload = QByteArray("\x00\x14", 2) + QByteArray(40, '\x11');
+    QByteArray stream = psPack();
+    stream.append(psPes(0xE0, picture));
+    const int privateAt = stream.size();
+    stream.append(psPes(0xBD, realPayload));
+
+    const VcaPsRead read = vcaReadProgramStream(reinterpret_cast<const unsigned char *>(stream.constData()), stream.size());
+    EXPECT_EQ(read.consumed, stream.size());
+    ASSERT_EQ(read.events.size(), 2);
+    EXPECT_TRUE(read.events[0].video);
+    EXPECT_EQ(read.events[0].pts, 90000);
+    EXPECT_FALSE(read.events[1].video);
+    EXPECT_EQ(read.events[1].pts, 90000);
+    EXPECT_EQ(read.events[1].length, realPayload.size());
+    EXPECT_GT(read.events[1].offset, privateAt);
+    EXPECT_EQ(stream.mid(read.events[1].offset, 2), QByteArray("\x00\x14", 2));
+}
+
+TEST(VcaParse, UnfinishedProgramStreamPacketIsKept)
+{
+    const QByteArray picture(100, '\x22');
+    QByteArray stream = psPack();
+    stream.append(psPes(0xE0, picture));
+    const int cut = stream.size();
+    stream.append(psPes(0xBD, QByteArray(30, '\x33')).left(6));
+
+    const VcaPsRead read = vcaReadProgramStream(reinterpret_cast<const unsigned char *>(stream.constData()), stream.size());
+    EXPECT_EQ(read.consumed, cut);
+    ASSERT_EQ(read.events.size(), 1);
+    EXPECT_TRUE(read.events[0].video);
+}
+
 TEST(VcaClock, FollowsACameraClockThatRestarts)
 {
     EXPECT_EQ(vcaRebasedVideoPts(-1, 1000), 1000);          // the first frame latches the base

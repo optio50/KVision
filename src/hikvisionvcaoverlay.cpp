@@ -53,15 +53,34 @@ HikvisionVcaOverlay::HikvisionVcaOverlay(QQuickItem *parent)
     });
     connect(&m_frame, &QTimer::timeout, this, [this]() {
         update();
-        // The box only moves while it glides to the newest report; after that nothing changes until the next
-        // report (or until it is dropped, which a single-shot repaint below takes care of).
+        // The box only moves while it glides to the newest report. Once it has arrived, nothing
+        // changes until the next report, or until the hold ends and the box is dropped.
         if (!m_link || m_sinceReport.elapsed() > m_reportGapMs) {
             m_frame.stop();
-            const int left = kLiveHoldMs - int(m_sinceReport.elapsed());
-            if (m_link && left > 0)
-                QTimer::singleShot(left + 20, this, [this]() { update(); });
+            scheduleFade();
         }
     });
+}
+
+bool HikvisionVcaOverlay::targetIsMoving() const
+{
+    if (!m_link || m_lastReportMs < 0)
+        return false;
+    const QVector<HikVcaDecoder::Track> list = m_link->decoder.tracks(m_lastReportMs, kLiveHoldMs, nullptr);
+    for (const HikVcaDecoder::Track &tr : list) {
+        if (tr.previousMs >= 0 && tr.lastMs > tr.previousMs && tr.previous != tr.target.rect)
+            return true;
+    }
+    return false;
+}
+
+void HikvisionVcaOverlay::scheduleFade()
+{
+    if (!m_link || !m_sinceReport.isValid())
+        return;
+    const int left = kLiveHoldMs - int(m_sinceReport.elapsed());
+    if (left > 0)
+        QTimer::singleShot(left + 20, this, [this]() { update(); });
 }
 
 HikvisionVcaOverlay::~HikvisionVcaOverlay()
@@ -298,8 +317,15 @@ void HikvisionVcaOverlay::syncReportClock()
         m_reportGapMs = qBound<qint64>(60, newest - m_lastReportMs, 1000);
     m_lastReportMs = newest;
     m_sinceReport.restart();
-    if (!m_frame.isActive())
-        m_frame.start();
+    // A box that stayed put is already drawn by the update that delivered this report.
+    // Glide, and keep repainting, only while a box is on its way to a new place.
+    if (targetIsMoving()) {
+        if (!m_frame.isActive())
+            m_frame.start();
+    } else {
+        m_frame.stop();
+        scheduleFade();
+    }
 }
 
 void HikvisionVcaOverlay::onData()

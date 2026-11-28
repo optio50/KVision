@@ -58,4 +58,22 @@ VcaAlarmIds readVcaAlarm(const unsigned char *p, int len);
 // True when a rule was added or its shape changed.
 bool mergeKeptRules(QVector<VcaRule> *rules, const QVector<VcaRule> &got);
 
+// One thing the overlay needs from an MPEG-PS buffer. A video packet keeps only its
+// timestamp. A private packet keeps the smart-data bytes. Video, audio and padding
+// payloads are skipped by their packet length and are not copied.
+struct VcaPsEvent {
+    bool video = false;
+    qint64 pts = -1; // 90 kHz. -1 when the packet has no timestamp.
+    int offset = 0;  // private payload, an index in the buffer that was parsed
+    int length = 0;
+};
+
+struct VcaPsRead {
+    int consumed = 0; // bytes that will not be needed again. The rest is an unfinished packet.
+    QVector<VcaPsEvent> events;
+};
+
+// Read smart-data packets out of a Hikvision program stream. A picture's bytes are not inspected.
+VcaPsRead vcaReadProgramStream(const unsigned char *data, int size);
+
 #endif
