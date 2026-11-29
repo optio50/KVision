@@ -1,3 +1,4 @@
+#include "archiveaudio.h"
 #include "audioopen.h"
 #include "liveaudio.h"
 
@@ -35,6 +36,24 @@ TEST(AudioOpen, RetriesAfterAFailedOpen)
 
     // A later success stays on the stream that is already playing.
     EXPECT_FALSE(audioRetryReconnectsVideo());
+}
+
+TEST(ArchiveAudio, RetriesAfterAFailedStart)
+{
+    // The device is open at this rate. Leave it.
+    EXPECT_FALSE(retryArchiveAudioStart(true, true, true, 5000));
+
+    // start() returned no device. The gap has not passed.
+    EXPECT_FALSE(retryArchiveAudioStart(true, false, true, 100));
+    // The gap has passed, so the next stable chunk starts it again.
+    EXPECT_TRUE(retryArchiveAudioStart(true, false, true, 2000));
+
+    // A rate change uses that same gap.
+    EXPECT_FALSE(retryArchiveAudioStart(true, true, false, 100));
+    EXPECT_TRUE(retryArchiveAudioStart(true, true, false, 2000));
+
+    // Nothing is open yet. The first stable rate starts at once.
+    EXPECT_TRUE(retryArchiveAudioStart(false, false, true, 0));
 }
 
 TEST(LiveAudio, DisableAudioEntirelyDoesNotDecode)

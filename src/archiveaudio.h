@@ -1,6 +1,8 @@
 #ifndef ARCHIVEAUDIO_H
 #define ARCHIVEAUDIO_H
 
+#include <QtGlobal>
+
 // Sample rate for one decoded Hikvision audio frame.
 // A header rate (nFrameRate, or nWidth when that field holds the rate) wins.
 // A 640-byte packet is 8 kHz or 16 kHz, so the size is used only when the header
@@ -64,6 +66,20 @@ inline ArchiveAudioDecision archiveAudioDecision(int frameRate, int width, int s
         }
     }
     return decision;
+}
+
+// An open device at this rate stays. A start that returned no device, or a
+// rate change, waits out the same two-second gap before the output is replaced.
+// No output yet starts immediately.
+inline bool retryArchiveAudioStart(bool outputExists, bool deviceOpen, bool sameRate, qint64 elapsedMs)
+{
+    if (!outputExists)
+        return true;
+    if (deviceOpen && sameRate)
+        return false;
+    if (elapsedMs < 2000)
+        return false;
+    return true;
 }
 
 #endif

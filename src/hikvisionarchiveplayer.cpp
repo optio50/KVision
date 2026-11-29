@@ -1585,16 +1585,12 @@ void HikvisionArchivePlayer::initAudioOutput(int sampleRate, int channels, uint6
 
     std::lock_guard<std::mutex> lock(m_audioMutex);
     if (m_audioOutput) {
-        if (m_audioFormat.sampleRate() == sampleRate && m_audioFormat.channelCount() == channels) {
+        const bool sameRate = m_audioFormat.sampleRate() == sampleRate
+            && m_audioFormat.channelCount() == channels;
+        const qint64 elapsed = QDateTime::currentMSecsSinceEpoch() - m_lastAudioInitTime;
+        // An open device at this rate stays. A failed start, or a rate change, waits out the gap.
+        if (!retryArchiveAudioStart(true, m_audioOutputDevice != nullptr, sameRate, elapsed))
             return;
-        }
-
-        // Rate/Channels changed!
-        qint64 now = QDateTime::currentMSecsSinceEpoch();
-        if (now - m_lastAudioInitTime < 2000) {
-            // Avoid rapid recreation thrashing to prevent PulseAudio/ALSA crashes
-            return;
-        }
 
         m_audioOutput->stop();
         m_audioOutput->deleteLater();
