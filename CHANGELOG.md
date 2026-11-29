@@ -4,6 +4,9 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Changed
+* **Backup all cameras lists one camera per line.** When the batch finishes, the backup panel lists every camera on its own line: its name, its address, then whether it was successful. A camera that did not save is shown in red, with a short reason in place of that note.
+
 ## [3.10.0] - 28 Nov 2026
 
 ### Added

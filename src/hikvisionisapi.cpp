@@ -21,7 +21,11 @@
 #include "hikvisionmanager.h"
 #include "context.h"
 #include "config.h"
+#include "curlconfig.h"
+#include "loginguard.h"
 #include "recordersecrets.h"
+#include "smartsearch.h"
+#include "timelineauth.h"
 
 HikvisionISAPI::HikvisionISAPI(QObject *parent)
     : QObject(parent)
@@ -198,8 +202,22 @@ void HikvisionISAPI::doSearchRequest(const QString &sessionId)
     QString ip = session.recorderInfo["ip"].toString();
     int port = session.recorderInfo.contains("httpPort") ? session.recorderInfo["httpPort"].toInt() : 80;
     if (port <= 0) port = 80; // fallback if invalid
-    m_currentUser = session.recorderInfo["username"].toString();
-    m_currentPassword = session.recorderInfo["password"].toString();
+    const QString user = session.recorderInfo["username"].toString();
+    const QString pass = session.recorderInfo["password"].toString();
+    m_currentUser = user;
+    m_currentPassword = pass;
+
+    const bool alreadyRefused = LoginGuard::instance().isRefused(ip, user, pass);
+    if (!timelinePostsHttp(session.channelId, alreadyRefused)) {
+        if (alreadyRefused) {
+            emit searchFailed(ip, session.channelId, session.startTime, tr("Login refused"));
+            m_sessions.remove(sessionId);
+            return;
+        }
+        qWarning() << "[ISAPI] Standalone camera; using SDK recording search";
+        startSdkSearch(sessionId);
+        return;
+    }
 
     QUrl url(QString("http://%1:%2/ISAPI/ContentMgmt/search").arg(ip).arg(port));
     QNetworkRequest request(url);
@@ -239,24 +257,20 @@ void HikvisionISAPI::doSearchRequest(const QString &sessionId)
 
     QNetworkReply *reply = m_netManager->post(request, xmlPayload.toUtf8());
     reply->setProperty("sessionId", sessionId);
-    reply->setProperty("username", m_currentUser);
-    reply->setProperty("password", m_currentPassword);
+    reply->setProperty("username", user);
+    reply->setProperty("password", pass);
+    reply->setProperty("authTried", false);
+    reply->setProperty("authRefused", false);
     m_activeReplies[sessionId] = reply;
     connect(reply, &QNetworkReply::finished, this, &HikvisionISAPI::onReplyFinished);
 
-    const bool standaloneCamera = session.channelId <= 1;
-    if (standaloneCamera) {
-        qWarning() << "[ISAPI] Standalone camera; using SDK recording search";
-        startSdkSearch(sessionId);
-        return;
-    }
     QTimer::singleShot(8000, this, [this, sessionId]() {
-        if (!m_sessions.contains(sessionId) || m_sessions[sessionId].sdkFallbackStarted)
+        if (!m_sessions.contains(sessionId) || m_sessions[sessionId].sdkFallbackStarted || m_sessions[sessionId].authRefused)
             return;
         qWarning() << "[ISAPI] Search timed out; falling back to SDK recording search";
         if (m_activeReplies.contains(sessionId) && m_activeReplies[sessionId]) {
             m_activeReplies[sessionId]->abort();
-        } else {
+        } else if (timelineStartsSdk(false, 0)) {
             startSdkSearch(sessionId);
         }
     });
@@ -264,17 +278,28 @@ void HikvisionISAPI::doSearchRequest(const QString &sessionId)
 
 void HikvisionISAPI::onAuthenticationRequired(QNetworkReply *reply, QAuthenticator *authenticator)
 {
-    if (reply) {
-        QString user = reply->property("username").toString();
-        QString pass = reply->property("password").toString();
-        if (!user.isEmpty()) {
-            authenticator->setUser(user);
-            authenticator->setPassword(pass);
-            return;
+    if (!reply || !authenticator)
+        return;
+    const QString host = reply->url().host();
+    const QString user = reply->property("username").toString();
+    const QString pass = reply->property("password").toString();
+    const bool tried = reply->property("authTried").toBool();
+    const bool refused = reply->property("authRefused").toBool() || LoginGuard::instance().isRefused(host, user, pass);
+    if (!shouldSendPassword(refused, tried)) {
+        reply->setProperty("authRefused", true);
+        const QString sessionId = reply->property("sessionId").toString();
+        if (m_sessions.contains(sessionId))
+            m_sessions[sessionId].authRefused = true;
+        if (!reply->property("authWarned").toBool()) {
+            reply->setProperty("authWarned", true);
+            qWarning() << "[ISAPI]" << host << "refused the password. Not searching again.";
         }
+        reply->abort();
+        return;
     }
-    authenticator->setUser(m_currentUser);
-    authenticator->setPassword(m_currentPassword);
+    reply->setProperty("authTried", true);
+    authenticator->setUser(user);
+    authenticator->setPassword(pass);
 }
 
 void HikvisionISAPI::onReplyFinished()
@@ -293,6 +318,24 @@ void HikvisionISAPI::onReplyFinished()
     HikvisionSearchSession &session = m_sessions[sessionId];
     QString recorderIp = session.recorderInfo["ip"].toString();
 
+    const int httpStatus = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+    const bool authRefused = reply->property("authRefused").toBool()
+        || reply->error() == QNetworkReply::AuthenticationRequiredError
+        || httpStatus == 401;
+    if (authRefused) {
+        session.authRefused = true;
+        session.sdkFallbackStarted = true;
+        const QString user = reply->property("username").toString();
+        const QString pass = reply->property("password").toString();
+        if (!LoginGuard::instance().isRefused(recorderIp, user, pass)) {
+            LoginGuard::instance().refuse(recorderIp, user, pass);
+            qWarning() << "[ISAPI]" << recorderIp << "refused the password. Not searching again.";
+        }
+        emit searchFailed(recorderIp, session.channelId, session.startTime, tr("Login refused"));
+        m_sessions.remove(sessionId);
+        return;
+    }
+
     if (reply->error() != QNetworkReply::NoError) {
         qWarning() << "[ISAPI] Search failed:" << reply->errorString();
         if (session.isMonthSearch) {
@@ -306,7 +349,7 @@ void HikvisionISAPI::onReplyFinished()
                 emit searchFailed(recorderIp, session.channelId, session.startTime, reply->errorString());
             }
         }
-        if (!session.sdkFallbackStarted) {
+        if (timelineStartsSdk(session.authRefused, httpStatus) && !session.sdkFallbackStarted) {
             startSdkSearch(sessionId);
             return;
         }
@@ -532,30 +575,39 @@ void HikvisionISAPI::startSdkSearch(const QString &sessionId)
 
 namespace {
 
-QByteArray curlExchange(const QString &user, const QString &pass, const QString &url, const QByteArray &post, int timeoutSec, const QByteArray &contentType = QByteArray("application/json"))
+struct SmartHttp {
+    int status = 0;
+    QByteArray body;
+};
+
+SmartHttp smartHttp(const QString &ip, const QString &user, const QString &pass, const QString &url,
+                    const QByteArray &post, int timeoutSec, const QByteArray &contentType, bool picture)
 {
-    QProcess process;
-    QStringList args;
-    args << QStringLiteral("-sS") << QStringLiteral("-k") << QStringLiteral("--anyauth")
-         << QStringLiteral("-u") << (user + QLatin1Char(':') + pass)
-         << QStringLiteral("--max-time") << QString::number(timeoutSec);
+    SmartHttp http;
     QTemporaryFile bodyFile;
+    QString bodyPath;
     if (!post.isEmpty()) {
         if (!bodyFile.open())
-            return QByteArray();
+            return http;
         bodyFile.write(post);
         bodyFile.close();
-        args << QStringLiteral("-H") << (QByteArray("Content-Type: ") + contentType)
-             << QStringLiteral("--data-binary") << (QLatin1Char('@') + bodyFile.fileName());
+        bodyPath = bodyFile.fileName();
     }
-    args << url;
-    process.start(QStringLiteral("curl"), args);
-    if (!process.waitForFinished((timeoutSec + 3) * 1000)) {
-        process.kill();
-        process.waitForFinished(1000);
-        return QByteArray();
+    QTemporaryFile pictureFile;
+    QString picturePath;
+    if (picture) {
+        if (!pictureFile.open())
+            return http;
+        picturePath = pictureFile.fileName();
+        pictureFile.close();
     }
-    return process.readAllStandardOutput();
+    const CurlConfigRequest request = planCurlConfig(
+        user, pass, url, post.isEmpty() ? QString() : QStringLiteral("POST"), timeoutSec, bodyPath, QByteArray(),
+        post.isEmpty() ? QString() : QString::fromUtf8(contentType), picturePath, QString());
+    const CurlConfigResult got = curlAuthExchange(ip, user, pass, request, (timeoutSec + 3) * 1000);
+    http.status = got.status;
+    http.body = got.body;
+    return http;
 }
 
 QString saveSmartCrop(const QByteArray &jpeg, double x, double y, double w, double h, const QString &dir, int index)
@@ -664,10 +716,16 @@ void HikvisionISAPI::searchSmartTargets(const QVariantMap &recorderInfo, const Q
 
         // A chosen camera is sent as choiceChannel. The whole recorder is one search, and a channel
         // is sent for each camera only when that recorder refuses an all-camera search.
-        enum class Ask { None, Answered, Unsupported };
         bool sawSupport = false;
         bool sawUnsupported = false;
-        auto searchVehicles = [&](int onlyChannel) -> Ask {
+        bool toldRefusal = false;
+        auto noteRefusal = [&]() {
+            if (toldRefusal)
+                return;
+            toldRefusal = true;
+            qWarning() << "[SmartSearch]" << ip << "refused the password. Not asking the other channels.";
+        };
+        auto searchVehicles = [&](int onlyChannel) -> SmartAsk {
             const QString searchId = QUuid::createUuid().toString(QUuid::WithoutBraces);
             int position = 0;
             bool answered = false;
@@ -684,16 +742,18 @@ void HikvisionISAPI::searchSmartTargets(const QVariantMap &recorderInfo, const Q
                     body.insert(QStringLiteral("choiceChannel"),
                                 QJsonArray{QJsonObject{{QStringLiteral("channelID"), QString::number(onlyChannel)}}});
                 }
-                const QByteArray raw = curlExchange(user, pass,
+                const SmartHttp http = smartHttp(ip, user, pass,
                     QStringLiteral("http://%1:%2/ISAPI/SDT/Management/IntelligentSearch?format=json").arg(ip).arg(httpPort),
-                    QJsonDocument(body).toJson(QJsonDocument::Compact), 25);
-                const QJsonObject doc = QJsonDocument::fromJson(raw).object();
-                if (doc.isEmpty() || !doc.contains(QStringLiteral("responseStatusStrg"))) {
-                    const QString body = QString::fromUtf8(raw);
-                    if (body.contains(QLatin1String("notSupport"), Qt::CaseInsensitive)
-                            || body.contains(QLatin1String("Not Found"))
-                            || body.contains(QLatin1String("Invalid Operation")))
-                        return Ask::Unsupported;
+                    QJsonDocument(body).toJson(QJsonDocument::Compact), 25, QByteArray("application/json"), false);
+                const QJsonObject doc = QJsonDocument::fromJson(http.body).object();
+                const SmartAsk kind = classifySmartHttp(http.status, http.body, doc.contains(QStringLiteral("responseStatusStrg")));
+                if (kind == SmartAsk::Refused) {
+                    noteRefusal();
+                    return SmartAsk::Refused;
+                }
+                if (kind != SmartAsk::Answered) {
+                    if (kind == SmartAsk::Unsupported)
+                        return SmartAsk::Unsupported;
                     break;
                 }
                 answered = true;
@@ -706,7 +766,12 @@ void HikvisionISAPI::searchSmartTargets(const QVariantMap &recorderInfo, const Q
                     const QString picUrl = info.value(QStringLiteral("picUrl")).toString();
                     if (picUrl.isEmpty())
                         continue;
-                    const QByteArray jpeg = curlExchange(user, pass, picUrl, QByteArray(), 15);
+                    const SmartHttp jpegHttp = smartHttp(ip, user, pass, picUrl, QByteArray(), 15, QByteArray(), true);
+                    if (jpegHttp.status == 401) {
+                        noteRefusal();
+                        return SmartAsk::Refused;
+                    }
+                    const QByteArray jpeg = jpegHttp.body;
                     const QJsonObject rect = info.value(QStringLiteral("targetRect")).toObject();
                     const QString path = saveSmartCrop(jpeg,
                         rect.value(QStringLiteral("x")).toDouble(),
@@ -726,15 +791,15 @@ void HikvisionISAPI::searchSmartTargets(const QVariantMap &recorderInfo, const Q
                 if (status != QLatin1String("MORE") || infos.isEmpty())
                     break;
             }
-            return answered ? Ask::Answered : Ask::None;
+            return answered ? SmartAsk::Answered : SmartAsk::None;
         };
 
-        auto take = [&](Ask answer) {
-            if (answer == Ask::Answered)
+        auto take = [&](SmartAsk answer) {
+            if (answer == SmartAsk::Answered)
                 sawSupport = true;
-            else if (answer == Ask::Unsupported)
+            else if (answer == SmartAsk::Unsupported)
                 sawUnsupported = true;
-            return answer == Ask::Answered;
+            return answer == SmartAsk::Answered;
         };
 
         auto addLogged = [&](const QString &word, const QString &kind, int cap, int indexBase) -> int {
@@ -866,12 +931,18 @@ void HikvisionISAPI::searchSmartTargets(const QVariantMap &recorderInfo, const Q
             }
             if (wanted.size() == 1) {
                 take(searchVehicles(wanted.first()));
-            } else if (!take(searchVehicles(-1))) {
-                for (int channel : wanted) {
-                    if (hits.size() >= 48)
-                        break;
-                    if (take(searchVehicles(channel)))
-                        sawSupport = true;
+            } else {
+                const SmartAsk all = searchVehicles(-1);
+                take(all);
+                if (smartSearchFansOut(all)) {
+                    for (int channel : wanted) {
+                        if (hits.size() >= 48)
+                            break;
+                        const SmartAsk one = searchVehicles(channel);
+                        take(one);
+                        if (one == SmartAsk::Refused)
+                            break;
+                    }
                 }
             }
             if (!sawSupport && !sawUnsupported)
@@ -892,9 +963,9 @@ void HikvisionISAPI::searchSmartTargets(const QVariantMap &recorderInfo, const Q
             int faceKept = 0;
             bool faceAnswered = false;
             QByteArray faceReply;
-            auto searchFaces = [&](int onlyChannel) {
+            auto searchFaces = [&](int onlyChannel) -> SmartAsk {
                 if (faceKept >= 40 || hits.size() >= 48)
-                    return;
+                    return faceAnswered ? SmartAsk::Answered : SmartAsk::None;
                 const QString searchId = QUuid::createUuid().toString(QUuid::WithoutBraces);
                 int position = 0;
                 for (int page = 0; page < 6 && faceKept < 40 && hits.size() < 48; ++page) {
@@ -914,12 +985,19 @@ void HikvisionISAPI::searchSmartTargets(const QVariantMap &recorderInfo, const Q
                     if (onlyChannel > 0)
                         xml += QStringLiteral("<channelID>%1</channelID>").arg(onlyChannel);
                     xml += QStringLiteral("</FCSearchDescription>");
-                    const QByteArray raw = curlExchange(user, pass,
+                    const SmartHttp http = smartHttp(ip, user, pass,
                         QStringLiteral("http://%1:%2/ISAPI/Intelligent/FDLib/FCSearch").arg(ip).arg(httpPort),
-                        xml.toUtf8(), 25, QByteArray("application/xml"));
+                        xml.toUtf8(), 25, QByteArray("application/xml"), false);
+                    const QByteArray raw = http.body;
+                    const SmartAsk kind = classifySmartHttp(http.status, raw, raw.contains("FCSearchResult"));
+                    if (kind == SmartAsk::Refused) {
+                        faceReply = raw;
+                        noteRefusal();
+                        return SmartAsk::Refused;
+                    }
                     if (!raw.contains("FCSearchResult")) {
                         faceReply = raw;
-                        return;
+                        return kind;
                     }
                     faceAnswered = true;
                     QString status;
@@ -968,13 +1046,24 @@ void HikvisionISAPI::searchSmartTargets(const QVariantMap &recorderInfo, const Q
                                 continue;
                             const QDateTime when = QDateTime::fromString(whenText, Qt::ISODate);
                             QByteArray jpeg;
-                            if (!faceUrl.isEmpty())
-                                jpeg = curlExchange(user, pass, faceUrl, QByteArray(), 15);
+                            if (!faceUrl.isEmpty()) {
+                                const SmartHttp pic = smartHttp(ip, user, pass, faceUrl, QByteArray(), 15, QByteArray(), true);
+                                if (pic.status == 401) {
+                                    noteRefusal();
+                                    return SmartAsk::Refused;
+                                }
+                                jpeg = pic.body;
+                            }
                             QString path;
                             if (jpeg.startsWith("\xff\xd8\xff"))
                                 path = saveSmartCrop(jpeg, 0, 0, 0, 0, dirPath, 1000 + faceKept);
                             if (path.isEmpty() && !sceneUrl.isEmpty()) {
-                                jpeg = curlExchange(user, pass, sceneUrl, QByteArray(), 15);
+                                const SmartHttp pic = smartHttp(ip, user, pass, sceneUrl, QByteArray(), 15, QByteArray(), true);
+                                if (pic.status == 401) {
+                                    noteRefusal();
+                                    return SmartAsk::Refused;
+                                }
+                                jpeg = pic.body;
                                 if (jpeg.startsWith("\xff\xd8\xff"))
                                     path = saveSmartCrop(jpeg, rx, ry, rw, rh, dirPath, 1000 + faceKept);
                             }
@@ -985,25 +1074,31 @@ void HikvisionISAPI::searchSmartTargets(const QVariantMap &recorderInfo, const Q
                     }
                     position += qMax(1, matched > 0 ? matched : added);
                     if (status != QLatin1String("MORE") || added == 0)
-                        return;
+                        return SmartAsk::Answered;
                 }
+                return faceAnswered ? SmartAsk::Answered : SmartAsk::None;
             };
-            auto runFaceSearch = [&]() {
+            auto runFaceSearch = [&]() -> SmartAsk {
                 faceAnswered = false;
-                if (faceChannels.size() == 1)
-                    searchFaces(faceChannels.first());
-                else
-                    searchFaces(0);
-                if (!faceAnswered && faceChannels.size() != 1) {
-                    for (int channel : faceChannels) {
-                        if (faceKept >= 40 || hits.size() >= 48)
-                            break;
-                        searchFaces(channel);
+                SmartAsk result = SmartAsk::None;
+                if (faceChannels.size() == 1) {
+                    result = searchFaces(faceChannels.first());
+                } else {
+                    result = searchFaces(0);
+                    if (smartSearchFansOut(result)) {
+                        for (int channel : faceChannels) {
+                            if (faceKept >= 40 || hits.size() >= 48)
+                                break;
+                            result = searchFaces(channel);
+                            if (result == SmartAsk::Refused)
+                                break;
+                        }
                     }
                 }
+                return result;
             };
-            runFaceSearch();
-            if (!faceAnswered) {
+            const SmartAsk facePass = runFaceSearch();
+            if (!faceAnswered && smartSearchMayTrySavedPassword(facePass)) {
                 const QString saved = RecorderSecrets::passwordFor(configFile, ip, user);
                 if (!saved.isEmpty() && saved != pass) {
                     pass = saved;
@@ -1166,8 +1261,9 @@ void HikvisionISAPI::searchSmartTargets(const QVariantMap &recorderInfo, const Q
         if (hits.isEmpty() && !sawSupport && sawUnsupported && ownCamera) {
             const QString windowStart = start.toOffsetFromUtc(start.offsetFromUtc()).toString(Qt::ISODate);
             const QString windowEnd = end.toOffsetFromUtc(end.offsetFromUtc()).toString(Qt::ISODate);
+            bool ownRefused = false;
             for (const QVariant &item : channels) {
-                if (hits.size() >= 80)
+                if (ownRefused || hits.size() >= 80)
                     break;
                 const QVariantMap cam = item.toMap();
                 const int logical = cam.value(QStringLiteral("channelId")).toInt();
@@ -1191,9 +1287,15 @@ void HikvisionISAPI::searchSmartTargets(const QVariantMap &recorderInfo, const Q
                         .arg(windowStart, windowEnd)
                         .arg(position)
                         .toUtf8();
-                    const QByteArray raw = curlExchange(user, pass,
+                    const SmartHttp http = smartHttp(ip, user, pass,
                         QStringLiteral("http://%1:%2/ISAPI/ContentMgmt/search").arg(ip).arg(httpPort),
-                        xml, 25, QByteArray("application/xml"));
+                        xml, 25, QByteArray("application/xml"), false);
+                    if (http.status == 401) {
+                        noteRefusal();
+                        ownRefused = true;
+                        break;
+                    }
+                    const QByteArray raw = http.body;
                     QXmlStreamReader reader(raw);
                     QString status;
                     int matched = 0;

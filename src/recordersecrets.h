@@ -25,6 +25,18 @@ public:
     static void fillLogin(const QString &configFile, const QString &ip, QString *user, QString *password);
     static QString sealRecorders(const QString &live, const QString &configFile);
 
+    // Per-camera backup logins and overlay camera passwords. Same secret file,
+    // kept when sealRecorders rewrites the recorder passwords.
+    static bool putCameraLogin(const QString &configFile, const QString &ip,
+                               const QString &user, const QString &password);
+    static bool takeCameraLogin(const QString &configFile, const QString &ip,
+                                QString *user, QString *password);
+    // Removes camPass from the overlay document and stores it. Returns empty when
+    // the secret file could not be written and the document still holds a password.
+    static QString sealOverlay(const QString &liveJson, const QString &configFile);
+    // Puts a stored camPass back. A password already in the document is kept.
+    static QString openOverlay(const QString &storedJson, const QString &configFile);
+
     // Read Hikvision/recordersJson, move any inline passwords into the secret
     // file, and return the list with passwords filled in.
     static QString recordersFromConfig(const QString &configFile);

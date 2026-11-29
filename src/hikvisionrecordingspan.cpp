@@ -6,6 +6,12 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QMetaObject>
+#include "backuplogin.h"
+#include "context.h"
+#include "curlconfig.h"
+#include "loginguard.h"
+#include "spanauth.h"
+
 #include <QProcess>
 #include <QRegularExpression>
 #include <QThread>
@@ -37,24 +43,21 @@ qint64 oldestOnTrack(const Ask &a, int channel, bool *refused)
         // here keeps. A camera whose oldest video is older than that would simply show 60 days.
         .arg(QDateTime::currentDateTimeUtc().addDays(-60).toString(QStringLiteral("yyyy-MM-ddTHH:mm:ss")) + QLatin1Char('Z'))
         .arg(QDateTime::currentDateTimeUtc().addDays(1).toString(QStringLiteral("yyyy-MM-ddTHH:mm:ss")) + QLatin1Char('Z'));
-    QProcess p;
-    p.start(QStringLiteral("curl"), {QStringLiteral("-s"), QStringLiteral("--anyauth"), QStringLiteral("-u"),
-                                     QStringLiteral("%1:%2").arg(a.user, a.pass), QStringLiteral("--max-time"), QStringLiteral("8"),
-                                     QStringLiteral("-X"), QStringLiteral("POST"), QStringLiteral("-H"),
-                                     QStringLiteral("Content-Type: application/xml"), QStringLiteral("--data-binary"), body,
-                                     QStringLiteral("-w"), QStringLiteral("\n%{http_code}"),
-                                     QStringLiteral("http://%1:%2/ISAPI/ContentMgmt/search").arg(a.ip).arg(a.port)});
-    if (!p.waitForFinished(12000)) {
-        p.kill();
-        return 0;
-    }
-    const QString out = QString::fromUtf8(p.readAllStandardOutput());
-    const int code = out.section(QLatin1Char('\n'), -1).trimmed().toInt();
-    if (code == 401) {
+    if (LoginGuard::instance().isRefused(a.ip, a.user, a.pass)) {
         if (refused)
             *refused = true;
         return 0;
     }
+    const QString url = QStringLiteral("http://%1:%2/ISAPI/ContentMgmt/search").arg(a.ip).arg(a.port);
+    const CurlConfigRequest request = planCurlConfig(a.user, a.pass, url, QStringLiteral("POST"), 8, QString(),
+                                                     body.toUtf8(), QStringLiteral("application/xml"), QString(), QString());
+    const CurlConfigResult got = curlAuthExchange(a.ip, a.user, a.pass, request, 12000);
+    if (!spanAsksAnotherChannel(got.status, false)) {
+        if (refused)
+            *refused = true;
+        return 0;
+    }
+    const QString out = QString::fromUtf8(got.body);
     static const QRegularExpression rx(QStringLiteral("<startTime>([^<]+)</startTime>"));
     const QString t = rx.match(out).captured(1);
     const QDateTime when = QDateTime::fromString(t, Qt::ISODate);
@@ -84,12 +87,17 @@ void HikvisionRecordingSpan::refresh(const QString &recordersJson)
         return;
 
     QList<Ask> asks;
+    const QString configFile = Context::config() ? Context::config()->fileName() : QString();
     for (const QJsonValue &rv : QJsonDocument::fromJson(recordersJson.toUtf8()).array()) {
         const QJsonObject rec = rv.toObject();
         Ask a;
         a.ip = rec.value(QStringLiteral("ip")).toString().section(QLatin1Char(':'), 0, 0).trimmed();
-        a.user = rec.value(QStringLiteral("username")).toString();
-        a.pass = rec.value(QStringLiteral("password")).toString();
+        const BackupLogin login = loginForSavedDevice(configFile, a.ip,
+                                                      rec.value(QStringLiteral("username")).toString(),
+                                                      rec.value(QStringLiteral("password")).toString(),
+                                                      a.ip);
+        a.user = login.user;
+        a.pass = login.pass;
         a.port = rec.value(QStringLiteral("httpPort")).toVariant().toInt();
         if (a.port <= 0)
             a.port = 80;

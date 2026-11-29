@@ -9,6 +9,11 @@
 #include <QJsonObject>
 #include <QMap>
 #include <QMetaObject>
+#include "backuplogin.h"
+#include "curlconfig.h"
+#include "loginguard.h"
+#include "recordersecrets.h"
+
 #include <QProcess>
 #include <atomic>
 #include <QRegularExpression>
@@ -18,7 +23,6 @@
 #include <algorithm>
 
 namespace {
-const char *kLoginGroup = "CameraLogins"; // the same per-camera logins the backup tool keeps
 
 QString hostOf(const QString &address)
 {
@@ -82,24 +86,15 @@ int curlGet(const QString &ip, int port, const QString &user, const QString &pas
 {
     if (readStopped())
         return 0;
-    QProcess p;
-    p.start(QStringLiteral("curl"), {QStringLiteral("-s"), QStringLiteral("-k"), QStringLiteral("--anyauth"), QStringLiteral("-u"),
-                                     QStringLiteral("%1:%2").arg(user, pass), QStringLiteral("--max-time"), QStringLiteral("7"),
-                                     QStringLiteral("-w"), QStringLiteral("%{http_code}"),
-                                     QStringLiteral("http://%1:%2%3").arg(ip).arg(port).arg(path)});
-    int waited = 0;
-    while (!p.waitForFinished(200)) {
-        waited += 200;
-        if (readStopped() || waited >= 12000) {
-            p.kill();
-            p.waitForFinished(2000);
-            return 0;
-        }
-    }
-    const QByteArray out = p.readAllStandardOutput();
     if (body)
-        *body = out.left(qMax(0, int(out.size()) - 3));
-    return out.right(3).toInt();
+        body->clear();
+    const QString url = QStringLiteral("http://%1:%2%3").arg(ip).arg(port).arg(path);
+    const CurlConfigRequest request = planCurlConfig(user, pass, url, QString(), 7, QString(), QByteArray(),
+                                                     QString(), QString(), QString());
+    const CurlConfigResult got = curlAuthExchange(ip, user, pass, request, 12000, []() { return readStopped(); });
+    if (body)
+        *body = got.body;
+    return got.status;
 }
 
 // True when the answer is a real document and not an error message (a camera answers an unsupported path with a short
@@ -358,8 +353,6 @@ void HikvisionCameraInfo::startLoad(const QByteArray &json, const QString &confi
         m_loader->deleteLater();
     }
     m_loader = QThread::create([this, json, configPath]() {
-        QSettings saved(configPath, QSettings::IniFormat);
-        saved.beginGroup(QLatin1String(kLoginGroup));
         QMap<QString, Cam> byIp;
         const QJsonArray list = QJsonDocument::fromJson(json).array();
         for (const QJsonValue &rv : list) {
@@ -368,7 +361,8 @@ void HikvisionCameraInfo::startLoad(const QByteArray &json, const QString &confi
                 continue; // a pasted stream has no Hikvision login
             const QString recIp = hostOf(rec.value(QStringLiteral("ip")).toString());
             const QString recUser = rec.value(QStringLiteral("username")).toString();
-            const QString recPass = rec.value(QStringLiteral("password")).toString();
+            const QString recPass = savedRecorderPassword(configPath, recIp, recUser,
+                                                         rec.value(QStringLiteral("password")).toString());
             int http = rec.value(QStringLiteral("httpPort")).toVariant().toInt();
             if (http <= 0)
                 http = 80;
@@ -431,14 +425,9 @@ void HikvisionCameraInfo::startLoad(const QByteArray &json, const QString &confi
                 c.name = name;
                 c.ip = ip;
                 c.httpPort = port;
-                c.user = recUser;
-                c.pass = recPass;
-                // A login kept for this one camera (by the backup tool) wins over the recorder's.
-                const QJsonObject own = QJsonDocument::fromJson(saved.value(ip).toString().toUtf8()).object();
-                if (!own.value(QStringLiteral("user")).toString().isEmpty() && !own.value(QStringLiteral("pass")).toString().isEmpty()) {
-                    c.user = own.value(QStringLiteral("user")).toString();
-                    c.pass = own.value(QStringLiteral("pass")).toString();
-                }
+                const BackupLogin login = loginForSavedDevice(configPath, recIp, recUser, recPass, ip);
+                c.user = login.user;
+                c.pass = login.pass;
                 byIp.insert(ip, c);
             };
             if (cams.size() <= 2) {
@@ -990,7 +979,7 @@ RecLink fetchRecLink(const Cam &cam)
 
 
 namespace {
-// "Pano: Motion, Intrusion (off); FrontDoor: Motion" for the rules in `rules`; *sources gets just the camera names.
+// "Wide: Motion, Intrusion (off); Door: Motion" for the rules in `rules`; *sources gets just the camera names.
 QString describeLinks(const QList<QPair<int, QString>> &rules, const RecLink &link, const QMap<int, QString> &names, QString *sources)
 {
     QMap<int, QStringList> bySource;

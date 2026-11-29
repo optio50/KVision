@@ -1,4 +1,5 @@
 #include "hikvisionptzaim.h"
+#include "curlconfig.h"
 #include "loginguard.h"
 
 #include <QPointer>
@@ -8,13 +9,6 @@
 #include <cmath>
 
 namespace {
-QString quoted(QString s)
-{
-    s.replace(QLatin1Char('\\'), QStringLiteral("\\\\"));
-    s.replace(QLatin1Char('"'), QStringLiteral("\\\""));
-    return s;
-}
-
 int to255(double fraction)
 {
     return std::max(0, std::min(255, int(std::lround(fraction * 255.0))));
@@ -37,14 +31,9 @@ HikvisionPtzAim::HikvisionPtzAim(QObject *parent)
 void HikvisionPtzAim::request(const QString &method, const QString &url, const QString &user, const QString &pass,
                               const QByteArray &body, const Done &done)
 {
-    QString cfg = QStringLiteral("user = \"%1\"\n").arg(quoted(user + QLatin1Char(':') + pass));
-    if (!body.isEmpty()) {
-        cfg += QStringLiteral("data-binary = \"%1\"\n").arg(quoted(QString::fromUtf8(body)));
-        cfg += QStringLiteral("header = \"Content-Type: application/xml\"\n");
-    }
-    const QStringList args = { QStringLiteral("-s"), QStringLiteral("-k"), QStringLiteral("--anyauth"), QStringLiteral("-K"), QStringLiteral("-"),
-                               QStringLiteral("--max-time"), QStringLiteral("10"), QStringLiteral("-X"), method,
-                               QStringLiteral("-w"), QStringLiteral("\n__HTTP__%{http_code}"), url };
+    const CurlConfigRequest request = planCurlConfig(user, pass, url, method, 10, QString(), body,
+                                                     body.isEmpty() ? QString() : QStringLiteral("application/xml"),
+                                                     QString(), QString());
     auto *p = new QProcess(this);
     connect(p, &QProcess::errorOccurred, this, [p, done](QProcess::ProcessError e) {
         if (e == QProcess::FailedToStart) {
@@ -58,9 +47,7 @@ void HikvisionPtzAim::request(const QString &method, const QString &url, const Q
         done(at >= 0 ? out.mid(at + 9).trimmed().toInt() : 0, at >= 0 ? out.left(at) : out);
         p->deleteLater();
     });
-    p->start(QStringLiteral("curl"), args);
-    p->write(cfg.toUtf8());
-    p->closeWriteChannel();
+    startCurlConfig(p, request);
 }
 
 void HikvisionPtzAim::checkWideLens(const QString &ip, int httpPort, const QString &user, const QString &pass, int channel)

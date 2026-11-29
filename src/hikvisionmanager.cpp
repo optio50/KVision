@@ -1,10 +1,14 @@
 #include "hikvisionmanager.h"
 #include "context.h"
+#include "curlconfig.h"
+#include "downloadlogin.h"
 #include "loginguard.h"
 #include "statuslogin.h"
 #include <QDebug>
+#include <QUrl>
 #include <QDateTime>
 #include <QTemporaryFile>
+
 #include <cstring>
 #include <QProcess>
 #include <QRegularExpression>
@@ -97,45 +101,18 @@ struct CurlAnswer {
     int status = 0;
 };
 
-QString curlQuoted(QString s)
-{
-    s.replace(QLatin1Char('\\'), QStringLiteral("\\\\"));
-    s.replace(QLatin1Char('"'), QStringLiteral("\\\""));
-    return s;
-}
-
 // The password goes to curl on stdin, so it does not appear in the process list.
 // status 0 means curl did not get an HTTP answer.
 CurlAnswer curlExchange(const QString &url, const QString &username, const QString &password,
                         const QString &method, const QString &bodyFile)
 {
+    const CurlConfigRequest request = planCurlConfig(username, password, url, method, 4, bodyFile, QByteArray(),
+                                                     bodyFile.isEmpty() ? QString() : QStringLiteral("application/xml"),
+                                                     QString(), QString());
+    const CurlConfigResult got = curlAuthExchange(QUrl(url).host(), username, password, request, 5000);
     CurlAnswer answer;
-    QString cfg = QStringLiteral("user = \"%1\"\n").arg(curlQuoted(username + QLatin1Char(':') + password));
-    if (!bodyFile.isEmpty()) {
-        cfg += QStringLiteral("data-binary = \"@%1\"\n").arg(curlQuoted(bodyFile));
-        cfg += QStringLiteral("header = \"Content-Type: application/xml\"\n");
-    }
-    QStringList args = { QStringLiteral("-s"), QStringLiteral("-k"), QStringLiteral("--anyauth"),
-                         QStringLiteral("-K"), QStringLiteral("-"), QStringLiteral("--max-time"), QStringLiteral("4"),
-                         QStringLiteral("-w"), QStringLiteral("\n__HTTP__%{http_code}") };
-    if (!method.isEmpty() && method != QLatin1String("GET")) {
-        args << QStringLiteral("-X") << method;
-    }
-    args << url;
-    QProcess process;
-    process.start(QStringLiteral("curl"), args);
-    if (!process.waitForStarted(2000))
-        return answer;
-    process.write(cfg.toUtf8());
-    process.closeWriteChannel();
-    if (!process.waitForFinished(5000))
-        return answer;
-    const QByteArray out = process.readAllStandardOutput();
-    const int at = out.lastIndexOf("\n__HTTP__");
-    if (at < 0)
-        return answer;
-    answer.body = out.left(at);
-    answer.status = out.mid(at + 9).trimmed().toInt();
+    answer.body = got.body;
+    answer.status = got.status;
     return answer;
 }
 
@@ -1294,6 +1271,109 @@ LONG HikvisionManager::loginShared(const QString &ip, int port, const QString &u
     if (wasLogged != isLoggedNow)
         emit sessionStatusChanged(host, isLoggedNow);
     return lUserID;
+}
+
+LONG HikvisionManager::acquireDownloadLogin(const QString &ip, int port, const QString &username,
+                                            const QString &password, NET_DVR_DEVICEINFO_V40 &deviceInfo, bool *holdsRef)
+{
+    if (holdsRef)
+        *holdsRef = false;
+    const QString host = cleanHost(ip);
+    if (host.isEmpty() || username.isEmpty() || password.isEmpty())
+        return -1;
+
+    std::lock_guard<std::recursive_mutex> sdkLock(m_sdkMutex);
+    std::lock_guard<std::mutex> tableLock(m_downloadSessionsMutex);
+
+    DownloadAttempt attempt;
+    if (m_downloadSessions.contains(host)) {
+        const DownloadSession &session = m_downloadSessions.value(host);
+        attempt.present = true;
+        attempt.sameUser = session.username == username;
+        attempt.samePassword = session.password == password;
+        attempt.succeeded = session.lUserID >= 0;
+        attempt.refCount = session.refCount;
+    }
+    const bool guardRefused = LoginGuard::instance().isRefused(host, username, password);
+    switch (downloadAcquireDecision(guardRefused, attempt)) {
+    case DownloadAcquire::Reuse: {
+        DownloadSession &session = m_downloadSessions[host];
+        session.refCount++;
+        deviceInfo = session.deviceInfo;
+        if (holdsRef)
+            *holdsRef = true;
+        return session.lUserID;
+    }
+    case DownloadAcquire::Blocked:
+        return -1;
+    case DownloadAcquire::Login:
+        if (attempt.present && !attempt.succeeded)
+            m_downloadSessions.remove(host);
+        break;
+    }
+
+    ensureInitialized();
+    if (!m_initialized)
+        return -1;
+
+    NET_DVR_USER_LOGIN_INFO loginInfo;
+    std::memset(&loginInfo, 0, sizeof(loginInfo));
+    std::strncpy(loginInfo.sDeviceAddress, host.toUtf8().constData(), sizeof(loginInfo.sDeviceAddress) - 1);
+    loginInfo.wPort = static_cast<WORD>(port > 0 ? port : 8000);
+    std::strncpy(loginInfo.sUserName, username.toUtf8().constData(), sizeof(loginInfo.sUserName) - 1);
+    std::strncpy(loginInfo.sPassword, password.toUtf8().constData(), sizeof(loginInfo.sPassword) - 1);
+    loginInfo.bUseAsynLogin = FALSE;
+
+    NET_DVR_DEVICEINFO_V40 devInfo;
+    std::memset(&devInfo, 0, sizeof(devInfo));
+    const LONG userId = NET_DVR_Login_V40(&loginInfo, &devInfo);
+    if (userId < 0) {
+        const DWORD err = NET_DVR_GetLastError();
+        LoginGuard::instance().noteSdkLoginError(err, host, username, password);
+        DownloadSession failed;
+        failed.lUserID = -1;
+        failed.refCount = 1;
+        failed.port = port;
+        failed.username = username;
+        failed.password = password;
+        failed.refusal = LoginGuard::isSdkAuthFailure(err) || LoginGuard::isSdkUnknownUser(err);
+        m_downloadSessions.insert(host, failed);
+        if (holdsRef)
+            *holdsRef = true;
+        qWarning() << "[Hikvision Download] Login FAILED for IP:" << host << "Error:" << err;
+        return -1;
+    }
+
+    DownloadSession session;
+    session.lUserID = userId;
+    session.deviceInfo = devInfo;
+    session.refCount = 1;
+    session.port = port;
+    session.username = username;
+    session.password = password;
+    m_downloadSessions.insert(host, session);
+    deviceInfo = devInfo;
+    if (holdsRef)
+        *holdsRef = true;
+    return userId;
+}
+
+void HikvisionManager::releaseDownloadLogin(const QString &ip)
+{
+    const QString host = cleanHost(ip);
+    std::lock_guard<std::recursive_mutex> sdkLock(m_sdkMutex);
+    std::lock_guard<std::mutex> tableLock(m_downloadSessionsMutex);
+    if (!m_downloadSessions.contains(host))
+        return;
+    DownloadSession &session = m_downloadSessions[host];
+    if (session.refCount > 0)
+        session.refCount--;
+    if (session.refCount > 0)
+        return;
+    const LONG userId = session.lUserID;
+    m_downloadSessions.remove(host);
+    if (userId >= 0)
+        NET_DVR_Logout(userId);
 }
 
 void HikvisionManager::logoutShared(const QString &ip)

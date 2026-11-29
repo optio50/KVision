@@ -1,5 +1,6 @@
 #include "hikvisioneventlogger.h"
 
+#include "backuplogin.h"
 #include "eventservice.h"
 #include "hikvisionevents.h"
 #include "hikvisionmanager.h"
@@ -289,13 +290,15 @@ HikvisionEventLogger::Plan HikvisionEventLogger::buildPlan(const QByteArray &rec
                                                            const QString &configDir, const QByteArray &sourceOverridesJson)
 {
     Plan plan;
+    const QString configFile = configDir.isEmpty() ? QString() : configDir + QStringLiteral("/KVision.conf");
     const QJsonObject overrides = QJsonDocument::fromJson(sourceOverridesJson).object();
     const QJsonArray list = QJsonDocument::fromJson(recordersJson).array();
     for (const QJsonValue &rv : list) {
         const QJsonObject rec = rv.toObject();
         const QString recIp = hostOf(rec.value(QStringLiteral("ip")).toString());
         const QString user = rec.value(QStringLiteral("username")).toString();
-        const QString pass = rec.value(QStringLiteral("password")).toString();
+        const QString pass = savedRecorderPassword(configFile, recIp, user,
+                                                   rec.value(QStringLiteral("password")).toString());
         if (recIp.isEmpty() || user.isEmpty() || pass.isEmpty())
             continue; // never send a login that is known to be incomplete
         int http = rec.value(QStringLiteral("httpPort")).toVariant().toInt();
@@ -315,7 +318,12 @@ HikvisionEventLogger::Plan HikvisionEventLogger::buildPlan(const QByteArray &rec
 
         if (cams.size() <= 2) {
             // A camera, or a dual-lens camera: it has its own address, and each lens is a channel on one stream.
+            const BackupLogin login = loginForSavedDevice(configFile, recIp, user, pass, recIp);
+            if (login.user.isEmpty() || login.pass.isEmpty())
+                continue;
             Entry e = base;
+            e.user = login.user;
+            e.pass = login.pass;
             e.ip = recIp;
             const int first = cams.isEmpty() ? 1 : qMax(1, channelOf(cams.first()));
             e.recChannel = first;
@@ -381,7 +389,12 @@ HikvisionEventLogger::Plan HikvisionEventLogger::buildPlan(const QByteArray &rec
                 continue;
             const QString nm = camName(recName, ch, cv.toObject());
             if (!byIp.contains(ip)) {
+                const BackupLogin login = loginForSavedDevice(configFile, recIp, user, pass, ip);
+                if (login.user.isEmpty() || login.pass.isEmpty())
+                    continue;
                 Entry e = base;
+                e.user = login.user;
+                e.pass = login.pass;
                 e.ip = ip;
                 e.http = 80; // a camera behind a recorder is reached on its own port 80, as a tile does
                 e.recChannel = ch;

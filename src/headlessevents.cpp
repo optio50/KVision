@@ -181,7 +181,8 @@ int runHeadlessEvents(int argc, char *argv[])
         {
             // The MQTT overlay texts (a list of entries; the older single setting is converted when read).
             const QString raw = QSettings(configPath, QSettings::IniFormat).value(QStringLiteral("overlayText"), QStringLiteral("{}")).toString();
-            const QJsonObject o = QJsonDocument::fromJson(OverlayText::migrate(raw).toUtf8()).object();
+            const QString opened = RecorderSecrets::openOverlay(raw, configPath);
+            const QJsonObject o = QJsonDocument::fromJson(OverlayText::migrate(opened).toUtf8()).object();
             const QString mode = o.value(QStringLiteral("whenClosed")).toString(QStringLiteral("keep"));
             bool anyOn = false;
             for (const QJsonValue &v : o.value(QStringLiteral("entries")).toArray())

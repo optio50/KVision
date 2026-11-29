@@ -15,13 +15,16 @@ class QThread;
 // (a camera behind a recorder is found through the recorder's channel list, but the recorder itself is never
 // backed up and is not contacted for the export). A backup is the camera's own configuration export
 // (/ISAPI/System/configurationData), saved to <config dir>/backups/ with a small .json beside it.
-// The export needs a key; a fixed one built into the program is used for every camera, so there is nothing
-// to type or remember, and it must never change or older backups stop restoring.
+// The export needs a key. Files saved before the per-install key use the historical key built into the
+// program; that value must not change. Newer files use the key in backup.key. The camera reads it as a
+// secretkey query parameter, and that URL is written to curl's standard input rather than its command line.
 class HikvisionBackup : public QObject
 {
     Q_OBJECT
     Q_PROPERTY(bool busy READ busy NOTIFY busyChanged)
     Q_PROPERTY(bool ruleBusy READ ruleBusy NOTIFY ruleBusyChanged)
+    // Facts about the backup that is running, then the result plus those facts when it finishes.
+    Q_PROPERTY(QString report READ report NOTIFY reportChanged)
 
 public:
     explicit HikvisionBackup(QObject *parent = nullptr);
@@ -29,6 +32,7 @@ public:
 
     bool busy() const { return m_busy; }
     bool ruleBusy() const { return m_ruleBusy; }
+    QString report() const { return m_report; }
 
     // Works out the camera list from the saved recorders (looking up each recorder's channels on a worker
     // thread) and emits camerasLoaded(): a list of maps with name, ip, login ("own" or "recorder") and user.
@@ -99,6 +103,7 @@ signals:
     void finished(const QString &summary, bool ok);
     void busyChanged();
     void ruleBusyChanged();
+    void reportChanged();
     // state is "on", "off", "unavailable" (the camera has no such switch) or "error"; message says what happened.
     void ruleLinesResult(const QString &ip, const QString &state, const QString &message);
     // state is "on", "off", "unavailable" (the camera has no such switch) or "error"; message says what happened.
@@ -137,6 +142,8 @@ public:
     struct Result {
         enum Kind { Saved, Skipped, Failed } kind = Failed;
         QString message;
+        QString model;
+        QString firmware;
     };
 
 private:
@@ -154,6 +161,7 @@ private:
 
     QList<Cam> m_cams;
     QString m_configPath;
+    QString m_report;
     bool m_busy = false;
     QThread *m_worker = nullptr;
     QThread *m_loader = nullptr;

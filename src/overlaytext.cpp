@@ -1,6 +1,8 @@
 #include "overlaytext.h"
 
 #include "overlayentry.h"
+#include "recordersecrets.h"
+#include "settingsseal.h"
 
 #include <QDir>
 #include <QFileInfo>
@@ -75,13 +77,15 @@ QString OverlayText::recoverEmptyList(const QString &configFile, const QString &
         const int count = entriesOf(migrated).size();
         if (count < 1)
             continue;
-        // Write it here, before the window can save. The settings object still holds the empty value until the caller
-        // stores this same text.
-        live.setValue(QStringLiteral("overlayText"), migrated);
+        // Write the sealed list. The caller still applies the opened list, which has the camera password.
+        const QString opened = RecorderSecrets::openOverlay(migrated, configFile);
+        const QString sealed = RecorderSecrets::sealOverlay(opened, configFile);
+        live.setValue(QStringLiteral("overlayText"), sealed.isEmpty() ? opened : sealed);
         live.remove(QStringLiteral("overlayTextRecovered"));
         live.sync();
+        restrictConfigFile(configFile);
         qWarning().noquote() << QStringLiteral("[Overlay] the saved overlay list was empty; restored %1 entries from %2").arg(count).arg(name);
-        return migrated;
+        return opened;
     }
     return current;
 }

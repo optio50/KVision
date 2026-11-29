@@ -344,6 +344,16 @@ ColumnLayout {
                 Layout.fillWidth: true
             }
 
+            Text {
+                visible: HikvisionBackup.report.length > 0
+                text: HikvisionBackup.report
+                textFormat: HikvisionBackup.report.indexOf("<br>") >= 0 ? Text.RichText : Text.PlainText
+                color: "#d6dee6"
+                font.pixelSize: 11
+                wrapMode: Text.Wrap
+                Layout.fillWidth: true
+            }
+
             // Restore: only the backups of the camera picked above, one camera at a time.
             RowLayout {
                 Layout.fillWidth: true

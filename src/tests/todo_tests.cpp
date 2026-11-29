@@ -1,0 +1,563 @@
+#include "backupkey.h"
+#include "backuplogin.h"
+#include "backupnotice.h"
+#include "curlconfig.h"
+#include "downloadlogin.h"
+#include "facebuffer.h"
+#include "loginguard.h"
+#include "recordersecrets.h"
+#include "settingsseal.h"
+#include "smartsearch.h"
+#include "spanauth.h"
+#include "talkauth.h"
+#include "timelineauth.h"
+
+#include <gtest/gtest.h>
+
+#include <QDate>
+#include <QDir>
+#include <QFile>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QSettings>
+#include <QTemporaryDir>
+
+namespace {
+
+bool ownerOnly(const QString &path)
+{
+    const QFileDevice::Permissions p = QFile::permissions(path);
+    return (p & QFileDevice::ReadOwner) && (p & QFileDevice::WriteOwner)
+        && !(p & QFileDevice::ReadGroup) && !(p & QFileDevice::ReadOther)
+        && !(p & QFileDevice::WriteGroup) && !(p & QFileDevice::WriteOther);
+}
+
+QString readAll(const QString &path)
+{
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly))
+        return QString();
+    return QString::fromUtf8(file.readAll());
+}
+
+} // namespace
+
+TEST(CurlAuth, PasswordIsNotAnArgument)
+{
+    const QString password = QStringLiteral("s3cret-value");
+    const CurlConfigRequest request = planCurlConfig(QStringLiteral("admin"), password,
+                                                     QStringLiteral("http://10.0.0.1/ISAPI/System/deviceInfo"),
+                                                     QStringLiteral("GET"), 4, QString(), QByteArray(), QString(),
+                                                     QString(), QString());
+    const QString joined = request.args.join(QLatin1Char('\n'));
+    EXPECT_FALSE(joined.contains(password));
+    EXPECT_FALSE(request.args.contains(QStringLiteral("-u")));
+    EXPECT_TRUE(request.stdinConfig.contains(password.toUtf8()));
+    EXPECT_FALSE(request.args.last().contains(password));
+}
+
+TEST(CurlAuth, ManagerGetMatchesTheExistingDocument)
+{
+    const CurlConfigRequest request = planCurlConfig(QStringLiteral("alice"), QStringLiteral("secret"),
+                                                     QStringLiteral("http://10.0.0.5/ISAPI/System/deviceInfo"),
+                                                     QStringLiteral("GET"), 4, QString(), QByteArray(), QString(),
+                                                     QString(), QString());
+    const QStringList expect = {
+        QStringLiteral("-s"), QStringLiteral("-k"), QStringLiteral("--anyauth"),
+        QStringLiteral("-K"), QStringLiteral("-"),
+        QStringLiteral("--max-time"), QStringLiteral("4"),
+        QStringLiteral("-w"), QStringLiteral("\n__HTTP__%{http_code}"),
+        QStringLiteral("http://10.0.0.5/ISAPI/System/deviceInfo")
+    };
+    EXPECT_EQ(request.args, expect);
+    EXPECT_EQ(QString::fromUtf8(request.stdinConfig), QStringLiteral("user = \"alice:secret\"\n"));
+    EXPECT_FALSE(request.args.contains(QStringLiteral("-X")));
+}
+
+TEST(CurlAuth, PutBodyIsNotAnArgument)
+{
+    const QByteArray body("{\"n\":1}");
+    const QString header = QStringLiteral("secretkey: fixture-export-key");
+    const CurlConfigRequest request = planCurlConfig(QStringLiteral("u"), QStringLiteral("pw"),
+                                                     QStringLiteral("http://10.1.1.1/put"),
+                                                     QStringLiteral("PUT"), 4, QStringLiteral("/tmp/kvision-body.json"),
+                                                     QByteArray(), QStringLiteral("application/json"), QString(), header);
+    const QString joined = request.args.join(QLatin1Char('\n'));
+    EXPECT_FALSE(joined.contains(QStringLiteral("pw")));
+    EXPECT_FALSE(joined.contains(QStringLiteral("fixture-export-key")));
+    EXPECT_FALSE(joined.contains(QStringLiteral("/tmp/kvision-body.json")));
+    EXPECT_FALSE(joined.contains(QString::fromUtf8(body)));
+    EXPECT_FALSE(request.args.contains(QStringLiteral("-d")));
+    EXPECT_FALSE(request.args.contains(QStringLiteral("--data-binary")));
+    EXPECT_FALSE(request.args.last().contains(QStringLiteral("secretkey")));
+    EXPECT_TRUE(request.stdinConfig.contains("fixture-export-key"));
+    EXPECT_TRUE(request.stdinConfig.contains("/tmp/kvision-body.json"));
+
+    const CurlConfigRequest inlinePut = planCurlConfig(QStringLiteral("u"), QStringLiteral("pw"),
+                                                       QStringLiteral("http://10.1.1.1/put"),
+                                                       QStringLiteral("PUT"), 4, QString(), body,
+                                                       QStringLiteral("application/json"), QString(), QString());
+    EXPECT_FALSE(inlinePut.args.join(QLatin1Char('\n')).contains(QString::fromUtf8(body)));
+    EXPECT_TRUE(inlinePut.stdinConfig.contains("data-binary"));
+    EXPECT_TRUE(inlinePut.stdinConfig.contains(curlConfigQuoted(QString::fromUtf8(body)).toUtf8()));
+}
+
+TEST(SmartSearch, DoesNotAskOtherChannelsAfter401)
+{
+    EXPECT_FALSE(smartSearchFansOut(SmartAsk::Refused));
+    EXPECT_EQ(classifySmartHttp(401, QByteArray("notSupport"), false), SmartAsk::Refused);
+    EXPECT_FALSE(smartSearchFansOut(classifySmartHttp(401, QByteArray("notSupport"), false)));
+}
+
+TEST(SmartSearch, DoesNotTryASecondPasswordAfter401)
+{
+    EXPECT_FALSE(smartSearchMayTrySavedPassword(SmartAsk::Refused));
+    EXPECT_FALSE(smartSearchMayTrySavedPassword(classifySmartHttp(401, QByteArray("Unauthorized"), true)));
+    EXPECT_TRUE(smartSearchMayTrySavedPassword(SmartAsk::None));
+}
+
+TEST(SmartSearch, StillFansOutWhenTheRecorderDoesNotSupportAllCameras)
+{
+    EXPECT_TRUE(smartSearchFansOut(SmartAsk::Unsupported));
+    EXPECT_TRUE(smartSearchFansOut(SmartAsk::None));
+    EXPECT_FALSE(smartSearchFansOut(SmartAsk::Answered));
+    EXPECT_EQ(classifySmartHttp(200, QByteArray("Invalid Operation"), false), SmartAsk::Unsupported);
+}
+
+TEST(TimelineAuth, DoesNotSendARefusedPasswordAgain)
+{
+    EXPECT_TRUE(shouldSendPassword(false, false));
+    EXPECT_FALSE(shouldSendPassword(true, false));
+    EXPECT_FALSE(shouldSendPassword(false, true));
+    EXPECT_TRUE(talkShouldSendPassword(false, false));
+    EXPECT_FALSE(talkShouldSendPassword(true, false));
+    EXPECT_FALSE(timelinePostsHttp(2, true));
+    EXPECT_TRUE(timelinePostsHttp(2, false));
+    EXPECT_FALSE(timelinePostsHttp(1, false));
+}
+
+TEST(TimelineAuth, RefusalDoesNotStartTheSdkSearch)
+{
+    EXPECT_FALSE(timelineStartsSdk(true, 0));
+    EXPECT_FALSE(timelineStartsSdk(false, 401));
+    EXPECT_FALSE(timelineStartsSdk(true, 401));
+    EXPECT_TRUE(timelineStartsSdk(false, 0));
+    EXPECT_TRUE(timelineStartsSdk(false, 200));
+}
+
+TEST(RecordingSpan, DoesNotAskTheNextChannelAfter401)
+{
+    EXPECT_FALSE(spanAsksAnotherChannel(401, false));
+    EXPECT_FALSE(spanAsksAnotherChannel(0, true));
+    EXPECT_TRUE(spanAsksAnotherChannel(200, false));
+    EXPECT_TRUE(spanAsksAnotherChannel(0, false));
+}
+
+TEST(DownloadLogin, SecondRowDoesNotLogIn)
+{
+    DownloadAttempt same;
+    same.present = true;
+    same.sameUser = true;
+    same.samePassword = true;
+    same.succeeded = true;
+    same.refCount = 1;
+    EXPECT_EQ(downloadAcquireDecision(false, same), DownloadAcquire::Reuse);
+
+    DownloadAttempt failed = same;
+    failed.succeeded = false;
+    EXPECT_EQ(downloadAcquireDecision(false, failed), DownloadAcquire::Blocked);
+    EXPECT_EQ(downloadAcquireDecision(true, DownloadAttempt()), DownloadAcquire::Blocked);
+
+    DownloadAttempt corrected;
+    corrected.present = false;
+    EXPECT_EQ(downloadAcquireDecision(false, corrected), DownloadAcquire::Login);
+
+    DownloadAttempt stillHeld = same;
+    stillHeld.samePassword = false;
+    stillHeld.succeeded = false;
+    stillHeld.refCount = 1;
+    EXPECT_EQ(downloadAcquireDecision(false, stillHeld), DownloadAcquire::Blocked);
+}
+
+TEST(DownloadLogin, SearchReleasesWhenAbandoned)
+{
+    DownloadHold hold;
+    hold.userId = 5;
+    hold.abandon = true;
+    EXPECT_EQ(downloadHoldOnSearchExit(&hold, false), DownloadHoldEnd::SearchReleases);
+    EXPECT_TRUE(hold.released);
+    EXPECT_EQ(downloadHoldOnDestroy(&hold), DownloadHoldEnd::GuiOwns);
+}
+
+TEST(DownloadLogin, DestructorReleasesAHandoffTheLambdaNeverRan)
+{
+    DownloadHold hold;
+    hold.userId = 5;
+    hold.handedOff = true;
+    EXPECT_EQ(downloadHoldOnDestroy(&hold), DownloadHoldEnd::DestructorReleases);
+    EXPECT_TRUE(hold.released);
+    EXPECT_LT(hold.userId, 0);
+}
+
+TEST(DownloadLogin, ReleasesOnce)
+{
+    DownloadHold abandoned;
+    abandoned.userId = 5;
+    EXPECT_EQ(downloadHoldOnSearchExit(&abandoned, true), DownloadHoldEnd::SearchReleases);
+    EXPECT_EQ(downloadHoldOnDestroy(&abandoned), DownloadHoldEnd::GuiOwns);
+    EXPECT_EQ(downloadHoldOnLambda(&abandoned), DownloadHoldEnd::GuiOwns);
+
+    DownloadHold handed;
+    handed.userId = 7;
+    EXPECT_EQ(downloadHoldOnSearchExit(&handed, false), DownloadHoldEnd::GuiOwns);
+    EXPECT_TRUE(handed.handedOff);
+    EXPECT_EQ(downloadHoldOnStop(&handed, false), DownloadHoldEnd::SearchReleases);
+    EXPECT_EQ(downloadHoldOnLambda(&handed), DownloadHoldEnd::GuiOwns);
+    EXPECT_EQ(downloadHoldOnDestroy(&handed), DownloadHoldEnd::GuiOwns);
+
+    DownloadHold owned;
+    owned.userId = 9;
+    owned.handedOff = true;
+    EXPECT_EQ(downloadHoldOnLambda(&owned), DownloadHoldEnd::GuiOwns);
+    EXPECT_LT(owned.userId, 0);
+    EXPECT_EQ(downloadHoldOnStop(&owned, true), DownloadHoldEnd::GuiOwns);
+}
+
+TEST(BackupKey, LegacySidecarSelectsTheHistoricalKey)
+{
+    EXPECT_EQ(backupKeyIdFor(false, QString()), BackupKeyId::Legacy);
+    EXPECT_EQ(backupKeyIdFor(true, QStringLiteral("legacy")), BackupKeyId::Legacy);
+    EXPECT_EQ(backupKeyIdFor(true, QString()), BackupKeyId::Legacy);
+}
+
+TEST(BackupKey, NewSidecarSelectsTheInstallKey)
+{
+    EXPECT_EQ(backupKeyIdFor(true, QStringLiteral("install")), BackupKeyId::Install);
+}
+
+TEST(BackupKey, KeyIsNotACurlArgument)
+{
+    const QString fixture = QStringLiteral("fixture-export-key");
+    const QString url = QStringLiteral("http://10.1.1.1/ISAPI/System/configurationData?secretkey=") + fixture;
+    const CurlConfigRequest request = planCurlConfig(QStringLiteral("admin"), QStringLiteral("pw"), url,
+                                                     QStringLiteral("GET"), 90, QString(), QByteArray(), QString(),
+                                                     QStringLiteral("/tmp/kvision-export.cfg"), QString(), true);
+    const QString args = request.args.join(QLatin1Char('\n'));
+    EXPECT_FALSE(args.contains(fixture));
+    EXPECT_FALSE(args.contains(QStringLiteral("secretkey")));
+    EXPECT_FALSE(args.contains(url));
+    EXPECT_TRUE(request.stdinConfig.contains("url = \""));
+    EXPECT_TRUE(request.stdinConfig.contains("secretkey="));
+    EXPECT_TRUE(request.stdinConfig.contains(fixture.toUtf8()));
+    EXPECT_FALSE(request.stdinConfig.contains("KVision"));
+
+    const CurlConfigRequest put = planCurlConfig(QStringLiteral("admin"), QStringLiteral("pw"), url,
+                                                 QStringLiteral("PUT"), 120, QStringLiteral("/tmp/kvision-export.cfg"),
+                                                 QByteArray(), QStringLiteral("application/octet-stream"), QString(),
+                                                 QString(), true);
+    EXPECT_FALSE(put.args.join(QLatin1Char('\n')).contains(fixture));
+    EXPECT_FALSE(put.args.contains(QStringLiteral("http://10.1.1.1/ISAPI/System/configurationData?secretkey=") + fixture));
+    EXPECT_TRUE(put.stdinConfig.contains(fixture.toUtf8()));
+}
+
+TEST(FaceBuffer, KeepsAFinishedPictureArrivingWithItsJson)
+{
+    const QByteArray json("{\"eventType\":\"faceCapture\",\"faceCapture\":[{\"faceRect\":{\"height\":0.2}}]}");
+    QByteArray jpeg("\xff\xd8\xff", 3);
+    jpeg.append(QByteArray(kFaceBufferCap, 'x'));
+    jpeg.append("\xff\xd9", 2);
+    const QByteArray buffer = json + jpeg;
+    ASSERT_GT(buffer.size(), kFaceBufferCap);
+
+    bool unfinished = false;
+    const int cut = buffer.size() - kFaceBufferCap / 2;
+    const int protect = jpegSpanningCut(buffer, cut, &unfinished);
+    EXPECT_FALSE(unfinished);
+    EXPECT_GE(protect, json.size());
+    const int kept = finishedFaceProtect(protect, unfinished, false, false, 0, buffer);
+    EXPECT_EQ(kept, protect);
+
+    const FaceBufferTrim trim = trimFaceParseBuffer(buffer.size(), kept, 0, 0, 0, false, false);
+    EXPECT_EQ(trim.dropPrefix, 0);
+    EXPECT_EQ(trim.truncateTo, -1);
+
+    const int alreadyParsed = finishedFaceProtect(protect, false, false, false, json.size(), buffer);
+    EXPECT_EQ(alreadyParsed, -1);
+    EXPECT_EQ(finishedFaceProtect(protect, true, false, false, 0, buffer), protect);
+}
+
+TEST(SettingsSecrets, CameraLoginIsNotInTheConf)
+{
+    QTemporaryDir dir;
+    ASSERT_TRUE(dir.isValid());
+    const QString conf = dir.filePath(QStringLiteral("KVision.conf"));
+    {
+        QSettings settings(conf, QSettings::IniFormat);
+        settings.beginGroup(QStringLiteral("CameraLogins"));
+        settings.setValue(QStringLiteral("10.0.0.8"),
+                          QStringLiteral("{\"user\":\"admin\",\"pass\":\"unit-cam-secret\"}"));
+        settings.endGroup();
+        settings.sync();
+    }
+    ASSERT_TRUE(prepareSettingsOnStartup(conf));
+    const QString text = readAll(conf);
+    EXPECT_FALSE(text.contains(QStringLiteral("unit-cam-secret")));
+    EXPECT_FALSE(text.contains(QStringLiteral("CameraLogins")));
+    QString user;
+    QString pass;
+    EXPECT_TRUE(RecorderSecrets::takeCameraLogin(conf, QStringLiteral("10.0.0.8"), &user, &pass));
+    EXPECT_EQ(user, QStringLiteral("admin"));
+    EXPECT_EQ(pass, QStringLiteral("unit-cam-secret"));
+}
+
+TEST(SettingsSecrets, CamPassIsNotInTheConf)
+{
+    QTemporaryDir dir;
+    ASSERT_TRUE(dir.isValid());
+    const QString conf = dir.filePath(QStringLiteral("KVision.conf"));
+    {
+        QSettings settings(conf, QSettings::IniFormat);
+        settings.setValue(QStringLiteral("overlayText"),
+                          QStringLiteral("{\"version\":2,\"pass\":\"broker-left-alone\",\"entries\":[{\"camera\":\"Front\",\"camChannel\":1,\"slot\":0,\"camPass\":\"unit-overlay-secret\"}]}"));
+        settings.sync();
+    }
+    ASSERT_TRUE(prepareSettingsOnStartup(conf));
+    const QString text = readAll(conf);
+    EXPECT_FALSE(text.contains(QStringLiteral("unit-overlay-secret")));
+    EXPECT_FALSE(text.contains(QStringLiteral("camPass")));
+    EXPECT_TRUE(text.contains(QStringLiteral("broker-left-alone")));
+    const QString stored = QSettings(conf, QSettings::IniFormat).value(QStringLiteral("overlayText")).toString();
+    const QString opened = RecorderSecrets::openOverlay(stored, conf);
+    EXPECT_TRUE(opened.contains(QStringLiteral("unit-overlay-secret")));
+    EXPECT_TRUE(opened.contains(QStringLiteral("broker-left-alone")));
+}
+
+TEST(SettingsSecrets, MigrationRunsBeforeTheDailyCopy)
+{
+    QTemporaryDir dir;
+    ASSERT_TRUE(dir.isValid());
+    const QString conf = dir.filePath(QStringLiteral("KVision.conf"));
+    const QString daily = dir.filePath(QStringLiteral("KVision.conf.daily-2020-01-01"));
+    const QByteArray clear = QByteArray("[CameraLogins]\n10.0.0.8={\"user\":\"admin\",\"pass\":\"unit-daily-secret\"}\n");
+    {
+        QFile file(conf);
+        ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+        file.write(clear);
+    }
+    {
+        QFile file(daily);
+        ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+        file.write(clear);
+    }
+    ASSERT_TRUE(prepareSettingsOnStartup(conf));
+    EXPECT_FALSE(readAll(conf).contains(QStringLiteral("unit-daily-secret")));
+    EXPECT_FALSE(readAll(daily).contains(QStringLiteral("unit-daily-secret")));
+    const QString today = dir.filePath(QStringLiteral("KVision.conf.daily-") + QDate::currentDate().toString(Qt::ISODate));
+    if (QFile::exists(today))
+        EXPECT_FALSE(readAll(today).contains(QStringLiteral("unit-daily-secret")));
+    QString user;
+    QString pass;
+    EXPECT_TRUE(RecorderSecrets::takeCameraLogin(conf, QStringLiteral("10.0.0.8"), &user, &pass));
+    EXPECT_EQ(pass, QStringLiteral("unit-daily-secret"));
+}
+
+TEST(SettingsSecrets, NewFileAndDailyCopyAreOwnerOnly)
+{
+    QTemporaryDir dir;
+    ASSERT_TRUE(dir.isValid());
+    const QString conf = dir.filePath(QStringLiteral("KVision.conf"));
+    {
+        QSettings settings(conf, QSettings::IniFormat);
+        settings.setValue(QStringLiteral("kept"), QStringLiteral("yes"));
+        settings.sync();
+    }
+    ASSERT_TRUE(prepareSettingsOnStartup(conf));
+    EXPECT_TRUE(ownerOnly(conf));
+    EXPECT_TRUE(ownerOnly(conf + QStringLiteral(".bak")));
+    const QString today = dir.filePath(QStringLiteral("KVision.conf.daily-") + QDate::currentDate().toString(Qt::ISODate));
+    ASSERT_TRUE(QFile::exists(today));
+    EXPECT_TRUE(ownerOnly(today));
+}
+
+TEST(SettingsSecrets, QSettingsReadsAMode600File)
+{
+    QTemporaryDir dir;
+    ASSERT_TRUE(dir.isValid());
+    const QString conf = dir.filePath(QStringLiteral("KVision.conf"));
+    {
+        QSettings settings(conf, QSettings::IniFormat);
+        settings.setValue(QStringLiteral("kept"), QStringLiteral("yes"));
+        settings.sync();
+    }
+    restrictConfigFile(conf);
+    EXPECT_TRUE(ownerOnly(conf));
+    QSettings again(conf, QSettings::IniFormat);
+    EXPECT_EQ(again.value(QStringLiteral("kept")).toString(), QStringLiteral("yes"));
+}
+
+TEST(SettingsSecrets, CfgBackupIsUntouched)
+{
+    QTemporaryDir dir;
+    ASSERT_TRUE(dir.isValid());
+    const QString conf = dir.filePath(QStringLiteral("KVision.conf"));
+    {
+        QSettings settings(conf, QSettings::IniFormat);
+        settings.setValue(QStringLiteral("kept"), QStringLiteral("yes"));
+        settings.sync();
+    }
+    const QString cfgDir = dir.filePath(QStringLiteral("backups"));
+    QDir().mkpath(cfgDir);
+    const QString cfg = cfgDir + QStringLiteral("/cam.cfg");
+    {
+        QFile file(cfg);
+        ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+        file.write("CFG-MARKER-LEAVE-ME");
+    }
+    ASSERT_TRUE(prepareSettingsOnStartup(conf));
+    EXPECT_EQ(readAll(cfg), QStringLiteral("CFG-MARKER-LEAVE-ME"));
+}
+
+TEST(OverlayText, OpenPutsCamPassBack)
+{
+    QTemporaryDir dir;
+    ASSERT_TRUE(dir.isValid());
+    const QString conf = dir.filePath(QStringLiteral("KVision.conf"));
+    const QString live = QStringLiteral("{\"version\":2,\"pass\":\"broker-left-alone\",\"entries\":[{\"camera\":\"Front\",\"camChannel\":2,\"slot\":1,\"camPass\":\"unit-overlay-secret\",\"enabled\":true}]}");
+    const QString sealed = RecorderSecrets::sealOverlay(live, conf);
+    ASSERT_FALSE(sealed.isEmpty());
+    EXPECT_FALSE(sealed.contains(QStringLiteral("camPass")));
+    EXPECT_FALSE(sealed.contains(QStringLiteral("unit-overlay-secret")));
+    EXPECT_TRUE(sealed.contains(QStringLiteral("broker-left-alone")));
+    const QString opened = RecorderSecrets::openOverlay(sealed, conf);
+    EXPECT_TRUE(opened.contains(QStringLiteral("unit-overlay-secret")));
+    EXPECT_TRUE(opened.contains(QStringLiteral("broker-left-alone")));
+    const QString again = RecorderSecrets::sealOverlay(sealed, conf);
+    EXPECT_FALSE(again.contains(QStringLiteral("camPass")));
+    EXPECT_TRUE(RecorderSecrets::openOverlay(again, conf).contains(QStringLiteral("unit-overlay-secret")));
+}
+
+TEST(RecorderSecrets, SealingRecordersKeepsCameraLogins)
+{
+    QTemporaryDir dir;
+    ASSERT_TRUE(dir.isValid());
+    const QString conf = dir.filePath(QStringLiteral("KVision.conf"));
+    ASSERT_TRUE(RecorderSecrets::putCameraLogin(conf, QStringLiteral("10.0.0.8"), QStringLiteral("admin"), QStringLiteral("unit-cam-secret")));
+    const QString sealed = RecorderSecrets::sealRecorders(
+        QStringLiteral("[{\"ip\":\"10.0.0.8\",\"username\":\"admin\",\"password\":\"rec-secret\"}]"), conf);
+    ASSERT_FALSE(sealed.isEmpty());
+    EXPECT_FALSE(sealed.contains(QStringLiteral("rec-secret")));
+    QString user;
+    QString pass;
+    EXPECT_TRUE(RecorderSecrets::takeCameraLogin(conf, QStringLiteral("10.0.0.8"), &user, &pass));
+    EXPECT_EQ(pass, QStringLiteral("unit-cam-secret"));
+    EXPECT_EQ(RecorderSecrets::passwordFor(conf, QStringLiteral("10.0.0.8"), QStringLiteral("admin")), QStringLiteral("rec-secret"));
+}
+
+TEST(BackupLogin, SavedRecorderPasswordIsUsed)
+{
+    const BackupLogin login = backupLoginFor(QStringLiteral("admin"), QStringLiteral("recorder-secret"),
+                                             false, QString(), QString());
+    EXPECT_EQ(login.user, QStringLiteral("admin"));
+    EXPECT_EQ(login.pass, QStringLiteral("recorder-secret"));
+    EXPECT_FALSE(login.own);
+}
+
+TEST(BackupLogin, CameraLoginReplacesTheRecorderPassword)
+{
+    const BackupLogin login = backupLoginFor(QStringLiteral("admin"), QStringLiteral("recorder-secret"),
+                                             true, QStringLiteral("cam"), QStringLiteral("camera-secret"));
+    EXPECT_EQ(login.user, QStringLiteral("cam"));
+    EXPECT_EQ(login.pass, QStringLiteral("camera-secret"));
+    EXPECT_TRUE(login.own);
+}
+
+TEST(BackupLogin, ABlankCameraLoginDoesNotEraseTheRecorderPassword)
+{
+    const BackupLogin login = backupLoginFor(QStringLiteral("admin"), QStringLiteral("recorder-secret"),
+                                             true, QStringLiteral("admin"), QString());
+    EXPECT_EQ(login.user, QStringLiteral("admin"));
+    EXPECT_EQ(login.pass, QStringLiteral("recorder-secret"));
+    EXPECT_FALSE(login.own);
+}
+
+TEST(BackupNotice, CheckedModelsStayAFairBet)
+{
+    EXPECT_EQ(backupRestoreStanding(QStringLiteral("DS-2CD2347G2-LSU/SL"), QStringLiteral("V5.7.23")),
+              BackupRestoreStanding::Proven);
+    EXPECT_EQ(backupRestoreStanding(QStringLiteral("DS-2CD2347G2-LSU/SL"), QStringLiteral("V5.7.23 build 260320")),
+              BackupRestoreStanding::Proven);
+    EXPECT_EQ(backupRestoreStanding(QStringLiteral("DT387G2P-LSU/SL"), QStringLiteral("V5.7.20")),
+              BackupRestoreStanding::Proven);
+    EXPECT_EQ(backupRestoreStanding(QStringLiteral("DS-2CD2387G3-LIS2UY/SL"), QStringLiteral("V5.8.40")),
+              BackupRestoreStanding::Proven);
+    EXPECT_EQ(backupRestoreStanding(QStringLiteral("DS-2CD2483G2-I"), QStringLiteral("V5.7.23")),
+              BackupRestoreStanding::Proven);
+    EXPECT_EQ(backupRestoreStanding(QStringLiteral("DS-2CD2347G2-LSU/SL"), QStringLiteral("V5.7.230")),
+              BackupRestoreStanding::Unchecked);
+}
+
+TEST(BackupNotice, ReportNamesWhatASavedFileIs)
+{
+    const QString facts = backupFactsParagraph();
+    EXPECT_TRUE(facts.contains(QStringLiteral("backup.key")));
+    EXPECT_TRUE(facts.contains(QStringLiteral("NVR")));
+    EXPECT_TRUE(facts.contains(QStringLiteral("export only")));
+    EXPECT_FALSE(facts.contains(QStringLiteral("Cabin")));
+    EXPECT_FALSE(facts.contains(QStringLiteral("Doggie")));
+    EXPECT_FALSE(facts.contains(QStringLiteral("Garage")));
+    EXPECT_FALSE(facts.contains(QStringLiteral("Living")));
+
+    const QList<BackupSavedNote> saved = {
+        {QStringLiteral("North door"), QStringLiteral("DS-2CD2347G2-LSU/SL"), QStringLiteral("V5.7.23")},
+        {QStringLiteral("East gate"), QStringLiteral("DS-2CD2387G2-LSU/SL"), QStringLiteral("V5.7.23")},
+        {QStringLiteral("Shed"), QStringLiteral("DS-2CD2432F-IW"), QStringLiteral("V5.4.800")}
+    };
+    const QString report = backupOutcomeFacts(saved);
+    const QString checked = report.section(QLatin1Char('\n'), 0, 0);
+    const QString sibling = report.section(QLatin1Char('\n'), 1, 1);
+    const QString unchecked = report.section(QLatin1Char('\n'), 2, 2);
+    EXPECT_TRUE(checked.startsWith(QStringLiteral("Checked model and firmware:")));
+    EXPECT_TRUE(checked.contains(QStringLiteral("North door")));
+    EXPECT_TRUE(checked.contains(QStringLiteral("This camera has firmware V5.7.23")));
+    EXPECT_FALSE(checked.contains(QStringLiteral("Shed")));
+    EXPECT_FALSE(checked.contains(QStringLiteral("East gate")));
+    EXPECT_TRUE(sibling.startsWith(QStringLiteral("Same firmware as a model that was restored")));
+    EXPECT_TRUE(sibling.contains(QStringLiteral("East gate")));
+    EXPECT_TRUE(unchecked.startsWith(QStringLiteral("Unchecked, export only:")));
+    EXPECT_TRUE(unchecked.contains(QStringLiteral("Shed")));
+    EXPECT_TRUE(unchecked.contains(QStringLiteral("This camera has firmware V5.4.800")));
+    EXPECT_TRUE(report.contains(QStringLiteral("backup.key")));
+}
+
+TEST(BackupNotice, BatchListsOneCameraPerLine)
+{
+    const QList<BackupBatchLine> cams = {
+        {QStringLiteral("North door"), QStringLiteral("10.0.0.2"), QString()},
+        {QStringLiteral("East gate"), QStringLiteral("10.0.0.3"),
+         QStringLiteral("no login saved for this camera (a blank password is never sent)")},
+        {QStringLiteral("Shed"), QStringLiteral("10.0.0.4"), QString()}
+    };
+    const QStringList lines = backupBatchReport(cams).split(QStringLiteral("<br>"));
+    ASSERT_EQ(lines.size(), 4);
+    EXPECT_TRUE(lines.at(0).contains(QStringLiteral("backup.key")));
+    EXPECT_EQ(lines.at(1), QStringLiteral("North door 10.0.0.2: successful"));
+    EXPECT_EQ(lines.at(2), QStringLiteral("<font color=\"#ff3333\">East gate 10.0.0.3: no password</font>"));
+    EXPECT_FALSE(lines.at(1).contains(QStringLiteral("<font")));
+    EXPECT_FALSE(lines.at(3).contains(QStringLiteral("<font")));
+    EXPECT_EQ(backupShortReason(QStringLiteral("login refused: enter this camera's own username and password")),
+              QStringLiteral("login refused"));
+    EXPECT_EQ(backupShortReason(QStringLiteral("export failed: the camera answered HTTP 400 (cfgFileSecretKeyError)")),
+              QStringLiteral("export failed"));
+    EXPECT_EQ(backupShortReason(QStringLiteral("cannot reach the camera")), QStringLiteral("no answer"));
+    EXPECT_EQ(lines.at(3), QStringLiteral("Shed 10.0.0.4: successful"));
+    EXPECT_FALSE(lines.at(1).contains(QStringLiteral("firmware")));
+}
+
+TEST(BackupNotice, FailedBatchLineEscapesTheCameraName)
+{
+    const QString report = backupBatchReport({
+        {QStringLiteral("A<B"), QStringLiteral("10.0.0.5"), QStringLiteral("cannot reach the camera")}
+    });
+    EXPECT_TRUE(report.contains(QStringLiteral("<font color=\"#ff3333\">A&lt;B 10.0.0.5: no answer</font>")));
+    EXPECT_FALSE(report.contains(QStringLiteral("A<B")));
+}

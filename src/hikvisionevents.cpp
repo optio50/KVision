@@ -471,8 +471,7 @@ void HikvisionEvents::parseIncoming(const QString &ip, const QByteArray &chunk, 
             protect = jpegSpanningCut(c->buffer, cut, &unfinished);
             // A finished picture that has already been saved can be trimmed.
             // One that is still arriving, or still waiting to be saved, stays whole.
-            if (protect >= 0 && !unfinished && !c->pendingFace && !c->pendingValid)
-                protect = -1;
+            protect = finishedFaceProtect(protect, unfinished, c->pendingFace, c->pendingValid, c->faceJsonScanned, c->buffer);
         }
         const FaceBufferTrim trim = trimFaceParseBuffer(size, protect, c->jsonScanned, c->faceJsonScanned,
                                                          c->facePicFrom, c->pendingFace, unfinished && protect >= 0);
@@ -1183,9 +1182,9 @@ void HikvisionEvents::pruneCamera(const QString &dirPath, const QString &key, bo
     pics.reserve(names.size());
     int motionCount = 0, otherCount = 0;
     for (const QString &n : names) {
-        // "<key>_<seconds>-<kind>.jpg" or "<key>_<seconds>.jpg": the key itself may hold an underscore (192.0.0.115_ch14), but a
-        // seconds value follows the key and a "_" and holds digits only, so a name of a longer key (192.0.0.115_ch14 against
-        // 192.0.0.115) does not count.
+        // "<key>_<seconds>-<kind>.jpg" or "<key>_<seconds>.jpg": the key itself may hold an underscore (10.0.0.14_ch2), but a
+        // seconds value follows the key and a "_" and holds digits only, so a name of a longer key (10.0.0.14_ch2 against
+        // 10.0.0.14) does not count.
         const QString rest = n.mid(key.size() + 1, n.size() - key.size() - 5); // without the key, "_" and ".jpg"
         const int dash = rest.indexOf(QLatin1Char('-'));
         const QString secsText = dash < 0 ? rest : rest.left(dash);
@@ -1357,8 +1356,8 @@ void HikvisionEvents::onFinished(const QString &ip, QNetworkReply *reply)
 }
 
 // One line per labelled report, in the order they arrive:
-//   10 Nov 2026 08:52:24, Human detected, Motion, Camera_Name, 192.0.0.3, recorder 192.0.0.99 ch 17
-//   10 Nov 2026 08:53:10, Vehicle detected, Line crossing, Camera_Name, 192.0.0.3, recorder 192.0.0.99 ch 17
+//   10 Nov 2026 08:52:24, Human detected, Motion, Camera name, 10.0.0.17, recorder 10.0.0.2 ch 17
+//   10 Nov 2026 08:53:10, Vehicle detected, Line crossing, Camera name, 10.0.0.17, recorder 10.0.0.2 ch 17
 // The time is the camera's own time for the event, shown in this computer's time zone. When KVision
 // only read the report 10 seconds or more after the camera made it (for example after a stall), the
 // line ends with ", received HH:mm:ss". Plain motion reports carry no target type and are not logged.
@@ -1729,7 +1728,7 @@ void HikvisionEvents::logOtherEvent(const Conn *c, const QString &type, const QS
 }
 
 // One line each time a tile shows a detection frame (a camera shown on two tiles gives two lines):
-//   10 Nov 2026 08:52:24, Frame shown, HUMAN - LINE, tile 19, Camera_Name, 192.0.0.3
+//   10 Nov 2026 08:52:24, Frame shown, HUMAN - LINE, tile 19, Camera name, 10.0.0.17
 void HikvisionEvents::logFrame(const QString &ip, const QString &text, int tile, const QString &name)
 {
     const QString dir = logDirectory();

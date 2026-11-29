@@ -1,7 +1,12 @@
 #include "hikvisionbackup.h"
 
+#include "backupkey.h"
+#include "backuplogin.h"
+#include "backupnotice.h"
+#include "curlconfig.h"
 #include "hikvisionmanager.h"
 #include "offlinerecorders.h"
+#include "recordersecrets.h"
 
 #include <QDate>
 #include <QDateTime>
@@ -16,6 +21,9 @@
 #include <QMap>
 #include <QMetaObject>
 #include <QProcess>
+#include <QSaveFile>
+#include <QTemporaryFile>
+#include <QUrl>
 #include <QRegularExpression>
 #include <QSet>
 #include <QSettings>
@@ -24,9 +32,9 @@
 #include <algorithm>
 
 namespace {
-// The key every export uses. Never change it: a backup can only be read back with the key that made it.
+// Historical export key for .cfg files saved before the key moved off the URL.
+// Do not change this value, or those files stop restoring. New files use backup.key.
 const char *kBackupKey = "KVisionBackup1";
-const char *kLoginGroup = "CameraLogins";
 
 QString hostOf(const QString &address)
 {
@@ -59,54 +67,97 @@ bool cameraChoiceLess(const HikvisionBackup::Cam &a, const HikvisionBackup::Cam 
     return a.ip < b.ip;
 }
 
-// GET a URL with curl (the same way the rest of the program talks to cameras). The body goes to outFile when
+QString backupKeyPath(const QString &backupDir)
+{
+    return QFileInfo(backupDir).dir().filePath(QStringLiteral("backup.key"));
+}
+
+QString installBackupKey(const QString &backupDir, bool *ok)
+{
+    if (ok)
+        *ok = false;
+    const QString path = backupKeyPath(backupDir);
+    QFile existing(path);
+    if (existing.exists()) {
+        if (!existing.open(QIODevice::ReadOnly))
+            return QString();
+        const QString key = QString::fromUtf8(existing.readAll()).trimmed();
+        existing.close();
+        if (key.isEmpty())
+            return QString();
+        QFile::setPermissions(path, QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+        if (ok)
+            *ok = true;
+        return key;
+    }
+    QFile random(QStringLiteral("/dev/urandom"));
+    if (!random.open(QIODevice::ReadOnly))
+        return QString();
+    const QByteArray raw = random.read(16);
+    random.close();
+    if (raw.size() < 16)
+        return QString();
+    static const char alphabet[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+    QString key;
+    for (int i = 0; i < raw.size(); ++i)
+        key.append(QLatin1Char(alphabet[static_cast<unsigned char>(raw.at(i)) % 62]));
+    QSaveFile out(path);
+    if (!out.open(QIODevice::WriteOnly | QIODevice::Truncate))
+        return QString();
+    if (out.write(key.toUtf8()) != key.size())
+        return QString();
+    if (!out.commit())
+        return QString();
+    QFile::setPermissions(path, QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+    if (ok)
+        *ok = true;
+    return key;
+}
+
+QString keyForBackup(BackupKeyId id, const QString &backupDir, bool *ok)
+{
+    if (id == BackupKeyId::Legacy) {
+        if (ok)
+            *ok = true;
+        return QString::fromLatin1(kBackupKey);
+    }
+    return installBackupKey(backupDir, ok);
+}
+
+// GET a URL with curl. The password stays on stdin. The body goes to outFile when
 // given, otherwise it is returned in *body. Returns the HTTP status (0 when curl could not connect at all).
 int curlGet(const QString &url, const QString &user, const QString &pass, int maxSeconds, const QString &outFile,
-            QByteArray *body)
+            QByteArray *body, const QString &extraHeader = QString(), bool urlOnStdin = false)
 {
-    QStringList args;
-    args << QStringLiteral("-s") << QStringLiteral("-k") << QStringLiteral("--anyauth") << QStringLiteral("-u")
-         << QStringLiteral("%1:%2").arg(user, pass) << QStringLiteral("--max-time") << QString::number(maxSeconds)
-         << QStringLiteral("-w") << QStringLiteral("%{http_code}");
-    if (!outFile.isEmpty())
-        args << QStringLiteral("-o") << outFile;
-    args << url;
-    QProcess p;
-    p.start(QStringLiteral("curl"), args);
-    if (!p.waitForFinished((maxSeconds + 5) * 1000)) {
-        p.kill();
-        return 0;
-    }
-    const QByteArray out = p.readAllStandardOutput();
-    if (outFile.isEmpty()) {
-        // The status code is the last three characters; everything before it is the body.
-        if (body)
-            *body = out.left(qMax(0, int(out.size()) - 3));
-        return out.right(3).toInt();
-    }
-    return out.trimmed().toInt();
+    const CurlConfigRequest request = planCurlConfig(user, pass, url, QString(), maxSeconds, QString(), QByteArray(),
+                                                     QString(), outFile, extraHeader, urlOnStdin);
+    const CurlConfigResult got = curlAuthExchange(QUrl(url).host(), user, pass, request, (maxSeconds + 5) * 1000);
+    if (outFile.isEmpty() && body)
+        *body = got.body;
+    return got.status;
 }
 
 // PUT a small JSON text to a camera with curl. Returns the HTTP status (0 when it could not connect).
 int curlPutJson(const QString &url, const QString &user, const QString &pass, int maxSeconds, const QByteArray &json,
                 QByteArray *body, const QString &contentType = QStringLiteral("application/json"))
 {
-    QStringList args;
-    args << QStringLiteral("-s") << QStringLiteral("-k") << QStringLiteral("--anyauth") << QStringLiteral("-u")
-         << QStringLiteral("%1:%2").arg(user, pass) << QStringLiteral("--max-time") << QString::number(maxSeconds)
-         << QStringLiteral("-X") << QStringLiteral("PUT") << QStringLiteral("-d") << QString::fromUtf8(json)
-         << QStringLiteral("-H") << QStringLiteral("Content-Type: %1").arg(contentType)
-         << QStringLiteral("-w") << QStringLiteral("%{http_code}") << url;
-    QProcess p;
-    p.start(QStringLiteral("curl"), args);
-    if (!p.waitForFinished((maxSeconds + 5) * 1000)) {
-        p.kill();
-        return 0;
+    QTemporaryFile bodyFile;
+    QString bodyPath;
+    QByteArray inlineBody = json;
+    if (json.contains('\n') || json.contains('\r')) {
+        if (!bodyFile.open())
+            return 0;
+        bodyFile.write(json);
+        bodyFile.close();
+        bodyPath = bodyFile.fileName();
+        inlineBody.clear();
     }
-    const QByteArray out = p.readAllStandardOutput();
+    const CurlConfigRequest request = planCurlConfig(user, pass, url, QStringLiteral("PUT"), maxSeconds, bodyPath,
+                                                     inlineBody, contentType, QString(), QString());
+    const CurlConfigResult got = curlAuthExchange(QUrl(url).host(), user, pass, request, (maxSeconds + 5) * 1000);
     if (body)
-        *body = out.left(qMax(0, int(out.size()) - 3));
-    return out.right(3).toInt();
+        *body = got.body;
+    return got.status;
 }
 
 struct RuleLinesAnswer {
@@ -924,17 +975,6 @@ void HikvisionBackup::startLoad(const QByteArray &json, const QString &configPat
         m_loader->deleteLater();
     }
     m_loader = QThread::create([this, json, configPath]() {
-        QSettings saved(configPath, QSettings::IniFormat);
-        saved.beginGroup(QLatin1String(kLoginGroup));
-        auto login = [&](const QString &ip, QString &user, QString &pass) {
-            const QJsonObject o = QJsonDocument::fromJson(saved.value(ip).toString().toUtf8()).object();
-            if (o.value(QStringLiteral("user")).toString().isEmpty() || o.value(QStringLiteral("pass")).toString().isEmpty())
-                return false;
-            user = o.value(QStringLiteral("user")).toString();
-            pass = o.value(QStringLiteral("pass")).toString();
-            return true;
-        };
-
         QMap<QString, Cam> byIp; // one entry per device; ordered after the list is complete
         const QJsonArray list = QJsonDocument::fromJson(json).array();
         for (const QJsonValue &rv : list) {
@@ -943,7 +983,8 @@ void HikvisionBackup::startLoad(const QByteArray &json, const QString &configPat
                 continue; // a pasted stream has no Hikvision login
             const QString recIp = hostOf(rec.value(QStringLiteral("ip")).toString());
             const QString recUser = rec.value(QStringLiteral("username")).toString();
-            const QString recPass = rec.value(QStringLiteral("password")).toString();
+            const QString recPass = savedRecorderPassword(configPath, recIp, recUser,
+                                                         rec.value(QStringLiteral("password")).toString());
             int http = rec.value(QStringLiteral("httpPort")).toVariant().toInt();
             if (http <= 0)
                 http = 80;
@@ -970,9 +1011,10 @@ void HikvisionBackup::startLoad(const QByteArray &json, const QString &configPat
                 c.name = name;
                 c.ip = ip;
                 c.httpPort = port;
-                c.user = recUser;
-                c.pass = recPass;
-                c.ownLogin = login(ip, c.user, c.pass);
+                const BackupLogin login = loginForSavedDevice(configPath, recIp, recUser, recPass, ip);
+                c.user = login.user;
+                c.pass = login.pass;
+                c.ownLogin = login.own;
                 c.standalone = standalone;
                 c.channel = standalone ? 0 : channel;
                 byIp.insert(ip, c);
@@ -1046,6 +1088,8 @@ HikvisionBackup::Result HikvisionBackup::backupOne(const Cam &cam, const QString
     const QString model = tag(infoXml, QStringLiteral("model"));
     const QString firmware = tag(infoXml, QStringLiteral("firmwareVersion"));
     const QString serial = tag(infoXml, QStringLiteral("serialNumber"));
+    r.model = model;
+    r.firmware = firmware;
     if (infoCode != 200 || model.isEmpty()) {
         r.kind = Result::Skipped;
         r.message = QStringLiteral("this camera does not report its details, so it cannot be backed up (HTTP %1)").arg(infoCode);
@@ -1059,8 +1103,14 @@ HikvisionBackup::Result HikvisionBackup::backupOne(const Cam &cam, const QString
     const QString stem = QStringLiteral("%1_%2_%3").arg(safeName(cam.name), cam.ip, now.toString(QStringLiteral("yyyy-MM-dd_HHmmss")));
     const QString tmp = dir + QLatin1Char('/') + stem + QStringLiteral(".cfg.part");
     const QString finalPath = dir + QLatin1Char('/') + stem + QStringLiteral(".cfg");
-    const int code = curlGet(base + QStringLiteral("/ISAPI/System/configurationData?secretkey=") + QLatin1String(kBackupKey),
-                             cam.user, cam.pass, 90, tmp, nullptr);
+    bool keyOk = false;
+    const QString exportKey = keyForBackup(BackupKeyId::Install, dir, &keyOk);
+    if (!keyOk) {
+        r.message = QStringLiteral("could not read the backup key");
+        return r;
+    }
+    const int code = curlGet(base + QStringLiteral("/ISAPI/System/configurationData?secretkey=") + exportKey,
+                             cam.user, cam.pass, 90, tmp, nullptr, QString(), true);
     QFile f(tmp);
     const qint64 size = f.size();
     if (code != 200 || size < 1024) {
@@ -1089,7 +1139,8 @@ HikvisionBackup::Result HikvisionBackup::backupOne(const Cam &cam, const QString
         const QJsonObject o{{QStringLiteral("name"), cam.name}, {QStringLiteral("ip"), cam.ip}, {QStringLiteral("model"), model},
                             {QStringLiteral("firmware"), firmware}, {QStringLiteral("serial"), serial},
                             {QStringLiteral("file"), QFileInfo(finalPath).fileName()}, {QStringLiteral("bytes"), double(size)},
-                            {QStringLiteral("saved"), now.toString(Qt::ISODate)}};
+                            {QStringLiteral("saved"), now.toString(Qt::ISODate)},
+                            {QStringLiteral("exportKey"), QStringLiteral("install")}};
         meta.write(QJsonDocument(o).toJson(QJsonDocument::Indented));
         meta.close();
         QFile::setPermissions(meta.fileName(), QFileDevice::ReadOwner | QFileDevice::WriteOwner);
@@ -1636,7 +1687,10 @@ void HikvisionBackup::backupAll()
     if (m_busy)
         return;
     if (m_cams.isEmpty()) {
-        emit finished(QStringLiteral("No cameras found. Refresh the list first."), false);
+        const QString summary = QStringLiteral("No cameras found. Refresh the list first.");
+        m_report = summary;
+        emit reportChanged();
+        emit finished(summary, false);
         return;
     }
     start(m_cams, false, QString(), QString());
@@ -1646,6 +1700,9 @@ void HikvisionBackup::start(const QList<Cam> &cams, bool single, const QString &
 {
     m_busy = true;
     emit busyChanged();
+    // Display only. The backup loop does not wait on this text, and a batch does not pause between cameras.
+    m_report = backupFactsParagraph();
+    emit reportChanged();
     const QString dir = backupDir();
     const QString configPath = m_configPath;
     if (m_worker) {
@@ -1655,6 +1712,8 @@ void HikvisionBackup::start(const QList<Cam> &cams, bool single, const QString &
     m_worker = QThread::create([this, cams, single, overrideUser, overridePass, dir, configPath]() {
         int saved = 0, skipped = 0, failed = 0;
         QStringList problems;
+        QList<BackupSavedNote> savedNotes;
+        QList<BackupBatchLine> batchLines;
         int n = 0;
         for (Cam cam : cams) {
             ++n;
@@ -1671,40 +1730,49 @@ void HikvisionBackup::start(const QList<Cam> &cams, bool single, const QString &
             const Result res = backupOne(cam, dir);
             if (res.kind == Result::Saved) {
                 ++saved;
+                if (single)
+                    savedNotes.append(BackupSavedNote{cam.name, res.model, res.firmware});
+                else
+                    batchLines.append(BackupBatchLine{cam.name, cam.ip, QString()});
                 if (usedOverride) {
                     // The camera accepted this login: keep it for this camera from now on.
-                    QSettings s(configPath, QSettings::IniFormat);
-                    s.beginGroup(QLatin1String(kLoginGroup));
-                    s.setValue(cam.ip, QString::fromUtf8(QJsonDocument(QJsonObject{{QStringLiteral("user"), cam.user},
-                                                                                  {QStringLiteral("pass"), cam.pass}}).toJson(QJsonDocument::Compact)));
+                    RecorderSecrets::putCameraLogin(configPath, cam.ip, cam.user, cam.pass);
                 }
             } else if (res.kind == Result::Skipped) {
                 ++skipped;
                 problems << QStringLiteral("%1: %2").arg(cam.name, res.message);
+                if (!single)
+                    batchLines.append(BackupBatchLine{cam.name, cam.ip, res.message});
             } else {
                 ++failed;
                 problems << QStringLiteral("%1: %2").arg(cam.name, res.message);
+                if (!single)
+                    batchLines.append(BackupBatchLine{cam.name, cam.ip, res.message});
             }
             qInfo() << "[Backup]" << cam.name << cam.ip << res.message;
         }
 
         QString summary;
+        QString report;
         if (single) {
             summary = problems.isEmpty() ? QStringLiteral("%1 backed up to %2").arg(cams.first().name, dir)
                                          : problems.first();
+            report = summary + QLatin1Char('\n') + backupOutcomeFacts(savedNotes);
         } else {
+            // The notice stays a short count. The panel lists every camera, one per line.
             summary = QStringLiteral("Backed up %1 of %2 cameras to %3").arg(saved).arg(cams.size()).arg(dir);
             if (skipped > 0)
                 summary += QStringLiteral("; %1 skipped").arg(skipped);
             if (failed > 0)
                 summary += QStringLiteral("; %1 failed").arg(failed);
-            if (!problems.isEmpty())
-                summary += QStringLiteral("\n") + problems.mid(0, 6).join(QStringLiteral("\n"));
+            report = backupBatchReport(batchLines);
         }
         const bool ok = failed == 0 && (saved > 0 || skipped == 0);
-        QMetaObject::invokeMethod(this, [this, summary, ok]() {
+        QMetaObject::invokeMethod(this, [this, summary, report, ok]() {
             m_busy = false;
             emit busyChanged();
+            m_report = report;
+            emit reportChanged();
             emit finished(summary, ok);
         }, Qt::QueuedConnection);
     });
@@ -1714,41 +1782,25 @@ void HikvisionBackup::start(const QList<Cam> &cams, bool single, const QString &
 namespace {
 // PUT a file to a camera with curl. Returns the HTTP status (0 when it could not connect); the answer goes to *body.
 int curlPut(const QString &url, const QString &user, const QString &pass, int maxSeconds, const QString &file,
-            QByteArray *body)
+            QByteArray *body, const QString &extraHeader = QString(), bool urlOnStdin = false)
 {
-    QStringList args;
-    args << QStringLiteral("-s") << QStringLiteral("-k") << QStringLiteral("--anyauth") << QStringLiteral("-u")
-         << QStringLiteral("%1:%2").arg(user, pass) << QStringLiteral("--max-time") << QString::number(maxSeconds)
-         << QStringLiteral("-X") << QStringLiteral("PUT") << QStringLiteral("--data-binary") << QStringLiteral("@") + file
-         << QStringLiteral("-H") << QStringLiteral("Content-Type: application/octet-stream")
-         << QStringLiteral("-w") << QStringLiteral("%{http_code}") << url;
-    QProcess p;
-    p.start(QStringLiteral("curl"), args);
-    if (!p.waitForFinished((maxSeconds + 10) * 1000)) {
-        p.kill();
-        return 0;
-    }
-    const QByteArray out = p.readAllStandardOutput();
+    const CurlConfigRequest request = planCurlConfig(user, pass, url, QStringLiteral("PUT"), maxSeconds, file, QByteArray(),
+                                                     QStringLiteral("application/octet-stream"), QString(), extraHeader, urlOnStdin);
+    const CurlConfigResult got = curlAuthExchange(QUrl(url).host(), user, pass, request, (maxSeconds + 10) * 1000);
     if (body)
-        *body = out.left(qMax(0, int(out.size()) - 3));
-    return out.right(3).toInt();
+        *body = got.body;
+    return got.status;
 }
 
 // PUT with no body (the restart request). Returns the HTTP status, 0 when it could not connect.
 int curlPutEmpty(const QString &url, const QString &user, const QString &pass, int maxSeconds, QByteArray *body)
 {
-    QProcess p;
-    p.start(QStringLiteral("curl"), {QStringLiteral("-s"), QStringLiteral("-k"), QStringLiteral("--anyauth"), QStringLiteral("-u"),
-                                     QStringLiteral("%1:%2").arg(user, pass), QStringLiteral("--max-time"), QString::number(maxSeconds),
-                                     QStringLiteral("-X"), QStringLiteral("PUT"), QStringLiteral("-w"), QStringLiteral("%{http_code}"), url});
-    if (!p.waitForFinished((maxSeconds + 5) * 1000)) {
-        p.kill();
-        return 0;
-    }
-    const QByteArray out = p.readAllStandardOutput();
+    const CurlConfigRequest request = planCurlConfig(user, pass, url, QStringLiteral("PUT"), maxSeconds, QString(), QByteArray(),
+                                                     QString(), QString(), QString());
+    const CurlConfigResult got = curlAuthExchange(QUrl(url).host(), user, pass, request, (maxSeconds + 5) * 1000);
     if (body)
-        *body = out.left(qMax(0, int(out.size()) - 3));
-    return out.right(3).toInt();
+        *body = got.body;
+    return got.status;
 }
 
 // Is the camera answering at all? No login is sent, so this can never count as a failed login. 0 = no answer;
@@ -1826,8 +1878,17 @@ HikvisionBackup::Result HikvisionBackup::restoreOne(const Cam &cam, const QStrin
     // 4. Send the file.
     say(QStringLiteral("Uploading the backup..."));
     QByteArray answer;
-    const int putCode = curlPut(base + QStringLiteral("/ISAPI/System/configurationData?secretkey=") + QLatin1String(kBackupKey),
-                                cam.user, cam.pass, 120, cfg.absoluteFilePath(), &answer);
+    const BackupKeyId keyId = backupKeyIdFor(meta.contains(QStringLiteral("exportKey")),
+                                             meta.value(QStringLiteral("exportKey")).toString());
+    bool keyOk = false;
+    const QString exportKey = keyForBackup(keyId, dir, &keyOk);
+    if (!keyOk) {
+        r.message = QStringLiteral("could not read the backup key; nothing was changed");
+        return r;
+    }
+    const int putCode = curlPut(base + QStringLiteral("/ISAPI/System/configurationData?secretkey=") + exportKey,
+                                cam.user, cam.pass, 120, cfg.absoluteFilePath(), &answer,
+                                QString(), true);
     const QString answerText = QString::fromUtf8(answer);
     const QString statusCode = tag(answerText, QStringLiteral("statusCode"));
     // 1 = OK, 7 = OK and a reboot is needed.
@@ -1910,7 +1971,7 @@ QVariantList HikvisionBackup::listBackups(const QString &ip) const
             continue;
         const QDateTime when = QDateTime::fromString(o.value(QStringLiteral("saved")).toString(), Qt::ISODate);
         out.append(QVariantMap{{QStringLiteral("file"), cfg},
-                               {QStringLiteral("label"), QStringLiteral("%1  (firmware %2, %3 KB)")
+                               {QStringLiteral("label"), QStringLiteral("%1  (This camera has firmware %2, %3 KB)")
                                     .arg(QLocale::c().toString(when, QStringLiteral("d MMM yyyy HH:mm")),
                                          o.value(QStringLiteral("firmware")).toString())
                                     .arg(qint64(o.value(QStringLiteral("bytes")).toDouble()) / 1024)}});

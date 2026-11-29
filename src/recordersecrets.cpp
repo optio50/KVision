@@ -256,9 +256,192 @@ QString RecorderSecrets::sealRecorders(const QString &live, const QString &confi
         sealOne(&obj, &secrets, existing, QString());
         list.replace(i, obj);
     }
+    for (auto it = existing.constBegin(); it != existing.constEnd(); ++it) {
+        const QString key = it.key();
+        if (key.startsWith(QLatin1String("camlogin\n")) || key.startsWith(QLatin1String("campass\n")))
+            secrets.insert(key, it.value());
+    }
     if (secrets != existing && !writeSecrets(path, secrets))
         return QString();
     return compactJson(list);
+}
+
+namespace {
+
+const QString kCamLoginPrefix = QStringLiteral("camlogin\n");
+const QString kCamPassPrefix = QStringLiteral("campass\n");
+
+QString camLoginKey(const QString &ip)
+{
+    return kCamLoginPrefix + ip.trimmed();
+}
+
+QString camPassKey(const QJsonObject &entry)
+{
+    const int channel = entry.value(QStringLiteral("camChannel")).toInt();
+    return QStringLiteral("%1%2|%3|%4")
+        .arg(kCamPassPrefix, entry.value(QStringLiteral("camera")).toString().trimmed())
+        .arg(channel > 0 ? channel : 1)
+        .arg(entry.value(QStringLiteral("slot")).toInt());
+}
+
+bool entryHasCamPass(const QJsonObject &entry)
+{
+    return entry.contains(QStringLiteral("camPass"));
+}
+
+void sealEntry(QJsonObject *entry, QJsonObject *secrets)
+{
+    if (!entryHasCamPass(*entry))
+        return;
+    const QString pass = entry->value(QStringLiteral("camPass")).toString();
+    const QString key = camPassKey(*entry);
+    if (pass.isEmpty())
+        secrets->remove(key);
+    else
+        secrets->insert(key, pass);
+    entry->remove(QStringLiteral("camPass"));
+}
+
+void openEntry(QJsonObject *entry, const QJsonObject &secrets)
+{
+    if (entry->contains(QStringLiteral("camPass")) && !entry->value(QStringLiteral("camPass")).toString().isEmpty())
+        return;
+    const QString key = camPassKey(*entry);
+    if (!secrets.contains(key))
+        return;
+    entry->insert(QStringLiteral("camPass"), secrets.value(key));
+}
+
+void sealOverlayObject(QJsonObject *obj, QJsonObject *secrets)
+{
+    if (obj->contains(QStringLiteral("entries")) && obj->value(QStringLiteral("entries")).isArray()) {
+        QJsonArray entries = obj->value(QStringLiteral("entries")).toArray();
+        for (int i = 0; i < entries.size(); ++i) {
+            if (!entries.at(i).isObject())
+                continue;
+            QJsonObject entry = entries.at(i).toObject();
+            sealEntry(&entry, secrets);
+            entries.replace(i, entry);
+        }
+        obj->insert(QStringLiteral("entries"), entries);
+    }
+    sealEntry(obj, secrets);
+}
+
+void openOverlayObject(QJsonObject *obj, const QJsonObject &secrets)
+{
+    if (obj->contains(QStringLiteral("entries")) && obj->value(QStringLiteral("entries")).isArray()) {
+        QJsonArray entries = obj->value(QStringLiteral("entries")).toArray();
+        for (int i = 0; i < entries.size(); ++i) {
+            if (!entries.at(i).isObject())
+                continue;
+            QJsonObject entry = entries.at(i).toObject();
+            openEntry(&entry, secrets);
+            entries.replace(i, entry);
+        }
+        obj->insert(QStringLiteral("entries"), entries);
+    }
+    openEntry(obj, secrets);
+}
+
+bool jsonHasCamPass(const QJsonValue &value)
+{
+    if (value.isObject()) {
+        const QJsonObject obj = value.toObject();
+        if (obj.contains(QStringLiteral("camPass")))
+            return true;
+        for (auto it = obj.constBegin(); it != obj.constEnd(); ++it) {
+            if (jsonHasCamPass(it.value()))
+                return true;
+        }
+    } else if (value.isArray()) {
+        for (const QJsonValue &item : value.toArray()) {
+            if (jsonHasCamPass(item))
+                return true;
+        }
+    }
+    return false;
+}
+
+} // namespace
+
+bool RecorderSecrets::putCameraLogin(const QString &configFile, const QString &ip,
+                                     const QString &user, const QString &password)
+{
+    const QString host = ip.trimmed();
+    if (configFile.isEmpty() || host.isEmpty())
+        return false;
+    const QString path = secretsFileFor(configFile);
+    QLockFile lock(path + QStringLiteral(".lock"));
+    lock.setStaleLockTime(30000);
+    if (!lock.tryLock(2000))
+        return false;
+    QJsonObject secrets = readSecrets(path);
+    const QString key = camLoginKey(host);
+    if (user.isEmpty() && password.isEmpty())
+        secrets.remove(key);
+    else
+        secrets.insert(key, QJsonObject{{QStringLiteral("user"), user}, {QStringLiteral("pass"), password}});
+    return writeSecrets(path, secrets);
+}
+
+bool RecorderSecrets::takeCameraLogin(const QString &configFile, const QString &ip,
+                                      QString *user, QString *password)
+{
+    if (user)
+        user->clear();
+    if (password)
+        password->clear();
+    const QString host = ip.trimmed();
+    if (configFile.isEmpty() || host.isEmpty())
+        return false;
+    const QJsonObject secrets = readSecrets(secretsFileFor(configFile));
+    const QJsonValue value = secrets.value(camLoginKey(host));
+    if (!value.isObject())
+        return false;
+    const QJsonObject obj = value.toObject();
+    if (user)
+        *user = obj.value(QStringLiteral("user")).toString();
+    if (password)
+        *password = obj.value(QStringLiteral("pass")).toString();
+    return !obj.value(QStringLiteral("user")).toString().isEmpty()
+        && !obj.value(QStringLiteral("pass")).toString().isEmpty();
+}
+
+QString RecorderSecrets::sealOverlay(const QString &liveJson, const QString &configFile)
+{
+    QJsonParseError err;
+    const QJsonDocument doc = QJsonDocument::fromJson(liveJson.toUtf8(), &err);
+    if (err.error != QJsonParseError::NoError || !doc.isObject())
+        return liveJson;
+    QJsonObject obj = doc.object();
+    if (!jsonHasCamPass(obj))
+        return liveJson;
+    if (configFile.isEmpty())
+        return QString();
+    const QString path = secretsFileFor(configFile);
+    QLockFile lock(path + QStringLiteral(".lock"));
+    lock.setStaleLockTime(30000);
+    if (!lock.tryLock(2000))
+        return QString();
+    QJsonObject secrets = readSecrets(path);
+    sealOverlayObject(&obj, &secrets);
+    if (!writeSecrets(path, secrets))
+        return QString();
+    return QString::fromUtf8(QJsonDocument(obj).toJson(QJsonDocument::Compact));
+}
+
+QString RecorderSecrets::openOverlay(const QString &storedJson, const QString &configFile)
+{
+    QJsonParseError err;
+    const QJsonDocument doc = QJsonDocument::fromJson(storedJson.toUtf8(), &err);
+    if (err.error != QJsonParseError::NoError || !doc.isObject())
+        return storedJson;
+    QJsonObject obj = doc.object();
+    const QJsonObject secrets = readSecrets(secretsFileFor(configFile));
+    openOverlayObject(&obj, secrets);
+    return QString::fromUtf8(QJsonDocument(obj).toJson(QJsonDocument::Compact));
 }
 
 QString RecorderSecrets::recordersFromConfig(const QString &configFile)

@@ -46,6 +46,28 @@ inline int jpegSpanningCut(const QByteArray &data, int cut, bool *unfinished)
     return -1;
 }
 
+// A finished JPEG is protected when an unparsed faceCapture sits in front of it.
+// One that was already parsed, or that has nothing waiting, can be trimmed.
+inline bool unparsedFaceCaptureBeforeJpeg(const QByteArray &buf, int faceJsonScanned, int jpegStart)
+{
+    if (jpegStart < 0)
+        return false;
+    const int at = buf.indexOf("\"faceCapture\"", faceJsonScanned > 0 ? faceJsonScanned : 0);
+    return at >= 0 && at < jpegStart;
+}
+
+inline int finishedFaceProtect(int protect, bool unfinished, bool pendingFace, bool pendingValid,
+                               int faceJsonScanned, const QByteArray &buf)
+{
+    if (protect < 0)
+        return -1;
+    if (unfinished || pendingFace || pendingValid)
+        return protect;
+    if (unparsedFaceCaptureBeforeJpeg(buf, faceJsonScanned, protect))
+        return protect;
+    return -1;
+}
+
 // protectJpegStart is the start of a picture the cut would split, or -1 when
 // the cut does not land inside a picture that is still needed.
 inline FaceBufferTrim trimFaceParseBuffer(int size, int protectJpegStart,

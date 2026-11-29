@@ -1,4 +1,5 @@
 #include "hikvisiondownloader.h"
+#include "hikvisionmanager.h"
 #include "qmlav/src/qmlavdemuxer.h"
 #include <QDebug>
 #include <QThread>
@@ -175,9 +176,21 @@ HikvisionDownloader::HikvisionDownloader(QObject *parent)
     connect(m_ffmpegProcess, &QProcess::errorOccurred, this, &HikvisionDownloader::onFfmpegError);
 }
 
+void HikvisionDownloader::releaseOwnedLogin()
+{
+    if (!m_holdsDownloadLogin)
+        return;
+    m_holdsDownloadLogin = false;
+    m_lUserID = -1;
+    const QString ip = m_recorderInfo.value(QStringLiteral("ip")).toString();
+    if (HikvisionManager::instance())
+        HikvisionManager::instance()->releaseDownloadLogin(ip);
+}
+
 HikvisionDownloader::~HikvisionDownloader()
 {
-    // Ensure the search thread is interrupted and safely joined/deleted to prevent use-after-free crashes
+    // Join the search before touching its login. The queued result lambda cannot run
+    // while this thread is inside wait(), so the hold releases that login here.
     QThread* threadToWait = nullptr;
     {
         std::lock_guard<std::mutex> lock(m_searchMutex);
@@ -185,16 +198,23 @@ HikvisionDownloader::~HikvisionDownloader()
             threadToWait = m_searchThread;
             m_searchThread = nullptr;
         }
+        if (m_hold)
+            m_hold->abandon = true;
     }
-    if (threadToWait) {
+    if (threadToWait)
         threadToWait->requestInterruption();
-        threadToWait->disconnect();
+    if (threadToWait)
+        threadToWait->wait();
+    if (m_hold && HikvisionManager::instance()) {
+        const DownloadHoldEnd end = downloadHoldOnDestroy(m_hold.get());
+        if (end == DownloadHoldEnd::DestructorReleases)
+            HikvisionManager::instance()->releaseDownloadLogin(m_recorderInfo.value(QStringLiteral("ip")).toString());
     }
 
     stopDownload();
 
     if (threadToWait) {
-        threadToWait->wait();
+        threadToWait->disconnect();
         delete threadToWait;
     }
 }
@@ -243,32 +263,38 @@ void HikvisionDownloader::startDownload(const QVariantMap &recorderInfo, int cha
     emit overallProgressChanged();
     emit statusTextChanged();
 
-    QThread *thread = QThread::create([this, recorderInfo, channelId, start, end, saveFilePath]() {
+    auto hold = std::make_shared<DownloadHold>();
+    m_hold = hold;
+    m_holdsDownloadLogin = false;
+
+    QThread *thread = QThread::create([this, recorderInfo, channelId, start, end, saveFilePath, hold]() {
         QString ip = recorderInfo["ip"].toString();
         int port = recorderInfo.contains("sdkPort") ? recorderInfo["sdkPort"].toInt() : recorderInfo["port"].toInt();
         if (port <= 0) port = 8000;
         QString username = recorderInfo["username"].toString();
         QString password = recorderInfo["password"].toString();
 
-        NET_DVR_USER_LOGIN_INFO loginInfo;
-        std::memset(&loginInfo, 0, sizeof(NET_DVR_USER_LOGIN_INFO));
-        std::strncpy(loginInfo.sDeviceAddress, ip.toUtf8().constData(), sizeof(loginInfo.sDeviceAddress) - 1);
-        loginInfo.wPort = static_cast<WORD>(port);
-        std::strncpy(loginInfo.sUserName, username.toUtf8().constData(), sizeof(loginInfo.sUserName) - 1);
-        std::strncpy(loginInfo.sPassword, password.toUtf8().constData(), sizeof(loginInfo.sPassword) - 1);
-
         NET_DVR_DEVICEINFO_V40 deviceInfo;
         std::memset(&deviceInfo, 0, sizeof(NET_DVR_DEVICEINFO_V40));
-
-        LONG lUserID = NET_DVR_Login_V40(&loginInfo, &deviceInfo);
+        bool holdsRef = false;
+        HikvisionManager *manager = HikvisionManager::instance();
+        const LONG lUserID = manager
+            ? manager->acquireDownloadLogin(ip, port, username, password, deviceInfo, &holdsRef)
+            : -1;
         if (lUserID < 0) {
-            int err = NET_DVR_GetLastError();
+            if (holdsRef && manager)
+                manager->releaseDownloadLogin(ip);
+            const int err = holdsRef ? NET_DVR_GetLastError() : 0;
             QMetaObject::invokeMethod(this, [this, err]() {
                 m_isDownloading = false;
                 emit isDownloadingChanged();
                 emit downloadFinished(false, tr("LNG_00502").arg(err));
             });
             return;
+        }
+        {
+            std::lock_guard<std::mutex> lock(m_searchMutex);
+            hold->userId = lUserID;
         }
 
         int realSdkChannel = channelId;
@@ -303,14 +329,18 @@ void HikvisionDownloader::startDownload(const QVariantMap &recorderInfo, int cha
         findCond.struStopTime.dwSecond = end.time().second();
 
         QList<DownloadSegment> foundSegments;
-        LONG lFindHandle = NET_DVR_FindFile_V40(lUserID, &findCond);
+        LONG lFindHandle = -1;
+        if (manager)
+            manager->withSdkLock([&]() { lFindHandle = NET_DVR_FindFile_V40(lUserID, &findCond); });
         if (lFindHandle >= 0) {
             NET_DVR_FINDDATA_V50 findData;
             while (true) {
                 if (QThread::currentThread()->isInterruptionRequested()) {
                     break;
                 }
-                int state = NET_DVR_FindNextFile_V50(lFindHandle, &findData);
+                int state = 0;
+                if (manager)
+                    manager->withSdkLock([&]() { state = NET_DVR_FindNextFile_V50(lFindHandle, &findData); });
                 if (state == 1000) { // NET_DVR_FILE_SUCCESS
                     QDateTime fileStart(QDate(findData.struStartTime.wYear, findData.struStartTime.byMonth, findData.struStartTime.byDay),
                                         QTime(findData.struStartTime.byHour, findData.struStartTime.byMinute, findData.struStartTime.bySecond));
@@ -332,22 +362,54 @@ void HikvisionDownloader::startDownload(const QVariantMap &recorderInfo, int cha
                     break;
                 }
             }
-            NET_DVR_FindClose_V30(lFindHandle);
+            if (manager)
+                manager->withSdkLock([&]() { NET_DVR_FindClose_V30(lFindHandle); });
         }
 
-        // Post result back to main thread
-        QMetaObject::invokeMethod(this, [this, lUserID, realSdkChannel, foundSegments, saveFilePath]() {
+        bool searchReleases = false;
+        {
+            std::lock_guard<std::mutex> lock(m_searchMutex);
+            const bool stopRequested = QThread::currentThread()->isInterruptionRequested();
+            const DownloadHoldEnd end = downloadHoldOnSearchExit(hold.get(), stopRequested);
+            searchReleases = end == DownloadHoldEnd::SearchReleases;
+        }
+        if (searchReleases) {
+            if (manager)
+                manager->releaseDownloadLogin(ip);
+            return;
+        }
+
+        // Post result back to main thread. If Stop wins before this runs, the lambda releases.
+        QMetaObject::invokeMethod(this, [this, lUserID, realSdkChannel, foundSegments, saveFilePath, hold, ip]() {
+            DownloadHoldEnd end = DownloadHoldEnd::GuiOwns;
+            {
+                std::lock_guard<std::mutex> lock(m_searchMutex);
+                end = downloadHoldOnLambda(hold.get());
+            }
+            if (end == DownloadHoldEnd::LambdaReleases) {
+                if (HikvisionManager::instance())
+                    HikvisionManager::instance()->releaseDownloadLogin(ip);
+                return;
+            }
             if (!m_isDownloading) {
-                // Download was stopped while searching! Logout and abort.
-                NET_DVR_Logout(lUserID);
+                bool releaseNow = false;
+                {
+                    std::lock_guard<std::mutex> lock(m_searchMutex);
+                    releaseNow = hold && !hold->released;
+                    if (releaseNow)
+                        hold->released = true;
+                }
+                if (releaseNow && HikvisionManager::instance())
+                    HikvisionManager::instance()->releaseDownloadLogin(ip);
                 return;
             }
             m_lUserID = lUserID;
+            m_holdsDownloadLogin = true;
             m_realSdkChannel = realSdkChannel;
             m_segments = foundSegments;
 
             if (m_segments.isEmpty()) {
-                NET_DVR_Logout(m_lUserID);
+                releaseOwnedLogin();
                 m_lUserID = -1;
                 m_isDownloading = false;
                 emit isDownloadingChanged();
@@ -425,7 +487,7 @@ void HikvisionDownloader::startNextSegment()
         m_isDownloading = false;
         emit isDownloadingChanged();
         
-        NET_DVR_Logout(m_lUserID);
+        releaseOwnedLogin();
         m_lUserID = -1;
         
         QString summaryMsg = tr("LNG_00500").arg(m_convertedSegmentsCount).arg(m_totalSegmentsCount);
@@ -463,7 +525,7 @@ void HikvisionDownloader::startNextSegment()
     QFileInfo fileInfo(m_tempFilePath);
     QDir dir;
     if (!dir.mkpath(fileInfo.absolutePath())) {
-        NET_DVR_Logout(m_lUserID);
+        releaseOwnedLogin();
         m_lUserID = -1;
         m_isDownloading = false;
         emit isDownloadingChanged();
@@ -473,7 +535,7 @@ void HikvisionDownloader::startNextSegment()
     
     QFileInfo dirInfo(fileInfo.absolutePath());
     if (!dirInfo.isWritable()) {
-        NET_DVR_Logout(m_lUserID);
+        releaseOwnedLogin();
         m_lUserID = -1;
         m_isDownloading = false;
         emit isDownloadingChanged();
@@ -486,7 +548,12 @@ void HikvisionDownloader::startNextSegment()
     }
     QByteArray pathBytes = QDir::toNativeSeparators(m_tempFilePath).toLocal8Bit();
 
-    m_lFileHandle = NET_DVR_GetFileByTime_V40(m_lUserID, pathBytes.data(), &downloadCond);
+    if (HikvisionManager::instance()) {
+        const LONG userId = m_lUserID;
+        HikvisionManager::instance()->withSdkLock([&]() {
+            m_lFileHandle = NET_DVR_GetFileByTime_V40(userId, pathBytes.data(), &downloadCond);
+        });
+    }
     if (m_lFileHandle < 0) {
         NET_DVR_TIME startTimeOld;
         std::memset(&startTimeOld, 0, sizeof(NET_DVR_TIME));
@@ -506,12 +573,18 @@ void HikvisionDownloader::startNextSegment()
         stopTimeOld.dwMinute = seg.endTime.time().minute();
         stopTimeOld.dwSecond = seg.endTime.time().second();
         
-        m_lFileHandle = NET_DVR_GetFileByTime(m_lUserID, m_realSdkChannel, &startTimeOld, &stopTimeOld, pathBytes.data());
+        if (HikvisionManager::instance()) {
+            const LONG userId = m_lUserID;
+            const int sdkChannel = m_realSdkChannel;
+            HikvisionManager::instance()->withSdkLock([&]() {
+                m_lFileHandle = NET_DVR_GetFileByTime(userId, sdkChannel, &startTimeOld, &stopTimeOld, pathBytes.data());
+            });
+        }
     }
 
     if (m_lFileHandle < 0) {
         int err = NET_DVR_GetLastError();
-        NET_DVR_Logout(m_lUserID);
+        releaseOwnedLogin();
         m_lUserID = -1;
         m_isDownloading = false;
         emit isDownloadingChanged();
@@ -521,7 +594,7 @@ void HikvisionDownloader::startNextSegment()
 
     if (!NET_DVR_PlayBackControl_V40(m_lFileHandle, NET_DVR_PLAYSTART, nullptr, 0, nullptr, nullptr)) {
         NET_DVR_StopGetFile(m_lFileHandle);
-        NET_DVR_Logout(m_lUserID);
+        releaseOwnedLogin();
         m_lFileHandle = -1;
         m_lUserID = -1;
         m_isDownloading = false;
@@ -551,12 +624,21 @@ void HikvisionDownloader::stopDownload()
     m_timer->stop();
     m_segments.clear();
 
-    // Interrupt search thread if running
+    // Interrupt search thread if running. A login the GUI does not own yet is released here
+    // when the search has already handed it off.
+    bool releaseHandoff = false;
     {
         std::lock_guard<std::mutex> lock(m_searchMutex);
-        if (m_searchThread) {
+        if (m_searchThread)
             m_searchThread->requestInterruption();
+        if (m_hold) {
+            const DownloadHoldEnd end = downloadHoldOnStop(m_hold.get(), m_holdsDownloadLogin);
+            releaseHandoff = end == DownloadHoldEnd::SearchReleases;
         }
+    }
+    if (releaseHandoff) {
+        if (HikvisionManager::instance())
+            HikvisionManager::instance()->releaseDownloadLogin(m_recorderInfo.value(QStringLiteral("ip")).toString());
     }
 
     if (m_ffmpegProcess->state() != QProcess::NotRunning) {
@@ -577,7 +659,7 @@ void HikvisionDownloader::stopDownload()
     }
 
     if (m_lUserID >= 0) {
-        NET_DVR_Logout(m_lUserID);
+        releaseOwnedLogin();
         m_lUserID = -1;
     }
 
@@ -637,7 +719,7 @@ void HikvisionDownloader::checkProgress()
             startConversion();
         } else {
             if (m_lUserID >= 0) {
-                NET_DVR_Logout(m_lUserID);
+                releaseOwnedLogin();
                 m_lUserID = -1;
             }
             if (!m_tempFilePath.isEmpty()) {
@@ -708,7 +790,7 @@ void HikvisionDownloader::handleConversionFailure(const QString &reason)
     m_isDownloading = false;
     emit isDownloadingChanged();
     if (m_lUserID >= 0) {
-        NET_DVR_Logout(m_lUserID);
+        releaseOwnedLogin();
         m_lUserID = -1;
     }
     emit downloadFinished(false, tr("LNG_00489").arg(m_currentSegmentIndex + 1).arg(reason.left(100)));

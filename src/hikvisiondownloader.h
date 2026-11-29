@@ -9,7 +9,9 @@
 #include <QList>
 #include <QPair>
 #include <QThread>
+#include <memory>
 #include <mutex>
+#include "downloadlogin.h"
 #include "hcnetsdk_compat.h"
 
 class HikvisionDownloader : public QObject
@@ -52,6 +54,7 @@ private:
     void startConversion();
     void finishSegmentConversionSuccess(bool removeTempFile);
     void handleConversionFailure(const QString &reason);
+    void releaseOwnedLogin();
 
     bool m_isDownloading;
     bool m_isConverting;
@@ -86,6 +89,8 @@ private:
 
     QThread *m_searchThread = nullptr;
     std::mutex m_searchMutex;
+    std::shared_ptr<DownloadHold> m_hold;
+    bool m_holdsDownloadLogin = false;
 };
 
 #endif // HIKVISIONDOWNLOADER_H

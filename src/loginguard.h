@@ -41,4 +41,11 @@ private:
     void refuseUser(const QString &host, const QString &user);
 };
 
+// A password this process already saw refused is not sent, and one challenge
+// is answered once. Talk and the archive timeline both use this.
+inline bool shouldSendPassword(bool alreadyRefused, bool alreadyTriedThisReply)
+{
+    return !alreadyRefused && !alreadyTriedThisReply;
+}
+
 #endif

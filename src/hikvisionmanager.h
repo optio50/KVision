@@ -111,6 +111,13 @@ public:
     void logoutShared(const QString &ip);
     void forceLogoutShared(const QString &ip);
 
+    // Download logins are not the playback session. A logout here must not drop playback,
+    // and a playback logout must not drop a download. holdsRef is set when the caller
+    // must call releaseDownloadLogin, including a failed attempt.
+    LONG acquireDownloadLogin(const QString &ip, int port, const QString &username, const QString &password,
+                              NET_DVR_DEVICEINFO_V40 &deviceInfo, bool *holdsRef);
+    void releaseDownloadLogin(const QString &ip);
+
     // Other workers (NVR status) call NET_DVR themselves. They take this first so
     // those calls cannot overlap this class's login and I-frame work.
     void withSdkLock(const std::function<void()> &fn);
@@ -154,6 +161,18 @@ private:
     QHash<QString, qint64> m_proxyFailedAt;                // recorder ip -> ms since epoch of the last failed fetch
     QHash<QString, SharedSession> m_sharedSessions;
     std::mutex m_sharedSessionsMutex;
+
+    struct DownloadSession {
+        LONG lUserID = -1;
+        NET_DVR_DEVICEINFO_V40 deviceInfo{};
+        int refCount = 0;
+        int port = 0;
+        QString username;
+        QString password;
+        bool refusal = false;
+    };
+    QHash<QString, DownloadSession> m_downloadSessions;
+    std::mutex m_downloadSessionsMutex;
     bool m_initialized;
 
     struct PtzCommand {

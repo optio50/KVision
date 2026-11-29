@@ -167,6 +167,8 @@ set(PROJ_FILES
     src/viewportslayoutscollectionmodel.cpp src/viewportslayoutscollectionmodel.h
     src/hikvisionmanager.cpp src/hikvisionmanager.h
     src/loginguard.cpp src/loginguard.h
+    src/curlconfig.cpp src/curlconfig.h
+    src/settingsseal.cpp src/settingsseal.h
     src/stallwatch.cpp src/stallwatch.h
     src/hwdecode.cpp src/hwdecode.h src/hwdecode_decision.h
     src/eventalert.cpp src/eventalert.h
@@ -191,7 +193,7 @@ set(PROJ_FILES
     src/hikvisioneventlogger.cpp src/hikvisioneventlogger.h
     src/offlinerecorders.h
     src/eventservice.cpp src/eventservice.h
-    src/hikvisionbackup.cpp src/hikvisionbackup.h
+    src/hikvisionbackup.cpp src/hikvisionbackup.h src/backupnotice.h src/backuplogin.h
     src/hikvisioncamerainfo.cpp src/hikvisioncamerainfo.h
     src/hikvisionrecordingspan.cpp src/hikvisionrecordingspan.h
     src/webbrowser.cpp src/webbrowser.h
@@ -302,7 +304,9 @@ if(NOT ANDROID)
         add_executable(kvision_tests
             src/tests/parser_tests.cpp
             src/loginguard.cpp
+            src/settingsseal.cpp
             src/stallwatch.cpp
+            src/tests/todo_tests.cpp
             src/eventalert.cpp
             src/eventlog.cpp
             src/vcaparse.cpp

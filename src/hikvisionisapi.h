@@ -29,6 +29,7 @@ struct HikvisionSearchSession {
     QVariantList accumulatedSegments;
     QList<int> accumulatedDays;
     bool sdkFallbackStarted = false;
+    bool authRefused = false;
 };
 
 class HikvisionISAPI : public QObject

@@ -17,6 +17,7 @@
 #include <QDebug>
 #include "context.h"
 #include "recordersecrets.h"
+#include "settingsseal.h"
 
 Context::Context(QObject *parent) : QObject(parent)
 {
@@ -148,6 +149,7 @@ void Context::init()
         if (file.open(QIODevice::WriteOnly)) {
             file.close();
         }
+        restrictConfigFile(configPath);
     }
 
     // Configure the File Watcher
@@ -236,15 +238,24 @@ void Context::startAuxiliaryProcess()
 void Context::writeSetting(const QString &category, const QString &key, const QVariant &value)
 {
     QString path = m_config ? m_config->fileName() : QSettings().fileName();
+    QVariant stored = value;
+    if (category.isEmpty() && key == QLatin1String("overlayText")) {
+        const QString sealed = RecorderSecrets::sealOverlay(value.toString(), path);
+        if (sealed.isEmpty() && value.toString().contains(QStringLiteral("camPass")))
+            return;
+        if (!sealed.isEmpty())
+            stored = sealed;
+    }
     QSettings settings(path, QSettings::IniFormat);
     if (!category.isEmpty()) {
         settings.beginGroup(category);
     }
-    settings.setValue(key, value);
+    settings.setValue(key, stored);
     if (!category.isEmpty()) {
         settings.endGroup();
     }
     settings.sync();
+    restrictConfigFile(path);
 }
 
 static QString auxiliaryLayoutFilePath(int auxiliaryId)
@@ -317,6 +328,8 @@ QVariant Context::readSetting(const QString &category, const QString &key, const
     if (!category.isEmpty()) {
         settings.endGroup();
     }
+    if (category.isEmpty() && key == QLatin1String("overlayText"))
+        val = RecorderSecrets::openOverlay(val.toString(), path);
     
     // Coerce the returned QVariant to the same type as defaultValue
     // to prevent QML from receiving strings (e.g. "false") which are truthy in JavaScript.
@@ -617,10 +630,18 @@ bool Context::exportSettings(const QString &targetFilePath)
             dst.setValue(key, sealedRecorders);
             continue;
         }
+        if (key.startsWith(QStringLiteral("CameraLogins")))
+            continue;
+        if (key == QLatin1String("overlayText")) {
+            const QString sealed = RecorderSecrets::sealOverlay(src.value(key).toString(), srcPath);
+            dst.setValue(key, sealed.isEmpty() ? src.value(key) : sealed);
+            continue;
+        }
         dst.setValue(key, src.value(key));
     }
     src.sync();
     dst.sync();
+    restrictConfigFile(dstPath);
 
     return (dst.status() == QSettings::NoError) && QFileInfo::exists(dstPath);
 }
@@ -679,6 +700,8 @@ bool Context::importSettings(const QString &sourceFilePath)
             qWarning() << "[Settings] Recorder passwords stayed in the imported settings; they will move on the next open";
     }
     dst.sync();
+    migrateSettingsTree(dstPath);
+    restrictConfigFile(dstPath);
 
     if (dst.status() != QSettings::NoError)
         return false;
