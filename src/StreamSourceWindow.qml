@@ -167,6 +167,7 @@ Window {
     function reload() {
         var names = win.cameraNames();
         var out = [];
+        var layoutStripe = 0;
         for (var L = 0; L < layoutsCollectionModel.count; ++L) {
             var layout = layoutsCollectionModel.get(L);
             if (!layout || layout === rootWindow.scratchLayout || !layout.uid)
@@ -199,8 +200,10 @@ Window {
                 label: rootWindow.layoutDisplayName(layoutsCollectionModel, L),
                 open: !!win.openUids[layout.uid],
                 current: layout === layoutsCollectionModel.get(rootWindow.layoutIndex),
-                hasCameras: keys.length > 0
+                hasCameras: keys.length > 0,
+                stripe: layoutStripe % 2
             });
+            layoutStripe += 1;
             if (!win.openUids[layout.uid])
                 continue;
             if (labeled.length === 0) {
@@ -269,7 +272,10 @@ Window {
 
                 Rectangle {
                     anchors.fill: parent
-                    color: modelData.kind === "layout" ? "#162028"
+                    // Layout rows use the same two shades as the cameras under them.
+                    // The stripe is counted on layouts only, so opening one does not change the next layout.
+                    color: modelData.kind === "layout"
+                           ? (modelData.stripe === 1 ? "#10161c" : "#1a2632")
                            : (index % 2 === 0 ? "#1a2632" : "#10161c")
                 }
 
