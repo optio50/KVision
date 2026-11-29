@@ -206,6 +206,7 @@ set(PROJ_FILES
     src/talkauth.h
     src/zoneauth.h
     src/audioopen.h
+    src/facebuffer.h
     src/DownloadDialog.qml
     src/NvrStatusDialog.qml
     ${RESOURCES}

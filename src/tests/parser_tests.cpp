@@ -4,6 +4,7 @@
 #include "statuslogin.h"
 #include "talkauth.h"
 #include "zoneauth.h"
+#include "facebuffer.h"
 #include "loginguard.h"
 #include "stallwatch.h"
 #include "hikvisionvca.h"
@@ -11,6 +12,7 @@
 
 #include <gtest/gtest.h>
 
+#include <QByteArray>
 #include <QDate>
 #include <QDateTime>
 #include <QFile>
@@ -123,6 +125,51 @@ TEST(LoginGuard, Http403DoesNotRefuseTheLogin)
     EXPECT_FALSE(LoginGuard::isHttpAuthRefusal(404));
     EXPECT_FALSE(LoginGuard::isHttpAuthRefusal(200));
     EXPECT_FALSE(LoginGuard::isHttpAuthRefusal(0));
+}
+
+TEST(FaceBuffer, KeepsALargeFacePictureOnce)
+{
+    const int jsonEnd = 380;
+    const int jpegStart = jsonEnd;
+    const int size = jpegStart + kFaceBufferCap + 250000;
+    const int oldDrop = size - kFaceBufferCap / 2;
+    // The old cut lands inside the JPEG and throws away its start marker.
+    EXPECT_GT(oldDrop, jpegStart);
+
+    QByteArray picture("\xff\xd8\xff", 3);
+    picture.append(QByteArray(kFaceBufferCap, 'x'));
+    QByteArray buffer("FACE");
+    buffer.append(picture);
+    bool unfinished = false;
+    const int cut = buffer.size() - kFaceBufferCap / 2;
+    EXPECT_EQ(jpegSpanningCut(buffer, cut, &unfinished), 4);
+    EXPECT_TRUE(unfinished);
+
+    const FaceBufferTrim kept = trimFaceParseBuffer(size, jpegStart, 0, jsonEnd, jpegStart, true, true);
+    EXPECT_EQ(kept.dropPrefix, 0);
+    EXPECT_EQ(kept.truncateTo, -1);
+    EXPECT_GE(kept.faceJsonScanned, jsonEnd);
+    EXPECT_EQ(kept.facePicFrom, jpegStart);
+    EXPECT_TRUE(kept.pendingFace);
+    EXPECT_GT(size - kept.dropPrefix, kFaceBufferCap);
+
+    // A capture already in the kept half is not scanned again when finished bytes are dropped.
+    const int bulky = kFaceBufferCap + 200000;
+    const int dropFinished = bulky - kFaceBufferCap / 2;
+    const int captureEnd = dropFinished + 1000;
+    const FaceBufferTrim shifted = trimFaceParseBuffer(bulky, -1, 0, captureEnd, 0, true, false);
+    EXPECT_EQ(shifted.dropPrefix, dropFinished);
+    EXPECT_GE(shifted.faceJsonScanned, captureEnd - shifted.dropPrefix);
+    EXPECT_GT(shifted.faceJsonScanned, 0);
+    EXPECT_TRUE(shifted.pendingFace);
+
+    // A picture that never ends is dropped at 8 MB. The capture in front of it stays logged once.
+    const int runaway = kFaceBufferHardCap + 1;
+    const FaceBufferTrim givenUp = trimFaceParseBuffer(runaway, jpegStart, 0, jsonEnd, jpegStart, true, true);
+    EXPECT_EQ(givenUp.truncateTo, jpegStart);
+    EXPECT_GE(givenUp.faceJsonScanned, jsonEnd);
+    EXPECT_TRUE(givenUp.pendingFace);
+    EXPECT_EQ(givenUp.dropPrefix, 0);
 }
 
 TEST(ZoneRules, SendsAWrongPasswordOnce)

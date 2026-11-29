@@ -4,6 +4,7 @@
 #include "eventlog.h"
 #include "loginguard.h"
 #include "zoneauth.h"
+#include "facebuffer.h"
 
 #include <QAuthenticator>
 #include <QCoreApplication>
@@ -37,7 +38,6 @@ const int kRetryMaxMs = 30000;    // and never waits longer than this
 const int kUnsupportedRetryMs = 30 * 60 * 1000; // a device that said "no event stream" is asked again after this long (it may only have been starting up)
 const int kHealthyMs = 10000;     // a stream that has stayed up this long counts as working
 const int kStallMs = 40000;       // a camera sends a heartbeat about every 10 s: this long with no data means the stream is dead
-const int kMaxBuffer = 1024 * 1024; // pictures can ride along in an event; never keep more than this
 
 // Splits a comma list into its non-empty items (the flag moved from QString to Qt in Qt 5.14).
 QStringList splitList(const QString &list)
@@ -462,12 +462,28 @@ void HikvisionEvents::parseIncoming(const QString &ip, const QByteArray &chunk, 
     slot.lens = meta.lens;
     slot.buffer += chunk;
     Conn *c = &slot;
-    if (c->buffer.size() > kMaxBuffer) {
-        c->buffer = c->buffer.right(kMaxBuffer / 2);
-        c->jsonScanned = 0;
-        c->faceJsonScanned = 0;
-        c->facePicFrom = 0;
-        c->pendingFace = false;
+    {
+        const int size = c->buffer.size();
+        int protect = -1;
+        bool unfinished = false;
+        if (size > kFaceBufferCap) {
+            const int cut = size - kFaceBufferCap / 2;
+            protect = jpegSpanningCut(c->buffer, cut, &unfinished);
+            // A finished picture that has already been saved can be trimmed.
+            // One that is still arriving, or still waiting to be saved, stays whole.
+            if (protect >= 0 && !unfinished && !c->pendingFace && !c->pendingValid)
+                protect = -1;
+        }
+        const FaceBufferTrim trim = trimFaceParseBuffer(size, protect, c->jsonScanned, c->faceJsonScanned,
+                                                         c->facePicFrom, c->pendingFace, unfinished && protect >= 0);
+        if (trim.dropPrefix > 0)
+            c->buffer.remove(0, trim.dropPrefix);
+        if (trim.truncateTo >= 0 && c->buffer.size() > trim.truncateTo)
+            c->buffer.truncate(trim.truncateTo);
+        c->jsonScanned = trim.jsonScanned;
+        c->faceJsonScanned = trim.faceJsonScanned;
+        c->facePicFrom = trim.facePicFrom;
+        c->pendingFace = trim.pendingFace;
     }
 
     int consumed = 0;
