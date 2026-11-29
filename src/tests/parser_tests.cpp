@@ -6,6 +6,8 @@
 #include "zoneauth.h"
 #include "facebuffer.h"
 #include "windowlock.h"
+#include "headlessevents.h"
+#include "singleinstance.h"
 #include "loginguard.h"
 #include "stallwatch.h"
 #include "hikvisionvca.h"
@@ -158,6 +160,72 @@ TEST(WindowLock, DoesNotOpenEventStreamsWithoutTheLock)
     EXPECT_TRUE(windowMayOpenEventStreams(false, true));
 }
 
+TEST(SingleInstance, ObeysTheConfigFile)
+{
+    const QStringList program = {QStringLiteral("kvision")};
+    EXPECT_EQ(startupConfigPath(program, QStringLiteral("/home/chromebox/.config"), QStringLiteral("KVision"),
+                                 QStringLiteral("KVision")),
+              QStringLiteral("/home/chromebox/.config/KVision/KVision.conf"));
+
+    EXPECT_EQ(startupConfigPath(program + QStringList{QStringLiteral("--config"), QStringLiteral("other.conf")},
+                                 QStringLiteral("/tmp"), QStringLiteral("KVision"), QStringLiteral("KVision")),
+              QStringLiteral("other.conf"));
+    EXPECT_EQ(startupConfigPath(program + QStringList{QStringLiteral("-c"), QStringLiteral("other.conf")},
+                                 QStringLiteral("/tmp"), QStringLiteral("KVision"), QStringLiteral("KVision")),
+              QStringLiteral("other.conf"));
+    EXPECT_EQ(startupConfigPath(program + QStringList{QStringLiteral("--config=other.conf")}, QStringLiteral("/tmp"),
+                                 QStringLiteral("KVision"), QStringLiteral("KVision")),
+              QStringLiteral("other.conf"));
+    // The first match wins.
+    EXPECT_EQ(startupConfigPath(program + QStringList{QStringLiteral("--config"), QStringLiteral("first.conf"),
+                                                       QStringLiteral("--config"), QStringLiteral("second.conf")},
+                                 QStringLiteral("/tmp"), QStringLiteral("KVision"), QStringLiteral("KVision")),
+              QStringLiteral("first.conf"));
+
+    const QString same = singleInstanceSocketName(QStringLiteral("kvision"), 1000, QStringLiteral("/tmp/a.conf"));
+    EXPECT_EQ(same, singleInstanceSocketName(QStringLiteral("kvision"), 1000, QStringLiteral("/tmp/a.conf")));
+    EXPECT_NE(same, singleInstanceSocketName(QStringLiteral("kvision"), 1000, QStringLiteral("/tmp/b.conf")));
+    EXPECT_NE(same, singleInstanceSocketName(QStringLiteral("kvision"), 1001, QStringLiteral("/tmp/a.conf")));
+    EXPECT_TRUE(same.startsWith(QStringLiteral("kvision-kvision-socket-1000-")));
+    EXPECT_EQ(same.mid(same.lastIndexOf(QLatin1Char('-')) + 1).size(), 16);
+
+    QTemporaryDir dir;
+    ASSERT_TRUE(dir.isValid());
+    const QString offPath = dir.filePath(QStringLiteral("off.conf"));
+    const QString onPath = dir.filePath(QStringLiteral("on.conf"));
+    const QString barePath = dir.filePath(QStringLiteral("bare.conf"));
+    QFile off(offPath);
+    ASSERT_TRUE(off.open(QIODevice::WriteOnly));
+    off.write("[General]\nsingleApplication=false\n");
+    off.close();
+    QFile on(onPath);
+    ASSERT_TRUE(on.open(QIODevice::WriteOnly));
+    on.write("[General]\nsingleApplication=true\n");
+    on.close();
+    QFile bare(barePath);
+    ASSERT_TRUE(bare.open(QIODevice::WriteOnly));
+    bare.write("[General]\nlogDetectionEvents=false\n");
+    bare.close();
+
+    EXPECT_FALSE(readSingleApplication(offPath));
+    EXPECT_TRUE(readSingleApplication(onPath));
+    EXPECT_TRUE(readSingleApplication(barePath));
+    EXPECT_FALSE(readSingleApplication(offPath));
+}
+
+TEST(HeadlessLogger, DoesNotOpenStreamsTheFirstLoggerHolds)
+{
+    // No lock of its own. Seeing no window is not enough.
+    EXPECT_FALSE(headlessMayOpenEventStreams(false, false));
+
+    // This process holds the logger lock, and no window is running.
+    EXPECT_TRUE(headlessMayOpenEventStreams(true, false));
+
+    // A window is running. The lock does not keep the streams open.
+    EXPECT_FALSE(headlessMayOpenEventStreams(true, true));
+    EXPECT_FALSE(headlessMayOpenEventStreams(false, true));
+}
+
 TEST(FaceBuffer, KeepsALargeFacePictureOnce)
 {
     const int jsonEnd = 380;
@@ -266,7 +334,49 @@ TEST(LoginGuard, SdkAuthFailures)
     EXPECT_TRUE(LoginGuard::isSdkAuthFailure(2193));
     EXPECT_FALSE(LoginGuard::isSdkAuthFailure(0));
     EXPECT_FALSE(LoginGuard::isSdkAuthFailure(7));
+    EXPECT_FALSE(LoginGuard::isSdkAuthFailure(47));
+    EXPECT_FALSE(LoginGuard::isSdkAuthFailure(152));
     EXPECT_FALSE(LoginGuard::isSdkAuthFailure(404));
+    EXPECT_FALSE(LoginGuard::isSdkAuthFailure(2258));
+
+    EXPECT_TRUE(LoginGuard::isSdkUnknownUser(47));
+    EXPECT_TRUE(LoginGuard::isSdkUnknownUser(152));
+    EXPECT_FALSE(LoginGuard::isSdkUnknownUser(1));
+    EXPECT_FALSE(LoginGuard::isSdkUnknownUser(26));
+    EXPECT_FALSE(LoginGuard::isSdkUnknownUser(153));
+    EXPECT_FALSE(LoginGuard::isSdkUnknownUser(2193));
+    EXPECT_FALSE(LoginGuard::isSdkUnknownUser(0));
+    EXPECT_FALSE(LoginGuard::isSdkUnknownUser(7));
+    EXPECT_FALSE(LoginGuard::isSdkUnknownUser(404));
+    EXPECT_FALSE(LoginGuard::isSdkUnknownUser(2258));
+}
+
+TEST(LoginGuard, StopsAMissingUsernameUntilTheNameChanges)
+{
+    const QString host = QStringLiteral("192.168.1.10");
+    LoginGuard &guard = LoginGuard::instance();
+    guard.clear();
+
+    guard.noteSdkLoginError(47, host, QStringLiteral("missing"), QStringLiteral("secret"));
+    EXPECT_TRUE(guard.isRefused(host, QStringLiteral("missing"), QStringLiteral("secret")));
+    EXPECT_TRUE(guard.isRefused(host, QStringLiteral("missing"), QStringLiteral("other-secret")));
+    EXPECT_FALSE(guard.isRefused(host, QStringLiteral("admin"), QStringLiteral("secret")));
+    EXPECT_FALSE(guard.isRefused(QStringLiteral("192.168.1.11"), QStringLiteral("missing"), QStringLiteral("secret")));
+
+    guard.clear();
+    guard.noteSdkLoginError(152, host, QStringLiteral("missing"), QStringLiteral("secret"));
+    EXPECT_TRUE(guard.isRefused(host, QStringLiteral("missing"), QStringLiteral("changed")));
+    EXPECT_FALSE(guard.isRefused(host, QStringLiteral("other"), QStringLiteral("changed")));
+
+    guard.clear();
+    guard.noteSdkLoginError(1, host, QStringLiteral("admin"), QStringLiteral("wrong"));
+    EXPECT_TRUE(guard.isRefused(host, QStringLiteral("admin"), QStringLiteral("wrong")));
+    EXPECT_FALSE(guard.isRefused(host, QStringLiteral("admin"), QStringLiteral("new")));
+
+    guard.clear();
+    guard.noteSdkLoginError(7, host, QStringLiteral("admin"), QStringLiteral("secret"));
+    EXPECT_FALSE(guard.isRefused(host, QStringLiteral("admin"), QStringLiteral("secret")));
+    guard.clear();
 }
 
 TEST(EventLog, DropsLinesOlderThanThirtyDays)

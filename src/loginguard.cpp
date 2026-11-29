@@ -1,6 +1,7 @@
 #include "loginguard.h"
 
 #include <QHash>
+#include <QSet>
 #include <mutex>
 
 namespace {
@@ -8,6 +9,8 @@ struct Store {
     std::mutex mutex;
     // "host\nuser" -> the password that was refused. A new password does not match.
     QHash<QString, QString> refusedPassword;
+    // "host\nuser" the recorder said does not exist. Any password stays refused.
+    QSet<QString> refusedUsers;
 };
 
 Store &store()
@@ -49,7 +52,10 @@ bool LoginGuard::isRefused(const QString &host, const QString &user, const QStri
     if (hostKey(host).isEmpty() || user.trimmed().isEmpty() || password.isEmpty())
         return false;
     std::lock_guard<std::mutex> lock(store().mutex);
-    const auto it = store().refusedPassword.constFind(mapKey(host, user));
+    const QString key = mapKey(host, user);
+    if (store().refusedUsers.contains(key))
+        return true;
+    const auto it = store().refusedPassword.constFind(key);
     return it != store().refusedPassword.cend() && it.value() == password;
 }
 
@@ -59,6 +65,29 @@ void LoginGuard::refuse(const QString &host, const QString &user, const QString 
         return;
     std::lock_guard<std::mutex> lock(store().mutex);
     store().refusedPassword.insert(mapKey(host, user), password);
+}
+
+void LoginGuard::refuseUser(const QString &host, const QString &user)
+{
+    if (hostKey(host).isEmpty() || user.trimmed().isEmpty())
+        return;
+    std::lock_guard<std::mutex> lock(store().mutex);
+    store().refusedUsers.insert(mapKey(host, user));
+}
+
+bool LoginGuard::isSdkUnknownUser(unsigned long error)
+{
+    // NET_DVR_USERNOTEXIST, NET_DVR_USERNAME_NOT_EXIST.
+    return error == 47 || error == 152;
+}
+
+void LoginGuard::noteSdkLoginError(unsigned long error, const QString &host, const QString &user,
+                                   const QString &password)
+{
+    if (isSdkUnknownUser(error))
+        refuseUser(host, user);
+    else if (isSdkAuthFailure(error))
+        refuse(host, user, password);
 }
 
 bool LoginGuard::isHttpAuthRefusal(int status)
@@ -78,4 +107,5 @@ void LoginGuard::clear()
 {
     std::lock_guard<std::mutex> lock(store().mutex);
     store().refusedPassword.clear();
+    store().refusedUsers.clear();
 }

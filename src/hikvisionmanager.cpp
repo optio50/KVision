@@ -894,8 +894,7 @@ LONG HikvisionManager::getSession(const QString &ip, int port, const QString &us
     const LONG lUserID = NET_DVR_Login_V40(&loginInfo, &deviceInfo);
     if (lUserID < 0) {
         const DWORD err = NET_DVR_GetLastError();
-        if (LoginGuard::isSdkAuthFailure(err))
-            LoginGuard::instance().refuse(host, username, password);
+        LoginGuard::instance().noteSdkLoginError(err, host, username, password);
         qWarning() << "[Hikvision] getSession login FAILED for IP:" << host << "Error:" << err;
         return -1;
     }
@@ -996,8 +995,7 @@ LONG HikvisionManager::openStatusRetryLogin(const QString &ip, int port, const Q
     bool isLoggedNow = false;
     if (lUserID < 0) {
         const DWORD err = NET_DVR_GetLastError();
-        if (LoginGuard::isSdkAuthFailure(err))
-            LoginGuard::instance().refuse(host, username, password);
+        LoginGuard::instance().noteSdkLoginError(err, host, username, password);
         qWarning() << "[Hikvision] status retry login FAILED for IP:" << host << "Error:" << err;
         {
             std::lock_guard<std::mutex> lock(m_sharedSessionsMutex);
@@ -1272,8 +1270,7 @@ LONG HikvisionManager::loginShared(const QString &ip, int port, const QString &u
     lUserID = NET_DVR_Login_V40(&loginInfo, &devInfo);
     if (lUserID < 0) {
         const DWORD err = NET_DVR_GetLastError();
-        if (LoginGuard::isSdkAuthFailure(err))
-            LoginGuard::instance().refuse(host, username, password);
+        LoginGuard::instance().noteSdkLoginError(err, host, username, password);
         qWarning() << "[Hikvision Shared] Login FAILED for IP:" << host << "Error:" << err;
         return -1;
     }

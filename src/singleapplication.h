@@ -7,6 +7,7 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QCoreApplication>
+#include "singleinstance.h"
 #ifdef Q_OS_UNIX
 #include <unistd.h>
 #include <sys/types.h>
@@ -18,16 +19,25 @@ class SingleApplication : public QObject
 
 public:
     explicit SingleApplication(QObject *parent = nullptr)
-        : QObject(parent),
-#ifdef Q_OS_UNIX
-          m_socketName(QFileInfo(QCoreApplication::applicationFilePath()).fileName() + "-kvision-socket-" + QString::number(getuid()))
-#else
-          m_socketName(QFileInfo(QCoreApplication::applicationFilePath()).fileName() + "-kvision-socket")
-#endif
+        : QObject(parent)
     {
     }
 
-    // Looks for a live window. Does not open the settings file and does not listen yet.
+    // Names the socket from the program, the user, and this config file.
+    // Call this before probe() or listen().
+    void setConfigPath(const QString &path)
+    {
+        const QString absolute = QFileInfo(path).absoluteFilePath();
+#ifdef Q_OS_UNIX
+        const quint64 uid = static_cast<quint64>(getuid());
+#else
+        const quint64 uid = 0;
+#endif
+        m_socketName = singleInstanceSocketName(QFileInfo(QCoreApplication::applicationFilePath()).fileName(), uid,
+                                                 absolute);
+    }
+
+    // Looks for a live window of this config. Does not open the settings file and does not listen yet.
     void probe()
     {
         if (QCoreApplication::arguments().contains(QStringLiteral("--auxiliary"))) {

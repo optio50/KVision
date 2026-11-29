@@ -58,6 +58,11 @@ QString lockPath(const QString &configDir)
     return configDir + QStringLiteral("/kvision-ui.lock");
 }
 
+QString loggerLockPath(const QString &configDir)
+{
+    return configDir + QStringLiteral("/kvision-events.lock");
+}
+
 QString statusPath(const QString &configDir)
 {
     return configDir + QStringLiteral("/logs/EventLogger.status");

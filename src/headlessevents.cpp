@@ -14,6 +14,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QLockFile>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -129,6 +130,14 @@ int runHeadlessEvents(int argc, char *argv[])
     const QString configDir = QDir::fromNativeSeparators(QFileInfo(configPath).absolutePath());
     qInfo() << "[Headless] KVision background detection logger, version" << APP_VERSION << "config" << configPath;
 
+    // Held until this function returns, which is after the streams are closed below.
+    QLockFile eventsLock(EventService::loggerLockPath(configDir));
+    eventsLock.setStaleLockTime(0);
+    if (!eventsLock.tryLock(0))
+        qWarning() << "[Headless] another detection logger already holds the cameras.";
+    if (!headlessMayOpenEventStreams(eventsLock.isLocked(), false))
+        return 0;
+
     HikvisionEvents events;
     HikvisionEventLogger logger(&events);
 
@@ -160,10 +169,12 @@ int runHeadlessEvents(int argc, char *argv[])
             state = QStringLiteral("disabled");
         else if (ui)
             state = QStringLiteral("yielding"); // a KVision window owns the cameras' event streams right now
-        else
+        else if (headlessMayOpenEventStreams(eventsLock.isLocked(), ui))
             state = QStringLiteral("logging");
+        else
+            state = QStringLiteral("yielding");
 
-        // One writer at a time: only hold connections when enabled and no window is open.
+        // One writer at a time: only hold connections when enabled, no window is open, and this process holds the logger lock.
         logger.configure(state == QLatin1String("logging"), s.recorders, s.source, configDir, s.sourceOverrides);
         current = s;
 

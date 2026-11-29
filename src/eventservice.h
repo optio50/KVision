@@ -10,6 +10,9 @@ namespace EventService {
 
 // The UI holds this lock while it runs; the background logger sees it and steps aside (option A: one writer).
 QString lockPath(const QString &configDir);
+// The background logger holds this for its whole life. A second logger that cannot take it must not open streams.
+// The window does not take this lock.
+QString loggerLockPath(const QString &configDir);
 // The background logger writes its health here (JSON) about every ten seconds.
 QString statusPath(const QString &configDir);
 // True when a KVision window process holds the lock (read-only: never takes or disturbs it).

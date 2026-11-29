@@ -159,6 +159,7 @@ set(PROJ_FILES
     src/main.cpp
     src/clipboard.h
     src/singleapplication.h
+    src/singleinstance.h
     src/config.cpp src/config.h
     src/context.cpp src/context.h
     src/eventfilter.h src/eventfilter.cpp

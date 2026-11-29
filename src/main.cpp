@@ -38,6 +38,7 @@ extern "C" {
 #include "eventfilter.h"
 #include "clipboard.h"
 #include "singleapplication.h"
+#include "singleinstance.h"
 #include "windowlock.h"
 #include "viewportslayoutscollectionmodel.h"
 #include "hikvisionmanager.h"
@@ -391,24 +392,6 @@ static void ensureWorkingDirectory()
         return;
 }
 
-// The settings path, without opening the file. --config wins. Otherwise this is
-// Qt's user-scope ini path, the same place QSettings() would use.
-static QString startupConfigPath(const QStringList &args)
-{
-    for (int i = 1; i < args.size(); ++i) {
-        const QString &arg = args.at(i);
-        if ((arg == QLatin1String("--config") || arg == QLatin1String("-c")) && i + 1 < args.size())
-            return args.at(i + 1);
-        if (arg.startsWith(QLatin1String("--config=")))
-            return arg.mid(9);
-    }
-    QString dir = QStandardPaths::writableLocation(QStandardPaths::ConfigLocation);
-    const QString org = QCoreApplication::organizationName();
-    if (!org.isEmpty())
-        dir += QLatin1Char('/') + org;
-    return dir + QLatin1Char('/') + QCoreApplication::applicationName() + QStringLiteral(".conf");
-}
-
 int main(int argc, char *argv[])
 {
     ensureWorkingDirectory();
@@ -455,7 +438,12 @@ int main(int argc, char *argv[])
     appIcon.addFile(QStringLiteral(":/images/512.png"), QSize(512, 512));
     app.setWindowIcon(appIcon);
 
+    const QString instanceConfig = startupConfigPath(app.arguments(),
+                                                     QStandardPaths::writableLocation(QStandardPaths::ConfigLocation),
+                                                     QCoreApplication::organizationName(),
+                                                     QCoreApplication::applicationName());
     SingleApplication singleApp;
+    singleApp.setConfigPath(instanceConfig);
     const bool auxiliary = app.arguments().contains(QStringLiteral("--auxiliary"));
     const bool headless = app.arguments().contains(QStringLiteral("--headless-events"));
     // A live window still holds its socket. That start shows the warning below and does not sit on the life lock.
@@ -485,8 +473,7 @@ int main(int argc, char *argv[])
     // Wait until that process is gone before opening the file. A dead process does not block.
     QLockFile *lifeLock = nullptr;
     if (!auxiliary && !headless) {
-        const QString cfg = startupConfigPath(app.arguments());
-        lifeLock = new QLockFile(QFileInfo(cfg).absolutePath() + QStringLiteral("/kvision-window.lock")); // kept for the life of the process
+        lifeLock = new QLockFile(QFileInfo(instanceConfig).absolutePath() + QStringLiteral("/kvision-window.lock")); // kept for the life of the process
         lifeLock->setStaleLockTime(0);
         if (!lifeLock->tryLock(0)) {
             qWarning() << "[Startup] waiting for the previous KVision window to finish.";
@@ -538,9 +525,7 @@ int main(int argc, char *argv[])
     // Single-instance mode off: this lock is not needed, so a second window can start.
     // Otherwise the lock stays held until this process is gone, and the socket starts listening now.
     if (lifeLock) {
-        const QString cfg = Context::config() ? Context::config()->fileName() : startupConfigPath(app.arguments());
-        QSettings lockSettings(cfg, QSettings::IniFormat);
-        if (!lockSettings.value(QStringLiteral("singleApplication"), true).toBool()) {
+        if (!readSingleApplication(instanceConfig)) {
             lifeLock->unlock();
             delete lifeLock;
             lifeLock = nullptr;
