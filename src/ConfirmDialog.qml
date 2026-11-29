@@ -21,6 +21,25 @@ Dialog {
     property string cancelButtonText: qsTr("LNG_00019")
     property bool isDanger: true
 
+    // The colored button is the one Enter should press. The dialog takes the
+    // key even when the pointer never moved onto that button.
+    focus: true
+    property bool choiceMade: false
+    function confirmChoice() {
+        if (choiceMade || !visible)
+            return
+        choiceMade = true
+        accept()
+    }
+    onAboutToShow: choiceMade = false
+    onOpened: Qt.callLater(confirmBtn.forceActiveFocus)
+
+    Shortcut {
+        sequences: ["Return", "Enter"]
+        enabled: rootDialog.visible
+        onActivated: rootDialog.confirmChoice()
+    }
+
     background: Rectangle {
         color: "#1c242c"
         border.color: "#2a3540"
@@ -143,7 +162,7 @@ Dialog {
                     color: confirmBtn.pressed ? (rootDialog.isDanger ? "#cc2929" : "#00ccb0") : (confirmBtn.hovered ? (rootDialog.isDanger ? "#ff4d4d" : "#00ffd8") : (rootDialog.isDanger ? "#d63333" : "#00f5d4"))
                     radius: 4
                 }
-                onClicked: rootDialog.accept()
+                onClicked: rootDialog.confirmChoice()
             }
         }
     }
