@@ -204,6 +204,7 @@ set(PROJ_FILES
     src/statuslogin.h
     src/playheadhold.h
     src/talkauth.h
+    src/zoneauth.h
     src/DownloadDialog.qml
     src/NvrStatusDialog.qml
     ${RESOURCES}

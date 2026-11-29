@@ -205,6 +205,7 @@ private:
         bool logHold = false;   // the detection log keeps the stream even when no tile shows the camera
         int failures = 0;
         bool authFailed = false; // the camera refused our login: never try again in this session
+        bool streamAccepted = false; // the detection stream answered 200, so a zone page may be sent
         QNetworkReply *reply = nullptr;
         QByteArray buffer;   // only the worker's copy is used; the window thread does not parse it
         int jsonScanned = 0; // how much of the buffer has been searched for PTZ JSON messages already
@@ -277,6 +278,8 @@ private:
     // completeZoneWhere puts the rest of the saved rule on the line when it has been read.
     static QString eventWhere(const QString &body);
     QString completeZoneWhere(const QString &ip, int channel, const QString &kind, const QString &where) const;
+    // The detection stream has been accepted, so the zone pages may start.
+    void noteStreamAccepted(const QString &ip, QNetworkReply *reply, bool allowMissingStatus);
     // Reads the saved line and area rules once for a camera connection (not a recorder's whole channel list).
     void fetchZoneRules(const QString &ip);
     void onZoneRules(QNetworkReply *reply);

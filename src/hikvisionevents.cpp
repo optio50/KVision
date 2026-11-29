@@ -3,6 +3,7 @@
 #include "eventalert.h"
 #include "eventlog.h"
 #include "loginguard.h"
+#include "zoneauth.h"
 
 #include <QAuthenticator>
 #include <QCoreApplication>
@@ -86,6 +87,10 @@ HikvisionEvents::HikvisionEvents(QObject *parent)
             [](QNetworkReply *reply, QAuthenticator *auth) {
         // One attempt only: when the stored password is wrong, a second try could lock the camera.
         if (reply->property("authTried").toBool()) {
+            // A zone page that asks again does not get a second password. The reply
+            // records that, and the remaining pages are not sent.
+            if (!reply->property("zoneIp").toString().isEmpty())
+                reply->setProperty("zoneRefused", true);
             reply->abort();
             return;
         }
@@ -359,8 +364,10 @@ void HikvisionEvents::open(const QString &ip)
     c->reply->setProperty("evPass", c->pass);
     connect(c->reply, &QIODevice::readyRead, this, [this, ip]() { onReadyRead(ip); });
     QNetworkReply *reply = c->reply;
+    connect(reply, &QNetworkReply::metaDataChanged, this, [this, ip, reply]() {
+        noteStreamAccepted(ip, reply, false);
+    });
     connect(reply, &QNetworkReply::finished, this, [this, ip, reply]() { onFinished(ip, reply); });
-    fetchZoneRules(ip);
 }
 
 void HikvisionEvents::onReadyRead(const QString &ip)
@@ -368,6 +375,8 @@ void HikvisionEvents::onReadyRead(const QString &ip)
     Conn *c = m_conns.value(ip, nullptr);
     if (!c || !c->reply)
         return;
+    // Bytes on the stream mean the login worked, unless this reply is already a refusal.
+    noteStreamAccepted(ip, c->reply, true);
     // Data is arriving, so the login worked. The failure count only starts again once the stream has stayed up
     // for a while, so a camera that connects and drops at once is not asked again every two seconds.
     if (QDateTime::currentMSecsSinceEpoch() - c->openedMs >= kHealthyMs)
@@ -1450,10 +1459,25 @@ QString HikvisionEvents::completeZoneWhere(const QString &ip, int channel, const
     return where.left(at + 1) + replacement;
 }
 
+void HikvisionEvents::noteStreamAccepted(const QString &ip, QNetworkReply *reply, bool allowMissingStatus)
+{
+    Conn *c = m_conns.value(ip, nullptr);
+    if (!c || c->reply != reply || c->streamAccepted)
+        return;
+    const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+    // A 401 body must not start the zone pages. A missing status still counts when
+    // bytes have arrived and the headers were not kept.
+    if (!zoneStreamAccepted(status) && !(allowMissingStatus && status == 0))
+        return;
+    c->streamAccepted = true;
+    fetchZoneRules(ip);
+}
+
 void HikvisionEvents::fetchZoneRules(const QString &ip)
 {
     struct Need { int channel; QString path; QString kind; };
-    QVector<Need> needs;
+    Need next;
+    bool have = false;
     QString user, pass, host;
     int port = 80;
     {
@@ -1463,10 +1487,14 @@ void HikvisionEvents::fetchZoneRules(const QString &ip)
         // where this camera's events come from. Asking the recorder for every channel would be a lot of pages.
         if (!c || c->recorderMode || c->authFailed || c->user.isEmpty() || c->pass.isEmpty())
             return;
+        if (!zoneShouldSendPage(c->streamAccepted, LoginGuard::instance().isRefused(ip, c->user, c->pass)))
+            return;
         user = c->user;
         pass = c->pass;
         port = c->httpPort > 0 ? c->httpPort : 80;
         host = c->ip.section(QLatin1Char(':'), 0, 0).trimmed();
+        if (host.isEmpty())
+            return;
         QList<int> channels;
         if (c->lens.isEmpty())
             channels << 1;
@@ -1487,32 +1515,35 @@ void HikvisionEvents::fetchZoneRules(const QString &ip)
                     + QLatin1String(a.kind) + QLatin1Char('\n') + QLatin1String(a.path);
                 if (m_zoneAsked.contains(askKey))
                     continue;
+                // One page at a time. The rest stay unmarked until this reply comes back.
                 m_zoneAsked.insert(askKey);
-                needs.append(Need{ch, QString::fromLatin1(a.path).arg(ch), QString::fromLatin1(a.kind)});
+                next = Need{ch, QString::fromLatin1(a.path).arg(ch), QString::fromLatin1(a.kind)};
+                have = true;
+                break;
             }
+            if (have)
+                break;
         }
     }
-    if (needs.isEmpty() || LoginGuard::instance().isRefused(ip, user, pass))
+    if (!have)
         return;
-    for (const Need &n : needs) {
-        QUrl url;
-        url.setScheme(QStringLiteral("http"));
-        url.setHost(host);
-        url.setPort(port);
-        url.setPath(n.path);
-        QNetworkRequest req(url);
-        req.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("KVision"));
+    QUrl url;
+    url.setScheme(QStringLiteral("http"));
+    url.setHost(host);
+    url.setPort(port);
+    url.setPath(next.path);
+    QNetworkRequest req(url);
+    req.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("KVision"));
 #if QT_VERSION >= QT_VERSION_CHECK(5, 15, 0)
-        req.setTransferTimeout(8000);
+    req.setTransferTimeout(8000);
 #endif
-        QNetworkReply *reply = m_net->get(req);
-        reply->setProperty("evUser", user);
-        reply->setProperty("evPass", pass);
-        reply->setProperty("zoneIp", ip);
-        reply->setProperty("zoneCh", n.channel);
-        reply->setProperty("zoneKind", n.kind);
-        connect(reply, &QNetworkReply::finished, this, [this, reply]() { onZoneRules(reply); });
-    }
+    QNetworkReply *reply = m_net->get(req);
+    reply->setProperty("evUser", user);
+    reply->setProperty("evPass", pass);
+    reply->setProperty("zoneIp", ip);
+    reply->setProperty("zoneCh", next.channel);
+    reply->setProperty("zoneKind", next.kind);
+    connect(reply, &QNetworkReply::finished, this, [this, reply]() { onZoneRules(reply); });
 }
 
 void HikvisionEvents::onZoneRules(QNetworkReply *reply)
@@ -1520,26 +1551,47 @@ void HikvisionEvents::onZoneRules(QNetworkReply *reply)
     reply->deleteLater();
     if (m_stopping.load())
         return;
-    const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-    if (status != 200)
-        return;
     const QString ip = reply->property("zoneIp").toString();
-    const int channel = reply->property("zoneCh").toInt();
-    const QString kind = reply->property("zoneKind").toString();
-    const QVector<ZonePolygon> zones = zonePolygonsFromRule(QString::fromUtf8(reply->readAll()));
-    if (zones.isEmpty() || ip.isEmpty() || channel <= 0 || kind.isEmpty())
+    const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+    const bool aborted = reply->property("zoneRefused").toBool()
+        || reply->error() == QNetworkReply::AuthenticationRequiredError;
+    if (zonePageIsRefusal(status, aborted)) {
+        const QString user = reply->property("evUser").toString();
+        const QString pass = reply->property("evPass").toString();
+        {
+            QMutexLocker lock(&m_mu);
+            Conn *c = m_conns.value(ip, nullptr);
+            if (c)
+                c->authFailed = true;
+        }
+        // One line, and only when this reply is the first to learn the password was refused.
+        // The detection stream already prints its own line, and a later open does not.
+        if (!user.isEmpty() && !pass.isEmpty() && !LoginGuard::instance().isRefused(ip, user, pass)) {
+            LoginGuard::instance().refuse(ip, user, pass);
+            qWarning() << "[Events]" << ip << "refused the password. Not asking for the other zone pages.";
+        }
         return;
-    {
-        QMutexLocker lock(&m_zoneMu);
-        for (const ZonePolygon &z : zones) {
-            if (z.id <= 0 || z.points.size() < 4)
-                continue;
-            m_zoneRules.insert(ip + QLatin1Char('\n') + QString::number(channel) + QLatin1Char('\n') + kind
-                                   + QLatin1Char('\n') + QString::number(z.id),
-                               z.points);
+    }
+    if (status == 200) {
+        const int channel = reply->property("zoneCh").toInt();
+        const QString kind = reply->property("zoneKind").toString();
+        const QVector<ZonePolygon> zones = zonePolygonsFromRule(QString::fromUtf8(reply->readAll()));
+        if (!zones.isEmpty() && !ip.isEmpty() && channel > 0 && !kind.isEmpty()) {
+            {
+                QMutexLocker lock(&m_zoneMu);
+                for (const ZonePolygon &z : zones) {
+                    if (z.id <= 0 || z.points.size() < 4)
+                        continue;
+                    m_zoneRules.insert(ip + QLatin1Char('\n') + QString::number(channel) + QLatin1Char('\n') + kind
+                                           + QLatin1Char('\n') + QString::number(z.id),
+                                       z.points);
+                }
+            }
+            emit zoneRulesReady();
         }
     }
-    emit zoneRulesReady();
+    if (!ip.isEmpty())
+        fetchZoneRules(ip);
 }
 
 void HikvisionEvents::logDetection(const Conn *c, const QString &target, const QString &kind, const QString &cameraTime, int eventChannel,

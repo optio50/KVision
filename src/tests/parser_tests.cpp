@@ -3,6 +3,7 @@
 #include "eventstream.h"
 #include "statuslogin.h"
 #include "talkauth.h"
+#include "zoneauth.h"
 #include "loginguard.h"
 #include "stallwatch.h"
 #include "hikvisionvca.h"
@@ -122,6 +123,47 @@ TEST(LoginGuard, Http403DoesNotRefuseTheLogin)
     EXPECT_FALSE(LoginGuard::isHttpAuthRefusal(404));
     EXPECT_FALSE(LoginGuard::isHttpAuthRefusal(200));
     EXPECT_FALSE(LoginGuard::isHttpAuthRefusal(0));
+}
+
+TEST(ZoneRules, SendsAWrongPasswordOnce)
+{
+    // The detection stream has not been accepted, so none of the five pages go out.
+    int sent = 0;
+    for (int page = 0; page < 5; ++page) {
+        if (zoneShouldSendPage(zoneStreamAccepted(0), false))
+            ++sent;
+    }
+    EXPECT_EQ(sent, 0);
+
+    // The stream accepted the login. The first page is refused, and that is the one send.
+    sent = 0;
+    bool refused = false;
+    ASSERT_TRUE(zoneStreamAccepted(200));
+    for (int page = 0; page < 5; ++page) {
+        if (!zoneShouldSendPage(true, refused))
+            break;
+        ++sent;
+        if (zonePageIsRefusal(401, false))
+            refused = true;
+    }
+    EXPECT_EQ(sent, 1);
+    EXPECT_TRUE(refused);
+
+    // A challenge this reply already aborted is a refusal, even with no status.
+    EXPECT_TRUE(zonePageIsRefusal(0, true));
+    EXPECT_FALSE(zoneShouldSendPage(true, true));
+
+    // A missing page is not a refusal. The other pages are still sent.
+    sent = 0;
+    refused = false;
+    for (int page = 0; page < 5; ++page) {
+        if (!zoneShouldSendPage(true, refused))
+            break;
+        ++sent;
+        EXPECT_FALSE(zonePageIsRefusal(page == 0 ? 403 : 404, false));
+    }
+    EXPECT_EQ(sent, 5);
+    EXPECT_FALSE(refused);
 }
 
 TEST(TalkAuth, DoesNotSendARefusedPasswordAgain)
