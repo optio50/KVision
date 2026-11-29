@@ -1,4 +1,5 @@
 #include <QApplication>
+#include <QStyleHints>
 #include <QIcon>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
@@ -414,6 +415,10 @@ int main(int argc, char *argv[])
     registerQmlTypes();
 
     QApplication app(argc, argv);
+    // A menu row learns the pointer is on it only while hover effects are on.
+    // MATE's Qt theme turns them off, so a submenu stayed closed until the row
+    // was clicked. This program is used with a mouse.
+    app.styleHints()->setUseHoverEffects(true);
     app.setFont(QFont("DejaVu Sans Condensed"));
     app.setDesktopFileName(QStringLiteral("kvision"));
 
