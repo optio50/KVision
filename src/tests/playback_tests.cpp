@@ -1,4 +1,5 @@
 #include "archiveaudio.h"
+#include "archiveframe.h"
 #include "playctrlaudio.h"
 #include "stallwatch.h"
 
@@ -8,6 +9,38 @@
 #include <fstream>
 #include <string>
 #include <vector>
+
+TEST(ArchiveFrame, LetterboxKeepsThePictureShape)
+{
+    const ArchiveVideoRect wide = archiveVideoRect(640, 480, 1920, 1080);
+    EXPECT_NEAR(wide.width, 640.0, 0.01);
+    EXPECT_NEAR(wide.height, 360.0, 0.01);
+    EXPECT_NEAR(wide.x, 0.0, 0.01);
+    EXPECT_NEAR(wide.y, 60.0, 0.01);
+
+    const ArchiveVideoRect exact = archiveVideoRect(640, 360, 1920, 1080);
+    EXPECT_NEAR(exact.width, 640.0, 0.01);
+    EXPECT_NEAR(exact.height, 360.0, 0.01);
+    EXPECT_NEAR(exact.y, 0.0, 0.01);
+}
+
+TEST(ArchiveFrame, OddSizeIsNotAPicture)
+{
+    EXPECT_FALSE(archiveYv12Layout(1919, 1080, 1919 * 1080 * 3 / 2).ok);
+    const ArchiveYv12Layout layout = archiveYv12Layout(1920, 1080, 1920 * 1080 * 3 / 2);
+    EXPECT_TRUE(layout.ok);
+    EXPECT_EQ(layout.yBytes, 1920 * 1080);
+    EXPECT_EQ(layout.chromaBytes, 1920 * 1080 / 4);
+}
+
+TEST(ArchiveFrame, LateFrameIsDroppedAndASeekIsShown)
+{
+    EXPECT_FALSE(archiveFrameShouldShow(1, 5000, 4900));
+    EXPECT_TRUE(archiveFrameShouldShow(1, 5000, 5001));
+    EXPECT_TRUE(archiveFrameShouldShow(1, 5000, 1000));
+    EXPECT_TRUE(archiveFrameShouldShow(1, -1, 1000));
+    EXPECT_TRUE(archiveFrameShouldShow(-2, 5000, 4900));
+}
 
 TEST(StallWatch, OneTileDoesNotChangeAnother)
 {

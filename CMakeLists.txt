@@ -179,6 +179,7 @@ set(PROJ_FILES
     src/thumbnailprovider.cpp src/thumbnailprovider.h
     src/hikvisionisapi.cpp src/hikvisionisapi.h
     src/hikvisionarchiveplayer.cpp src/hikvisionarchiveplayer.h
+    src/archivevideo.cpp src/archivevideo.h src/archiveframe.h
     src/hikvisionvca.cpp src/hikvisionvca.h
     src/hikvisionvcaoverlay.cpp src/hikvisionvcaoverlay.h
     src/hikvisiondownloader.cpp src/hikvisiondownloader.h

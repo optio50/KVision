@@ -1,8 +1,7 @@
 #ifndef HIKVISIONARCHIVEPLAYER_H
 #define HIKVISIONARCHIVEPLAYER_H
 
-#include <QQuickPaintedItem>
-#include <QImage>
+#include <QQuickItem>
 #include <QDateTime>
 #include <QPointer>
 #include <QThread>
@@ -21,9 +20,10 @@
 #include <QAudioOutput>
 #include <QAudioFormat>
 
-class YV12ToRGBTask;
+class ArchivePicture;
+class ArchiveStatusItem;
 
-class HikvisionArchivePlayer : public QQuickPaintedItem
+class HikvisionArchivePlayer : public QQuickItem
 {
     Q_OBJECT
     Q_PROPERTY(QString recorderIp READ recorderIp WRITE setRecorderIp NOTIFY recorderIpChanged)
@@ -46,8 +46,6 @@ class HikvisionArchivePlayer : public QQuickPaintedItem
 public:
     explicit HikvisionArchivePlayer(QQuickItem *parent = nullptr);
     ~HikvisionArchivePlayer();
-
-    void paint(QPainter *painter) override;
 
     QString recorderIp() const;
     void setRecorderIp(const QString &ip);
@@ -86,13 +84,7 @@ public:
     }
 
     QString playerStatusMessage() const { return m_playerStatusMessage; }
-    void setPlayerStatusMessage(const QString &msg) {
-        if (m_playerStatusMessage != msg) {
-            m_playerStatusMessage = msg;
-            emit playerStatusMessageChanged();
-            update();
-        }
-    }
+    void setPlayerStatusMessage(const QString &msg);
 
     Q_INVOKABLE void playAtTime(const QDateTime &dateTime);
     Q_INVOKABLE void setPlaybackSpeed(int speedMultiplier); // 1, 2, 4, 6, -1, -2, -4, -6
@@ -122,21 +114,25 @@ signals:
     void playerStatusMessageChanged();
     void showVcaOverlayChanged();
 
-private:
-    void updateImage(const QImage &img, qint64 stampMs = -1);
+protected:
+    QSGNode *updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *) override;
+    void geometryChanged(const QRectF &newGeometry, const QRectF &oldGeometry) override;
 
-    // Smart data the camera writes into the recording (rule lines, target boxes, alarms); drawn in paint()
-    // on the frame it belongs to. Always fed, so the boxes stay in step when the overlay is switched on.
-    void drawVca(QPainter *painter, const QRectF &videoRect, qint64 stampMs);
+private:
+    // Smart data the camera writes into the recording (rule lines, target boxes, alarms).
+    // Always fed, so the boxes stay in step when the overlay is switched on.
     std::atomic<bool> m_showVca{true};
     HikVcaDecoder m_vca;
-    qint64 m_currentFrameStampMs = -1; // decoder stamp of m_currentImage, guarded by m_imageMutex
     static void PlayDataCallBack(LONG lPlayHandle, DWORD dwDataType, BYTE *pBuffer, DWORD dwBufSize, void *pUser);
     static void DecCallBack(long nPort, char *pBuf, long nSize, FRAME_INFO *pFrameInfo, long nReserved1, long nReserved2);
 
     void cleanupPlayback();
     bool ensureLogin(const QString &ip, int port, const QString &user, const QString &pass);
     void startPlaybackAt(const QDateTime &dateTime);
+    void submitFrame(const std::shared_ptr<ArchivePicture> &frame);
+    void deliverFrame();
+    void clearPicture();
+    std::shared_ptr<ArchivePicture> acquirePicture(int bytes);
 
     QString m_recorderIp;
     int m_channelId = 1;
@@ -156,28 +152,19 @@ private:
     QString m_playerStatusMessage;
     int m_currentSpeedMultiplier = 1;
 
-    QImage m_currentImage;
-    mutable std::mutex m_imageMutex;
+    // The frame on screen and the newest one waiting to replace it. The pool keeps a few
+    // buffers so a recording does not allocate a picture on every callback.
+    std::shared_ptr<ArchivePicture> m_current;
+    std::shared_ptr<ArchivePicture> m_incoming;
+    std::vector<std::shared_ptr<ArchivePicture>> m_picturePool;
+    mutable std::mutex m_frameMutex;
+    std::mutex m_poolMutex;
+    qint64 m_shownStampMs = -1;
+    std::atomic<bool> m_presentQueued{false};
+    ArchiveStatusItem *m_status = nullptr;
+
     mutable std::mutex m_stateMutex;
 
-    friend class YV12ToRGBTask;
-
-public:
-    struct FrameBuffer {
-        std::vector<unsigned char> yv12Data;
-        std::vector<unsigned char> rgbData;
-        int width = 0;
-        int height = 0;
-        qint64 stampMs = -1; // decoder time stamp (ms from the first frame)
-        std::atomic<bool> inUse{false};
-    };
-
-private:
-    std::shared_ptr<FrameBuffer> getOrCreateFrameBuffer(int width, int height);
-
-    std::vector<std::shared_ptr<FrameBuffer>> m_frameBufferPool;
-    std::mutex m_poolMutex;
-    std::atomic<int> m_pendingTasks{0};
     std::atomic<int> m_guiPendingTasks{0};
     int m_lastProposedSampleRate = 0;
     int m_sampleRateConsecutiveCount = 0;
@@ -185,7 +172,7 @@ private:
     std::atomic<bool> m_stepping{false};
     std::atomic<bool> m_refilling{false};
 
-    // FPS counter members (accessed on GUI thread in updateImage)
+    // FPS counter members (accessed on GUI thread in deliverFrame)
     int m_fps = 0;
     int m_fpsCounter = 0;
     qint64 m_lastFpsTime = 0;

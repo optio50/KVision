@@ -4,14 +4,21 @@
 #endif
 #include "hikvisionmanager.h"
 #include "qmlav/src/qmlavdemuxer.h"
+#include "archiveframe.h"
+#include "archivevideo.h"
 #include <QPainter>
 #include <QDebug>
 #include <QCoreApplication>
-#include <QThreadPool>
-#include <QRunnable>
+#include <QQuickPaintedItem>
+#include <QSGFlatColorMaterial>
+#include <QSGGeometry>
+#include <QSGGeometryNode>
+#include <QSGSimpleRectNode>
 #include <iostream>
 #include <set>
 #include <algorithm>
+#include <cmath>
+#include <cstring>
 #include <QAudioDeviceInfo>
 #include <dlfcn.h>
 #include "archiveaudio.h"
@@ -125,139 +132,160 @@ static QByteArray resampleAudio(const char* inputBuf, int inputSize, int inputRa
     return outputBuf;
 }
 
-class YV12ToRGBTask : public QRunnable
+// The message shown before the first frame. It sits above the picture and is hidden
+// once a frame is on screen, so it is not repainted for every frame of a recording.
+class ArchiveStatusItem : public QQuickPaintedItem
 {
 public:
-    YV12ToRGBTask(QPointer<HikvisionArchivePlayer> player, std::shared_ptr<HikvisionArchivePlayer::FrameBuffer> frame, uint64_t sessionId)
-        : m_player(player), m_frame(frame), m_taskSessionId(sessionId)
+    explicit ArchiveStatusItem(QQuickItem *parent)
+        : QQuickPaintedItem(parent)
     {
-        setAutoDelete(true);
+        setFillColor(Qt::transparent);
+        setOpaquePainting(false);
+        setAcceptedMouseButtons(Qt::NoButton);
+        setZ(1);
     }
 
-    void run() override
+    void setText(const QString &text)
     {
-        if (!m_player) {
+        if (m_text == text)
             return;
-        }
-        if (!m_frame) {
-            m_player->m_pendingTasks--;
-            return;
-        }
+        m_text = text;
+        update();
+    }
 
-        // Check if session has changed before starting expensive RGB conversion
-        if (m_player->m_playbackSessionId.load() != m_taskSessionId) {
-            m_frame->inUse = false;
-            m_player->m_pendingTasks--;
-            return;
-        }
+    void paint(QPainter *painter) override
+    {
+        QString msg = m_text;
+        if (msg.isEmpty())
+            msg = QCoreApplication::translate("HikvisionArchivePlayer", "Loading Hikvision archive...");
 
-        int width = m_frame->width;
-        int height = m_frame->height;
+        const bool isError = msg.contains(QStringLiteral("Brak"), Qt::CaseInsensitive);
+        const QColor themeColor = isError ? QColor("#e74c3c") : QColor("#00f5d4");
+        const QString themeIcon = isError ? QStringLiteral("\u26A0") : QStringLiteral("\u21BB");
 
-        if (width <= 0 || height <= 0) {
-            m_frame->inUse = false;
-            m_player->m_pendingTasks--;
-            return;
-        }
+        painter->setRenderHint(QPainter::Antialiasing);
 
-        const unsigned char* yPlane = m_frame->yv12Data.data();
-        const unsigned char* vPlane = yPlane + width * height;
-        const unsigned char* uPlane = vPlane + (width * height) / 4;
+        QFont font = painter->font();
+        font.setBold(true);
+        font.setPixelSize(14);
 
-        unsigned char* destData = m_frame->rgbData.data();
-        int destStride = width * 4;
-        int halfWidth = width / 2;
+        QFont iconFont = font;
+        iconFont.setBold(false);
+        iconFont.setPixelSize(18);
 
-        for (int y = 0; y < height; y++) {
-            QRgb* scanLine = reinterpret_cast<QRgb*>(destData + (y * destStride));
-            const unsigned char* yRow = yPlane + (y * width);
-            const unsigned char* uRow = uPlane + ((y / 2) * halfWidth);
-            const unsigned char* vRow = vPlane + ((y / 2) * halfWidth);
+        const QFontMetrics fm(font);
+        const QFontMetrics fmIcon(iconFont);
+        const int iconWidth = fmIcon.horizontalAdvance(themeIcon);
+        const int textWidth = fm.horizontalAdvance(msg);
+        const int spacing = 8;
+        const int rowWidth = iconWidth + spacing + textWidth;
+        const int boxWidth = rowWidth + 30;
+        const int boxHeight = qMax(fm.height(), fmIcon.height()) + 20;
 
-            for (int x = 0; x < width; x += 2) {
-                int uv_x = x >> 1;
-                int U = uRow[uv_x] - 128;
-                int V = vRow[uv_x] - 128;
+        const QRectF rect(0, 0, width(), height());
+        const QRectF boxRect(rect.center().x() - boxWidth / 2.0, rect.center().y() - boxHeight / 2.0, boxWidth, boxHeight);
 
-                int r_diff = V + (V >> 2) + (V >> 3) + (V >> 5);
-                int g_diff = - ((U >> 2) + (U >> 4) + (U >> 5)) - ((V >> 1) + (V >> 3) + (V >> 4) + (V >> 5));
-                int b_diff = U + (U >> 1) + (U >> 2) + (U >> 6);
+        painter->setBrush(QColor(0, 0, 0, 204));
+        painter->setPen(QPen(themeColor, 1));
+        painter->drawRoundedRect(boxRect, 8, 8);
 
-                // Pixel 1 (x)
-                {
-                    int Y = yRow[x];
-                    int r = Y + r_diff;
-                    int g = Y + g_diff;
-                    int b = Y + b_diff;
+        painter->setPen(themeColor);
+        const QRectF iconRect(boxRect.x() + 15, boxRect.y(), iconWidth, boxHeight);
+        painter->setFont(iconFont);
+        painter->drawText(iconRect, Qt::AlignVCenter | Qt::AlignLeft, themeIcon);
 
-                    r = std::min(255, std::max(0, r));
-                    g = std::min(255, std::max(0, g));
-                    b = std::min(255, std::max(0, b));
-
-                    scanLine[x] = (0xff000000 | (r << 16) | (g << 8) | b);
-                }
-
-                // Pixel 2 (x + 1)
-                {
-                    int Y = yRow[x + 1];
-                    int r = Y + r_diff;
-                    int g = Y + g_diff;
-                    int b = Y + b_diff;
-
-                    r = std::min(255, std::max(0, r));
-                    g = std::min(255, std::max(0, g));
-                    b = std::min(255, std::max(0, b));
-
-                    scanLine[x + 1] = (0xff000000 | (r << 16) | (g << 8) | b);
-                }
-            }
-        }
-
-        if (!m_player || m_player->m_playbackSessionId.load() != m_taskSessionId) {
-            m_frame->inUse = false;
-            if (m_player) {
-                m_player->m_pendingTasks--;
-            }
-            return;
-        }
-
-        // Wrap RGB buffer in a QImage
-        auto* pShared = new std::shared_ptr<HikvisionArchivePlayer::FrameBuffer>(m_frame);
-        QImage img(m_frame->rgbData.data(), width, height, destStride, QImage::Format_RGB32, [](void* info) {
-            auto* pShared = static_cast<std::shared_ptr<HikvisionArchivePlayer::FrameBuffer>*>(info);
-            if (pShared) {
-                (*pShared)->inUse = false;
-                delete pShared;
-            }
-        }, pShared);
-
-        QPointer<HikvisionArchivePlayer> pPlayer = m_player;
-        if (pPlayer) {
-            pPlayer->m_guiPendingTasks++;
-            QMetaObject::invokeMethod(pPlayer.data(), [pPlayer, img, sessionId = m_taskSessionId, stampMs = m_frame->stampMs]() {
-                if (pPlayer) {
-                    if (pPlayer->m_playbackSessionId.load() == sessionId) {
-                        pPlayer->updateImage(img, stampMs);
-                    }
-                    pPlayer->m_guiPendingTasks--;
-                }
-            }, Qt::QueuedConnection);
-            pPlayer->m_pendingTasks--;
-        }
+        const QRectF textRect(iconRect.right() + spacing, boxRect.y(), textWidth, boxHeight);
+        painter->setFont(font);
+        painter->drawText(textRect, Qt::AlignVCenter | Qt::AlignLeft, msg);
     }
 
 private:
-    QPointer<HikvisionArchivePlayer> m_player;
-    std::shared_ptr<HikvisionArchivePlayer::FrameBuffer> m_frame;
-    uint64_t m_taskSessionId;
+    QString m_text;
 };
+
+namespace {
+QSGGeometryNode *archiveFrameNode(const QVector<QPointF> &points, bool closed, qreal width, const QColor &color)
+{
+    const int n = points.size();
+    const int segments = closed ? n : n - 1;
+    if (segments < 1)
+        return nullptr;
+    auto *geometry = new QSGGeometry(QSGGeometry::defaultAttributes_Point2D(), segments * 6);
+    geometry->setDrawingMode(QSGGeometry::DrawTriangles);
+    QSGGeometry::Point2D *v = geometry->vertexDataAsPoint2D();
+    const qreal h = width / 2.0;
+    for (int i = 0; i < segments; ++i) {
+        const QPointF a = points[i];
+        const QPointF b = points[(i + 1) % n];
+        QPointF d = b - a;
+        const qreal len = std::hypot(d.x(), d.y());
+        if (len <= 0.0)
+            d = QPointF(1, 0);
+        else
+            d /= len;
+        const QPointF e = d * h;
+        const QPointF nrm(-d.y() * h, d.x() * h);
+        const QPointF p1 = a - e + nrm, p2 = a - e - nrm, p3 = b + e + nrm, p4 = b + e - nrm;
+        v[i * 6 + 0].set(float(p1.x()), float(p1.y()));
+        v[i * 6 + 1].set(float(p2.x()), float(p2.y()));
+        v[i * 6 + 2].set(float(p3.x()), float(p3.y()));
+        v[i * 6 + 3].set(float(p3.x()), float(p3.y()));
+        v[i * 6 + 4].set(float(p2.x()), float(p2.y()));
+        v[i * 6 + 5].set(float(p4.x()), float(p4.y()));
+    }
+    auto *node = new QSGGeometryNode;
+    node->setGeometry(geometry);
+    node->setFlag(QSGNode::OwnsGeometry);
+    auto *material = new QSGFlatColorMaterial;
+    material->setColor(color);
+    node->setMaterial(material);
+    node->setFlag(QSGNode::OwnsMaterial);
+    return node;
+}
+
+// A plain container does not free its children. Qt deletes a child only when
+// that child has OwnedByParent set. The picture node is different: it frees
+// its own YUV and RGB children, so walking them here frees those textures twice
+// and crashes while the archive window is closing.
+void deleteSceneNode(QSGNode *node)
+{
+    if (!node)
+        return;
+    while (QSGNode *child = node->firstChild()) {
+        node->removeChildNode(child);
+        deleteSceneNode(child);
+    }
+    delete node;
+}
+
+class ArchiveScene : public QSGNode
+{
+public:
+    ~ArchiveScene() override
+    {
+        delete m_black;
+        m_black = nullptr;
+        delete m_picture;
+        m_picture = nullptr;
+        deleteSceneNode(m_vca);
+        m_vca = nullptr;
+    }
+
+    QSGSimpleRectNode *m_black = nullptr;
+    QSGNode *m_picture = nullptr;
+    QSGNode *m_vca = nullptr;
+};
+}
 
 static std::mutex s_activePlayersMutex;
 static std::set<HikvisionArchivePlayer*> s_activePlayers;
 
 HikvisionArchivePlayer::HikvisionArchivePlayer(QQuickItem *parent)
-    : QQuickPaintedItem(parent)
+    : QQuickItem(parent)
 {
+    setFlag(ItemHasContents, true);
+    m_status = new ArchiveStatusItem(this);
     {
         std::lock_guard<std::mutex> lock(s_activePlayersMutex);
         s_activePlayers.insert(this);
@@ -285,16 +313,6 @@ HikvisionArchivePlayer::~HikvisionArchivePlayer()
 
     cleanupPlayback();
 
-    // Wait for all background YV12ToRGBTask tasks to complete
-    int waitCount = 0;
-    while (m_pendingTasks.load() > 0 && waitCount < 1000) { // max 5000ms safeguard
-        QThread::msleep(5);
-        waitCount++;
-    }
-    if (m_pendingTasks.load() > 0) {
-        qWarning() << "[HikArchive] Destructor timed out waiting for pending tasks:" << m_pendingTasks.load();
-    }
-    
     {
         std::lock_guard<std::mutex> lock(s_activePlayersMutex);
         s_activePlayers.erase(this);
@@ -402,11 +420,7 @@ void HikvisionArchivePlayer::cleanupPlayback()
         }
     }
     
-    {
-        std::lock_guard<std::mutex> lock(m_imageMutex);
-        m_currentImage = QImage();
-        m_currentFrameStampMs = -1;
-    }
+    clearPicture();
     m_vca.reset();
     
     if (QThread::currentThread() != qApp->thread()) {
@@ -421,7 +435,7 @@ void HikvisionArchivePlayer::cleanupPlayback()
 
     {
         std::lock_guard<std::mutex> lock(m_poolMutex);
-        m_frameBufferPool.clear();
+        m_picturePool.clear();
     }
 
     m_isPlaying = false;
@@ -968,8 +982,8 @@ bool HikvisionArchivePlayer::hasActiveStream() const
 
 bool HikvisionArchivePlayer::hasReceivedFrames() const
 {
-    std::lock_guard<std::mutex> lock(m_imageMutex);
-    return !m_currentImage.isNull();
+    std::lock_guard<std::mutex> lock(m_frameMutex);
+    return m_current != nullptr;
 }
 
 
@@ -1185,14 +1199,9 @@ void HikvisionArchivePlayer::DecCallBack(long nPort, char *pBuf, long nSize, FRA
 
         int width = info->nWidth;
         int height = info->nHeight;
-        
-        if (width <= 0 || height <= 0 || nSize < width * height * 3 / 2) {
+        const ArchiveYv12Layout layout = archiveYv12Layout(width, height, int(nSize));
+        if (!layout.ok) {
             qWarning() << "[HikArchive] DecCallBack: invalid frame dimensions w=" << width << "h=" << height << "size=" << nSize;
-            return;
-        }
-
-        if (player->m_pendingTasks.load() + player->m_guiPendingTasks.load() >= 5) {
-            // Drop frame to prevent thread pools/queues from filling up
             return;
         }
 
@@ -1200,18 +1209,19 @@ void HikvisionArchivePlayer::DecCallBack(long nPort, char *pBuf, long nSize, FRA
             player->m_stepping = false;
             player->m_refilling = false;
         }
-        
-        std::shared_ptr<FrameBuffer> fb = player->getOrCreateFrameBuffer(width, height);
-        if (!fb) return;
 
-        // Copy raw YV12 data to the frame buffer
-        std::memcpy(fb->yv12Data.data(), pBuf, nSize);
-        fb->stampMs = info->nStamp;
-
-        player->m_pendingTasks++;
-
-        auto* task = new YV12ToRGBTask(player, fb, activeSessionId);
-        QThreadPool::globalInstance()->start(task);
+        // Keep the packed frame. The picture is drawn from these bytes, so they are not
+        // walked into a color image on the processor.
+        const int need = layout.yBytes + layout.chromaBytes * 2;
+        std::shared_ptr<ArchivePicture> frame = player->acquirePicture(need);
+        if (!frame)
+            return;
+        std::memcpy(frame->yv12.data(), pBuf, size_t(need));
+        frame->width = width;
+        frame->height = height;
+        frame->stampMs = info->nStamp;
+        frame->session = activeSessionId;
+        player->submitFrame(frame);
     }
     else if (info->nType == T_AUDIO16) {
         if (nSize <= 0 || nSize > 1024 * 1024) {
@@ -1300,68 +1310,80 @@ void HikvisionArchivePlayer::DecCallBack(long nPort, char *pBuf, long nSize, FRA
     }
 }
 
-std::shared_ptr<HikvisionArchivePlayer::FrameBuffer> HikvisionArchivePlayer::getOrCreateFrameBuffer(int width, int height)
+void HikvisionArchivePlayer::setPlayerStatusMessage(const QString &msg)
 {
-    size_t yv12Size = static_cast<size_t>(width) * height * 3 / 2;
-    size_t rgbSize = static_cast<size_t>(width) * height * 4;
-
-    std::lock_guard<std::mutex> lock(m_poolMutex);
-    for (auto& fb : m_frameBufferPool) {
-        if (!fb->inUse.load()) {
-            if (fb->yv12Data.size() < yv12Size) {
-                fb->yv12Data.resize(yv12Size);
-            }
-            if (fb->rgbData.size() < rgbSize) {
-                fb->rgbData.resize(rgbSize);
-            }
-            fb->width = width;
-            fb->height = height;
-            fb->inUse = true;
-            return fb;
-        }
-    }
-    auto fb = std::make_shared<FrameBuffer>();
-    fb->yv12Data.resize(yv12Size);
-    fb->rgbData.resize(rgbSize);
-    fb->width = width;
-    fb->height = height;
-    fb->inUse = true;
-    m_frameBufferPool.push_back(fb);
-    return fb;
+    if (m_playerStatusMessage == msg)
+        return;
+    m_playerStatusMessage = msg;
+    if (m_status)
+        static_cast<ArchiveStatusItem *>(m_status)->setText(msg);
+    emit playerStatusMessageChanged();
 }
 
-void HikvisionArchivePlayer::updateImage(const QImage &img, qint64 stampMs)
+std::shared_ptr<ArchivePicture> HikvisionArchivePlayer::acquirePicture(int bytes)
 {
+    std::lock_guard<std::mutex> lock(m_poolMutex);
+    for (const std::shared_ptr<ArchivePicture> &picture : m_picturePool) {
+        if (picture.use_count() == 1) {
+            picture->yv12.resize(bytes);
+            return picture;
+        }
+    }
+    // The frame on screen, the one waiting, and the one the graphics chip is still
+    // reading account for three buffers. A fourth lets the callback keep the newest.
+    if (m_picturePool.size() >= 4)
+        return {};
+    auto picture = std::make_shared<ArchivePicture>();
+    picture->yv12.resize(bytes);
+    m_picturePool.push_back(picture);
+    return picture;
+}
+
+void HikvisionArchivePlayer::submitFrame(const std::shared_ptr<ArchivePicture> &frame)
+{
+    if (!frame || frame->session != m_playbackSessionId.load())
+        return;
+    {
+        std::lock_guard<std::mutex> lock(m_frameMutex);
+        m_incoming = frame;
+    }
+    if (!m_presentQueued.exchange(true)) {
+        QMetaObject::invokeMethod(this, [this]() { deliverFrame(); }, Qt::QueuedConnection);
+    }
+}
+
+void HikvisionArchivePlayer::deliverFrame()
+{
+    m_presentQueued.store(false);
+    std::shared_ptr<ArchivePicture> frame;
+    {
+        std::lock_guard<std::mutex> lock(m_frameMutex);
+        frame = std::move(m_incoming);
+    }
+    if (!frame || frame->session != m_playbackSessionId.load())
+        return;
+
     bool sizeChanged = false;
     {
-        std::lock_guard<std::mutex> lock(m_imageMutex);
-        // Frames are turned into pictures on several threads at once, so they can finish out of order.
-        // Showing an older frame after a newer one makes moving things jump back and leave a ghostly trail,
-        // so a frame older than the one on screen is dropped. A big step back is a new position (seek or
-        // restart; the decoder counts from 0 again) and is shown.
-        if (m_currentSpeedMultiplier > 0 && stampMs >= 0 && m_currentFrameStampMs >= 0 && stampMs <= m_currentFrameStampMs
-                && m_currentFrameStampMs - stampMs < 2000) {
+        std::lock_guard<std::mutex> lock(m_frameMutex);
+        if (!archiveFrameShouldShow(m_currentSpeedMultiplier, m_shownStampMs, frame->stampMs))
             return;
-        }
-        if (m_currentImage.size() != img.size()) {
-            sizeChanged = true;
-        }
-        m_currentImage = img;
-        m_currentFrameStampMs = stampMs;
+        sizeChanged = !m_current || m_current->width != frame->width || m_current->height != frame->height;
+        m_current = frame;
+        m_shownStampMs = frame->stampMs;
     }
-    if (sizeChanged) {
+    if (m_status)
+        m_status->setVisible(false);
+    if (sizeChanged)
         emit videoSizeChanged();
-    }
 
-    // Compute display FPS on the GUI thread
     m_fpsCounter++;
-    qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
-    if (m_lastFpsTime == 0) {
+    const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
+    if (m_lastFpsTime == 0)
         m_lastFpsTime = nowMs;
-    }
-    qint64 elapsedMs = nowMs - m_lastFpsTime;
+    const qint64 elapsedMs = nowMs - m_lastFpsTime;
     if (elapsedMs >= 1000) {
-        int calculatedFps = qRound(m_fpsCounter * 1000.0 / elapsedMs);
+        const int calculatedFps = qRound(m_fpsCounter * 1000.0 / elapsedMs);
         if (m_fps != calculatedFps) {
             m_fps = calculatedFps;
             emit fpsChanged();
@@ -1369,102 +1391,148 @@ void HikvisionArchivePlayer::updateImage(const QImage &img, qint64 stampMs)
         m_fpsCounter = 0;
         m_lastFpsTime = nowMs;
     }
-
     update();
 }
 
-void HikvisionArchivePlayer::paint(QPainter *painter)
+void HikvisionArchivePlayer::clearPicture()
 {
-    std::lock_guard<std::mutex> lock(m_imageMutex);
-    painter->fillRect(boundingRect(), Qt::black);
-    if (!m_currentImage.isNull()) {
-        QRectF rect = boundingRect();
-        QSizeF imgSize = m_currentImage.size();
-        QSizeF scaledSize = imgSize.scaled(rect.size(), Qt::KeepAspectRatio);
-        QRectF targetRect(
-            rect.center().x() - scaledSize.width() / 2.0,
-            rect.center().y() - scaledSize.height() / 2.0,
-            scaledSize.width(),
-            scaledSize.height()
-        );
-        painter->drawImage(targetRect, m_currentImage);
-        if (m_showVca.load()) {
-            drawVca(painter, targetRect, m_currentFrameStampMs);
-        }
-    } else {
-        QString msg = m_playerStatusMessage;
-        if (msg.isEmpty()) {
-            msg = tr("Loading Hikvision archive...");
-        }
-
-        bool isError = msg.contains("Brak", Qt::CaseInsensitive);
-        QColor themeColor = isError ? QColor("#e74c3c") : QColor("#00f5d4");
-        QString themeIcon = isError ? "\u26A0" : "\u21BB";
-
-        painter->setRenderHint(QPainter::Antialiasing);
-
-        QFont font = painter->font();
-        font.setBold(true);
-        font.setPixelSize(14);
-        
-        QFont iconFont = font;
-        iconFont.setBold(false);
-        iconFont.setPixelSize(18);
-
-        QFontMetrics fm(font);
-        QFontMetrics fmIcon(iconFont);
-        
-#if QT_VERSION >= QT_VERSION_CHECK(5, 11, 0)
-        int iconWidth = fmIcon.horizontalAdvance(themeIcon);
-        int textWidth = fm.horizontalAdvance(msg);
-#else
-        int iconWidth = fmIcon.width(themeIcon);
-        int textWidth = fm.width(msg);
-#endif
-        int spacing = 8;
-        
-        int rowWidth = iconWidth + spacing + textWidth;
-        int boxWidth = rowWidth + 30;
-        int boxHeight = qMax(fm.height(), fmIcon.height()) + 20;
-        
-        QRectF rect = boundingRect();
-        QRectF boxRect(rect.center().x() - boxWidth / 2.0, rect.center().y() - boxHeight / 2.0, boxWidth, boxHeight);
-        
-        painter->setBrush(QColor(0, 0, 0, 204)); // #cc000000
-        painter->setPen(QPen(themeColor, 1));
-        painter->drawRoundedRect(boxRect, 8, 8);
-        
-        painter->setPen(themeColor);
-        
-        QRectF iconRect(boxRect.x() + 15, boxRect.y(), iconWidth, boxHeight);
-        painter->setFont(iconFont);
-        painter->drawText(iconRect, Qt::AlignVCenter | Qt::AlignLeft, themeIcon);
-        
-        QRectF textRect(iconRect.right() + spacing, boxRect.y(), textWidth, boxHeight);
-        painter->setFont(font);
-        painter->drawText(textRect, Qt::AlignVCenter | Qt::AlignLeft, msg);
+    {
+        std::lock_guard<std::mutex> lock(m_frameMutex);
+        m_current.reset();
+        m_incoming.reset();
+        m_shownStampMs = -1;
     }
+    if (QThread::currentThread() != thread()) {
+        QMetaObject::invokeMethod(this, [this]() {
+            if (m_status)
+                m_status->setVisible(true);
+            update();
+        }, Qt::QueuedConnection);
+        return;
+    }
+    if (m_status)
+        m_status->setVisible(true);
+    update();
+}
+
+void HikvisionArchivePlayer::geometryChanged(const QRectF &newGeometry, const QRectF &oldGeometry)
+{
+    QQuickItem::geometryChanged(newGeometry, oldGeometry);
+    if (m_status)
+        m_status->setSize(newGeometry.size());
+    update();
+}
+
+QSGNode *HikvisionArchivePlayer::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *)
+{
+    auto *scene = dynamic_cast<ArchiveScene *>(oldNode);
+    if (!scene) {
+        delete oldNode;
+        scene = new ArchiveScene;
+    }
+    const QRectF itemRect(0, 0, width(), height());
+    if (!scene->m_black) {
+        scene->m_black = new QSGSimpleRectNode(itemRect, Qt::black);
+        scene->appendChildNode(scene->m_black);
+    } else {
+        scene->m_black->setRect(itemRect);
+    }
+
+    std::shared_ptr<ArchivePicture> frame;
+    qint64 stampMs = -1;
+    {
+        std::lock_guard<std::mutex> lock(m_frameMutex);
+        frame = m_current;
+        stampMs = m_shownStampMs;
+    }
+    ArchiveVideoRect placed;
+    if (frame)
+        placed = archiveVideoRect(itemRect.width(), itemRect.height(), frame->width, frame->height);
+    const QRectF videoRect(placed.x, placed.y, placed.width, placed.height);
+
+    if (scene->m_picture)
+        scene->removeChildNode(scene->m_picture);
+    scene->m_picture = updateArchivePictureNode(scene->m_picture, window(), this, videoRect, frame);
+    if (scene->m_picture)
+        scene->appendChildNode(scene->m_picture);
+
+    if (scene->m_vca) {
+        scene->removeChildNode(scene->m_vca);
+        deleteSceneNode(scene->m_vca);
+        scene->m_vca = nullptr;
+    }
+    if (frame && m_showVca.load() && videoRect.width() >= 1.0 && videoRect.height() >= 1.0) {
+        HikVcaDecoder::Sample sample;
+        const bool have = m_vca.sampleAt(stampMs, kVcaHoldMs, &sample);
+        const QVector<HikVcaDecoder::Rule> rules = m_vca.rules();
+        const QVector<HikVcaDecoder::Target> targets = have ? sample.targets : QVector<HikVcaDecoder::Target>();
+        const QVector<quint32> alarmRules = have ? sample.alarmRules : QVector<quint32>();
+        if (!rules.isEmpty() || !targets.isEmpty()) {
+            auto toView = [&videoRect](const QPointF &pt) {
+                return QPointF(videoRect.x() + pt.x() * videoRect.width(), videoRect.y() + pt.y() * videoRect.height());
+            };
+            const qreal lineWidth = std::max<qreal>(1.0, videoRect.height() / 540.0);
+            auto *vca = new QSGNode;
+            for (int pass = 0; pass < 2; ++pass) {
+                const bool alarmPass = pass == 1;
+                for (const HikVcaDecoder::Rule &rule : rules) {
+                    if (alarmRules.contains(rule.id) != alarmPass)
+                        continue;
+                    QVector<QPointF> points;
+                    for (const QPointF &pt : rule.points)
+                        points.append(toView(pt));
+                    if (QSGGeometryNode *outline = archiveFrameNode(points, rule.polygon && points.size() >= 3, lineWidth,
+                            alarmPass ? QColor(255, 0, 0) : QColor(0, 0, 255)))
+                        vca->appendChildNode(outline);
+                }
+            }
+            for (const HikVcaDecoder::Target &target : targets) {
+                const QRectF box(toView(target.rect.topLeft()), toView(target.rect.bottomRight()));
+                const QVector<QPointF> corners = { box.topLeft(), box.topRight(), box.bottomRight(), box.bottomLeft() };
+                if (QSGGeometryNode *outline = archiveFrameNode(corners, true, lineWidth,
+                        target.alarm ? QColor(255, 0, 0) : QColor(0, 255, 0)))
+                    vca->appendChildNode(outline);
+            }
+            if (vca->childCount() == 0) {
+                delete vca;
+            } else {
+                scene->m_vca = vca;
+                scene->appendChildNode(scene->m_vca);
+            }
+        }
+    }
+    return scene;
 }
 
 int HikvisionArchivePlayer::videoWidth() const
 {
-    std::lock_guard<std::mutex> lock(m_imageMutex);
-    return m_currentImage.width();
+    std::lock_guard<std::mutex> lock(m_frameMutex);
+    return m_current ? m_current->width : 0;
 }
 
 int HikvisionArchivePlayer::videoHeight() const
 {
-    std::lock_guard<std::mutex> lock(m_imageMutex);
-    return m_currentImage.height();
+    std::lock_guard<std::mutex> lock(m_frameMutex);
+    return m_current ? m_current->height : 0;
 }
 
 bool HikvisionArchivePlayer::saveCurrentFrame(const QString &path) const
 {
-    std::lock_guard<std::mutex> lock(m_imageMutex);
-    if (m_currentImage.isNull()) {
-        return false;
+    QByteArray yv12;
+    int width = 0;
+    int height = 0;
+    {
+        std::lock_guard<std::mutex> lock(m_frameMutex);
+        if (!m_current)
+            return false;
+        yv12 = m_current->yv12;
+        width = m_current->width;
+        height = m_current->height;
     }
-    return m_currentImage.save(path, "JPG", 98);
+    const QImage image = archiveYuvToRgb(yv12, width, height);
+    if (image.isNull())
+        return false;
+    return image.save(path, "JPG", 98);
 }
 
 qint64 HikvisionArchivePlayer::currentFrameTimeMs() const
@@ -1618,16 +1686,3 @@ void HikvisionArchivePlayer::AudioCallBack(long nPort, char * pAudioBuf, long nS
         }
     }, Qt::QueuedConnection);
 }
-
-
-// Smart (VCA) overlay: rule lines/zones and target boxes recorded in the stream, as in iVMS-4200.
-// Decoding is in HikVcaDecoder (hikvisionvca.cpp); here each frame gets the report for its own time.
-void HikvisionArchivePlayer::drawVca(QPainter *painter, const QRectF &videoRect, qint64 stampMs)
-{
-    HikVcaDecoder::Sample sample;
-    const bool have = m_vca.sampleAt(stampMs, kVcaHoldMs, &sample);
-    HikVcaDecoder::draw(painter, videoRect, m_vca.rules(), true,
-                        have ? sample.targets : QVector<HikVcaDecoder::Target>(),
-                        have ? sample.alarmRules : QVector<quint32>());
-}
-
