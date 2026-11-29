@@ -24,6 +24,14 @@ inline QVariantMap hwDecodeOptions(const QString &setting, bool probeAvailable, 
     return out;
 }
 
+// A failed handoff stays on the processor for this open. The next open may ask the chip again.
+inline bool hardwareRejectedForOpen(bool alreadyRejected, bool openingAgain)
+{
+    if (openingAgain)
+        return false;
+    return alreadyRejected;
+}
+
 // Live video keeps the newest frame. Audio and file playback are delivered as they arrive.
 inline bool coalesceLiveVideo(bool isVideo, bool realTime)
 {

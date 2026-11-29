@@ -20,6 +20,12 @@ public:
     // Keys to merge into one tile. Empty of hardware keys unless Auto and the probe succeeded.
     Q_INVOKABLE QVariantMap optionsFor(const QString &setting, const QVariantMap &userOptions);
 
+    // The QML tile calls this so a reconnect uses the same rule as the test.
+    Q_INVOKABLE bool hardwareRejectedForOpen(bool alreadyRejected, bool openingAgain) const
+    {
+        return ::hardwareRejectedForOpen(alreadyRejected, openingAgain);
+    }
+
     // Blocks the calling thread for at most two seconds. Call it from the GUI thread.
     void probe();
 

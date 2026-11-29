@@ -137,7 +137,8 @@ FocusScope {
     }
 
     property var avOptions: ({})
-    property bool hardwareDecodeRejected: false
+    property bool hardwareDecodeRejected1: false
+    property bool hardwareDecodeRejected2: false
     property bool ignoreGlobalAVFormatOptions: false
 
     function applyHardwareDecode(avOpts, setting, rejected) {
@@ -147,6 +148,18 @@ FocusScope {
             return avOpts;
         var decided = HwDecode.optionsFor(setting, avOpts);
         return decided || avOpts;
+    }
+
+    // Clears one player's rejection before that player's address is assigned.
+    function allowHardwareOnOpen(playerIndex) {
+        var current = playerIndex === 1 ? hardwareDecodeRejected1 : hardwareDecodeRejected2
+        var next = (typeof HwDecode !== "undefined")
+                ? HwDecode.hardwareRejectedForOpen(current, true)
+                : false
+        if (playerIndex === 1)
+            hardwareDecodeRejected1 = next
+        else
+            hardwareDecodeRejected2 = next
     }
     property int index: -1
     property bool isFullScreen: false
@@ -674,6 +687,7 @@ FocusScope {
         stallLastAttemptMs = Date.now();
         iFrameForcedUrl = "";
         console.log("[Player] Stream quiet. Reconnecting " + activeCameraId);
+        allowHardwareOnOpen(activePlayerIndex);
         player.source = "";
         player.source = activeStreamUrl;
         player.play();
@@ -770,6 +784,7 @@ FocusScope {
             console.log("[Player] Seamless switch quality of camera " + newCameraId + " to URL: " + newUrl);
             inactivePlayer.muted = true; // Keep inactive player muted during loading
             inactivePlayer.isSubStreamOfPlayer = root.isSubStream;
+            allowHardwareOnOpen(activePlayerIndex === 1 ? 2 : 1);
             inactivePlayer.source = newUrl;
             inactivePlayer.play();
             activeStreamUrl = newUrl;
@@ -780,6 +795,7 @@ FocusScope {
             console.log("[Player] Different camera: switching immediately to URL: " + newUrl);
             seamlessSwitchTimer.stop();
             activePlayerIndex = 1;
+            allowHardwareOnOpen(1);
             qmlAvPlayer2.source = "";
             qmlAvPlayer2.isSubStreamOfPlayer = false;
             qmlAvPlayer1.isSubStreamOfPlayer = root.isSubStream;
@@ -2349,11 +2365,11 @@ FocusScope {
                 if (root.aacRepairLive)
                     avOpts["rtsp_transport"] = "tcp";
                 var hwSetting = (typeof generalSettings !== "undefined") ? generalSettings.hardwareDecode : "off";
-                avOpts = root.applyHardwareDecode(avOpts, hwSetting, root.hardwareDecodeRejected);
+                avOpts = root.applyHardwareDecode(avOpts, hwSetting, root.hardwareDecodeRejected1);
                 return avOpts;
             }
 
-            onHardwareRejected: root.hardwareDecodeRejected = true
+            onHardwareRejected: root.hardwareDecodeRejected1 = true
 
             onStatusChanged: {
                 handlePlayerStatus(1, status);
@@ -2405,11 +2421,11 @@ FocusScope {
                 if (root.aacRepairLive)
                     avOpts2["rtsp_transport"] = "tcp";
                 var hwSetting2 = (typeof generalSettings !== "undefined") ? generalSettings.hardwareDecode : "off";
-                avOpts2 = root.applyHardwareDecode(avOpts2, hwSetting2, root.hardwareDecodeRejected);
+                avOpts2 = root.applyHardwareDecode(avOpts2, hwSetting2, root.hardwareDecodeRejected2);
                 return avOpts2;
             }
 
-            onHardwareRejected: root.hardwareDecodeRejected = true
+            onHardwareRejected: root.hardwareDecodeRejected2 = true
 
             onStatusChanged: {
                 handlePlayerStatus(2, status);

@@ -50,6 +50,14 @@ TEST(HwDecodeOptions, ExistingHwaccelIsUnchanged)
     EXPECT_FALSE(out.contains(QStringLiteral("hwaccel_output")));
 }
 
+TEST(HwDecodeOptions, TransientHandoffTriesAgainOnTheNextOpen)
+{
+    EXPECT_TRUE(hardwareRejectedForOpen(true, false));
+    EXPECT_FALSE(hardwareRejectedForOpen(true, true));
+    EXPECT_FALSE(hardwareRejectedForOpen(false, false));
+    EXPECT_FALSE(hardwareRejectedForOpen(false, true));
+}
+
 TEST(HwDecodeOptions, UnknownSettingAddsNoKeys)
 {
     const QVariantMap out = hwDecodeOptions(QStringLiteral("yes"), true, QVariantMap());
