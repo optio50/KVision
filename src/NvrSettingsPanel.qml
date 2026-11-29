@@ -1054,7 +1054,7 @@ ColumnLayout {
         visible: rootPanel.recorders.length > 0
 
         Repeater {
-            model: rootPanel.recorders
+            model: Utils.sortConnectedRecorders(rootPanel.recorders)
             delegate: Rectangle {
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
@@ -1272,7 +1272,7 @@ ColumnLayout {
 
                         onClicked: {
                             if (modelData.kind === "rtsp") {
-                                rootPanel.openStreamDialog(index);
+                                rootPanel.openStreamDialog(modelData.sourceIndex);
                                 return;
                             }
                             // Populate input fields for editing
@@ -1292,7 +1292,7 @@ ColumnLayout {
                                 rtspTransportField.currentIndex = 0;
                             }
                             
-                            rootPanel.editingIndex = index;
+                            rootPanel.editingIndex = modelData.sourceIndex;
                         }
 
                         ToolTip.delay: Compact.toolTipDelay
@@ -1328,7 +1328,7 @@ ColumnLayout {
                         }
 
                         onClicked: {
-                            deleteConfirmDialog1.targetIndex = index;
+                            deleteConfirmDialog1.targetIndex = modelData.sourceIndex;
                             deleteConfirmDialog1.targetIp = modelData.ip;
                             deleteConfirmDialog1.targetIsRtsp = modelData.kind === "rtsp";
                             deleteConfirmDialog1.open();

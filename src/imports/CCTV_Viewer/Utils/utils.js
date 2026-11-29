@@ -330,6 +330,79 @@ function sortRecordersForPicker(recs) {
     return standalone.concat(nvrs);
 }
 
+// Four octets, or null when the text is not an IPv4 address.
+function ipv4Octets(text) {
+    var parts = String(text || "").split(".");
+    if (parts.length !== 4)
+        return null;
+    var octets = [];
+    for (var i = 0; i < 4; ++i) {
+        if (!/^\d{1,3}$/.test(parts[i]))
+            return null;
+        var n = parseInt(parts[i], 10);
+        if (n > 255)
+            return null;
+        octets.push(n);
+    }
+    return octets;
+}
+
+function compareIpv4Octets(a, b) {
+    for (var i = 0; i < 4; ++i) {
+        if (a[i] !== b[i])
+            return a[i] - b[i];
+    }
+    return 0;
+}
+
+// Connected recorders: every IPv4 address, low to high, including an RTSP camera.
+// A hostname, such as a public web stream, comes after every address.
+function compareConnectedRecorders(a, b) {
+    var aOctets = ipv4Octets(a && a.ip);
+    var bOctets = ipv4Octets(b && b.ip);
+    if (aOctets && bOctets) {
+        var byIp = compareIpv4Octets(aOctets, bOctets);
+        if (byIp !== 0)
+            return byIp;
+    } else if (!aOctets !== !bOctets) {
+        return aOctets ? -1 : 1;
+    } else {
+        var byHost = compareText(a && a.ip, b && b.ip);
+        if (byHost !== 0)
+            return byHost;
+    }
+    var byName = compareText(a && a.name, b && b.name);
+    if (byName !== 0)
+        return byName;
+    return compareText(a && a.streamUrl, b && b.streamUrl);
+}
+
+// A new array for the Connected Recorders list. sourceIndex is the place in the
+// saved list, so edit and delete still change the right row. The saved list is not changed.
+function sortConnectedRecorders(recs) {
+    var rows = [];
+    var src = recs || [];
+    for (var i = 0; i < src.length; ++i) {
+        var rec = src[i];
+        if (!rec)
+            continue;
+        var copy = {};
+        for (var k in rec) {
+            if (Object.prototype.hasOwnProperty.call(rec, k))
+                copy[k] = rec[k];
+        }
+        copy.sourceIndex = i;
+        rows.push(copy);
+    }
+    rows.sort(function(a, b) {
+        var order = compareConnectedRecorders(a, b);
+        if (order !== 0)
+            return order;
+        return a.sourceIndex - b.sourceIndex;
+    });
+    return rows;
+}
+
 function cleanMediaName(name) {
     var cleaned = String(name || "");
     cleaned = cleaned.replace(/\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}/g, "");
