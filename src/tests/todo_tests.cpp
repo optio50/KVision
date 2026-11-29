@@ -1,6 +1,7 @@
 #include "backupkey.h"
 #include "backuplogin.h"
 #include "backupnotice.h"
+#include "firmwaresearch.h"
 #include "curlconfig.h"
 #include "downloadlogin.h"
 #include "facebuffer.h"
@@ -551,6 +552,15 @@ TEST(BackupNotice, BatchListsOneCameraPerLine)
     EXPECT_EQ(backupShortReason(QStringLiteral("cannot reach the camera")), QStringLiteral("no answer"));
     EXPECT_EQ(lines.at(3), QStringLiteral("Shed 10.0.0.4: successful"));
     EXPECT_FALSE(lines.at(1).contains(QStringLiteral("firmware")));
+}
+
+TEST(FirmwareSearch, PanoramicShortNameUsesTheDsModel)
+{
+    EXPECT_EQ(hikvisionFirmwareSearchTerm(QStringLiteral("DT387G2P-LSU/SL")), QStringLiteral("ds-2cd3t87g2p"));
+    EXPECT_EQ(hikvisionFirmwareSearchTerm(QStringLiteral("dt387g2p-lsu/sl")), QStringLiteral("ds-2cd3t87g2p"));
+    EXPECT_EQ(hikvisionFirmwareSearchTerm(QStringLiteral("DS-2CD2347G2-LSU/SL")), QStringLiteral("ds-2cd2347g2"));
+    EXPECT_EQ(hikvisionFirmwareSearchTerm(QStringLiteral("DS-2CD2387G3-LIS2UY/SL")), QStringLiteral("ds-2cd2387g3"));
+    EXPECT_EQ(hikvisionFirmwareSearchTerm(QString()), QString());
 }
 
 TEST(BackupNotice, FailedBatchLineEscapesTheCameraName)

@@ -3,6 +3,8 @@
 
 #include <QList>
 #include <QMap>
+#include "firmwaresearch.h"
+
 #include <QObject>
 #include <QString>
 #include <functional>
@@ -82,6 +84,8 @@ public:
     // The newest firmware version the user noted for a camera model (typed in from Hikvision's page: the cameras cannot say
     // and the site cannot be read by a program). The clock and firmware check compares the camera's version with it.
     // An empty version removes the note. Stored in the config file under NewestFirmware.
+    // The search word for "Open Hikvision page". See hikvisionFirmwareSearchTerm().
+    Q_INVOKABLE QString firmwareSearchTerm(const QString &model) const { return hikvisionFirmwareSearchTerm(model); }
     Q_INVOKABLE QString newestFirmware(const QString &model) const;
     Q_INVOKABLE void setNewestFirmware(const QString &model, const QString &version);
     // The day that note was saved, like "14 Nov 2026" (empty when there is no note or it was saved before days were kept).

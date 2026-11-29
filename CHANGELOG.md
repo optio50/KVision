@@ -5,6 +5,7 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Changed
+* **Open Hikvision page looks up a panoramic camera by its DS model.** A camera that reports DT387G2P was sent to a search for dt387g2, and Hikvision's site finds nothing unless the name starts with DS. That camera is now looked up as ds-2cd3t87g2p.
 * **Backup all cameras lists one camera per line.** When the batch finishes, the backup panel lists every camera on its own line: its name, its address, then whether it was successful. A camera that did not save is shown in red, with a short reason in place of that note.
 
 ### Removed
