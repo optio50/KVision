@@ -1,4 +1,5 @@
 #include "qmlavdecoder.h"
+#include "audioopen.h"
 #include "qmlavdemuxer.h"
 #include "qmlavoptions.h"
 #include "qmlavframe.h"
@@ -58,6 +59,8 @@ bool QmlAVDecoder::open(const AVStream *avStream, const QmlAVOptions &avOptions)
         ret = avcodec_parameters_to_context(m_avCodecCtx, avStream->codecpar);
         if (ret < 0) {
             logWarning() << QString("Unable fill codec context: \"%1\" (%2)").arg(av_err2str(ret)).arg(ret);
+            if (dropCodecAfterFailedOpen(false))
+                avcodec_free_context(&m_avCodecCtx);
             return false;
         }
 
@@ -76,6 +79,9 @@ bool QmlAVDecoder::open(const AVStream *avStream, const QmlAVOptions &avOptions)
                 avcodec_free_context(&m_avCodecCtx);
                 return open(avStream, avOptions);
             }
+            // Audio has no hardware retry. Drop the context so a later volume rise can try again.
+            if (dropCodecAfterFailedOpen(false))
+                avcodec_free_context(&m_avCodecCtx);
             return false;
         }
 

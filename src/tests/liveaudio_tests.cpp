@@ -1,3 +1,4 @@
+#include "audioopen.h"
 #include "liveaudio.h"
 
 #include <gtest/gtest.h>
@@ -11,6 +12,29 @@ TEST(LiveAudio, VolumeAboveZeroDecodes)
 {
     EXPECT_TRUE(decodeLiveAudio(0.25, false));
     EXPECT_TRUE(decodeLiveAudio(1.0, false));
+}
+
+TEST(AudioOpen, RetriesAfterAFailedOpen)
+{
+    // Audio has no hardware retry. A failed open drops the codec context.
+    const bool codecLeftAllocated = !dropCodecAfterFailedOpen(false);
+    EXPECT_FALSE(codecLeftAllocated);
+
+    // Copying the stream parameters in is the same kind of failure.
+    EXPECT_TRUE(dropCodecAfterFailedOpen(false));
+
+    // Video that is about to open the software decoder frees the context itself.
+    EXPECT_FALSE(dropCodecAfterFailedOpen(true));
+
+    // The context is gone, so the decoder is not open. The first attempt was used.
+    // Raising the volume tries again. An open decoder stays up.
+    const bool decoderOpen = codecLeftAllocated;
+    EXPECT_TRUE(retryAudioOpen(true, decoderOpen, true));
+    EXPECT_FALSE(retryAudioOpen(false, false, true));
+    EXPECT_FALSE(retryAudioOpen(true, true, true));
+
+    // A later success stays on the stream that is already playing.
+    EXPECT_FALSE(audioRetryReconnectsVideo());
 }
 
 TEST(LiveAudio, DisableAudioEntirelyDoesNotDecode)
