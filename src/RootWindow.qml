@@ -1141,8 +1141,8 @@ ApplicationWindow {
                 props.pictureWidth = frameW > 100 ? frameW : 0;
                 props.pictureHeight = frameH > 100 ? frameH : 0;
             } else {
-                props.width = rootWindow.width * 0.9;
-                props.height = rootWindow.height * 0.9;
+                // Toolbar archive has no camera. Size it on the screen, wide enough for the timeline buttons.
+                props.sizeToControls = true;
             }
             playbackWindowLoader.setSource("qrc:/src/PlaybackWindow.qml", props);
             playbackWindowLoader.active = true;

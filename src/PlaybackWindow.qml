@@ -189,6 +189,8 @@ Window {
     // One camera opened from the live view: size the window to that picture and keep the
     // timeline buttons on the screen. pictureWidth/Height are the live frame when we have it.
     property bool sizeToPicture: false
+    // Toolbar archive: no camera yet. Use most of the screen, and at least the timeline buttons.
+    property bool sizeToControls: false
     property int pictureWidth: 0
     property int pictureHeight: 0
     property bool applyingFit: false
@@ -241,6 +243,40 @@ Window {
         y = Math.max(area.y, Math.min(py, maxY));
     }
 
+    // No camera yet. Most of the screen, and never narrower than the timeline buttons.
+    function fitWindowToControls() {
+        var area = screenWorkArea();
+        if (!(area.width > 100) || !(area.height > 100))
+            return;
+        var edge = 12;
+        var frameTop = 40;
+        var frameBottom = 28;
+        var maxW = Math.max(640, area.width - edge * 2);
+        var maxH = Math.max(420, area.height - frameTop - frameBottom);
+        var need = archiveControlWidth(area);
+        var winW = Math.round(Math.min(maxW, Math.max(need, area.width * 0.9)));
+        var winH = Math.round(Math.min(maxH, Math.max(480, area.height * 0.9 - frameTop - frameBottom)));
+
+        acceptUserSize = false;
+        applyingFit = true;
+        if (minimumWidth < need)
+            minimumWidth = need;
+        width = Math.max(need, winW);
+        height = Math.max(420, winH);
+        fittedWidth = width;
+        fittedHeight = height;
+        placeInWorkArea(area, width, height);
+        fittedOnce = true;
+        fitSettleTimer.restart();
+    }
+
+    function archiveControlWidth(area) {
+        var edge = 12;
+        var maxW = Math.max(640, area.width - edge * 2);
+        var sidebar = sidebarVisible ? Math.max(sidebarPanel.width, 280) : 0;
+        return Math.round(Math.min(maxW, sidebar + controlStripWidth()));
+    }
+
     // Picture area matches the camera, as large as the screen allows, and at least as wide as the playback buttons.
     // The timeline is drawn over the bottom of the picture, so it is not added to the window height.
     function fitWindowToPicture(frameW, frameH) {
@@ -285,7 +321,7 @@ Window {
 
     // Second pass: the button row now has a real width, and the frame has been placed.
     function settleFit() {
-        if (!sizeToPicture || userAdjustedSize) {
+        if (userAdjustedSize || (!sizeToPicture && !sizeToControls)) {
             applyingFit = false;
             acceptUserSize = true;
             return;
@@ -298,6 +334,23 @@ Window {
         }
         var edge = 12;
         var frameBottom = 28;
+        if (sizeToControls && !sizeToPicture) {
+            var controlsNeed = archiveControlWidth(area);
+            applyingFit = true;
+            if (minimumWidth < controlsNeed)
+                minimumWidth = controlsNeed;
+            if (width + 8 < controlsNeed)
+                width = controlsNeed;
+            var limitX = area.x + area.width - width - edge;
+            var limitY = area.y + area.height - height - frameBottom;
+            if (x < area.x || x > limitX || y < area.y || (y + height) > limitY)
+                placeInWorkArea(area, width, height);
+            fittedWidth = width;
+            fittedHeight = height;
+            applyingFit = false;
+            acceptUserSize = true;
+            return;
+        }
         var maxW = Math.max(640, area.width - edge * 2);
         var sidebar = sidebarVisible ? Math.max(sidebarPanel.width, 280) : 0;
         var need = Math.round(Math.min(maxW, sidebar + controlStripWidth()));
@@ -914,6 +967,8 @@ Window {
             resizeActivePlayersList(gridLayoutColumns * gridLayoutRows);
             // Auto-start playing so newly added cameras play instantly
             playbackWindow.isPlaying = true
+            if (sizeToControls)
+                fitWindowToControls();
         }
     }
 
