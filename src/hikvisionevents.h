@@ -76,7 +76,7 @@ public:
     void releaseForLog(const QString &ip);
 
     // For a connection to a recorder (recorderMode): the name and address of each camera behind it, as a
-    // JSON object {"17": {"name": "NVR Ch. 17 Garage3", "ip": "192.0.0.3"}, ...}. The detection log uses it
+    // JSON object {"17": {"name": "Camera 17", "ip": "10.0.0.17"}, ...}. The detection log uses it
     // so a report for any channel is written under that camera, whether or not a tile shows it.
     Q_INVOKABLE void setChannelInfo(const QString &ip, const QString &json);
     // For a camera with more than one lens (one address, several channels), which recorder channel and name each of

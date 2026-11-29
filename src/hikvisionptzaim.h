@@ -12,7 +12,7 @@
 // and the camera turns and zooms the PTZ lens to it. Checked on a real camera:
 //  * both axes run 0 to 255; the vertical axis starts at the BOTTOM of the picture, the horizontal at the left;
 //  * the call goes to the channel of the lens the box was drawn on (the camera's own channel number, not the recorder's). On the wide lens of
-//    a two-lens PTZ it aims the close-up lens (tested). On the close-up lens it re-centers and zooms that lens (tested on the Cabin PTZ).
+//    a two-lens PTZ it aims the close-up lens (tested). On the close-up lens it re-centers and zooms that lens (tested on a two-lens PTZ).
 // Nothing is stored on the camera. A refused login is never retried: a wrong password can lock a camera.
 class HikvisionPtzAim : public QObject
 {

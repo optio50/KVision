@@ -706,14 +706,14 @@ TEST(EventAlert, FaceCaptureJsonKeepsTheFaceRect)
 
     const QString linked = QStringLiteral(
         "{\"eventType\":\"faceCapture\",\"eventState\":\"active\",\"dateTime\":\"2026-11-27T03:36:39-09:00\","
-        "\"channelID\":17,\"faceCapture\":[{\"targetAttrs\":{\"bkgUrl\":\"http://192.0.0.99/picture/wide?name=a&amp;size=10\"},"
+        "\"channelID\":17,\"faceCapture\":[{\"targetAttrs\":{\"bkgUrl\":\"http://10.0.0.2/picture/wide?name=a&amp;size=10\"},"
         "\"faces\":[{\"faceRect\":{\"x\":0.570,\"y\":0.268,\"width\":0.040,\"height\":0.068},"
-        "\"URL\":\"http://192.0.0.99/picture/face?name=b&size=9\"}]}]}");
+        "\"URL\":\"http://10.0.0.2/picture/face?name=b&size=9\"}]}]}");
     const QVector<FaceCaptureEvent> nvr = splitFaceCaptures(linked);
     ASSERT_EQ(nvr.size(), 1);
     EXPECT_EQ(nvr.at(0).channel, 17);
-    EXPECT_EQ(nvr.at(0).sceneUrl, QStringLiteral("http://192.0.0.99/picture/wide?name=a&size=10"));
-    EXPECT_EQ(nvr.at(0).faceUrl, QStringLiteral("http://192.0.0.99/picture/face?name=b&size=9"));
+    EXPECT_EQ(nvr.at(0).sceneUrl, QStringLiteral("http://10.0.0.2/picture/wide?name=a&size=10"));
+    EXPECT_EQ(nvr.at(0).faceUrl, QStringLiteral("http://10.0.0.2/picture/face?name=b&size=9"));
 
     const QByteArray facePic = QByteArray("Content-ID: faceImage\r\n\r\n") + QByteArray("\xff\xd8\xff") + QByteArray(20, '\x11') + QByteArray("\xff\xd9");
     const QByteArray scenePic = QByteArray("Content-ID: backgroundImage\r\n\r\n") + QByteArray("\xff\xd8\xff") + QByteArray(30, '\x22') + QByteArray("\xff\xd9");

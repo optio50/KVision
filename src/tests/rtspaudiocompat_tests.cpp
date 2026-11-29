@@ -16,9 +16,9 @@ TEST(RtspAudioCompat, NamesTheCameraWithoutKeepingThePassword)
     QString host;
     int channel = -1;
     RtspAudioCompat::parseDroppedStream(
-        QStringLiteral("rtsp://admin:secret@192.168.20.185:554/Streaming/Channels/102"),
+        QStringLiteral("rtsp://admin:secret@10.9.8.7:554/Streaming/Channels/102"),
         &host, &channel);
-    EXPECT_EQ(host, QStringLiteral("192.168.20.185"));
+    EXPECT_EQ(host, QStringLiteral("10.9.8.7"));
     EXPECT_EQ(channel, 1);
     EXPECT_FALSE(host.contains(QStringLiteral("secret")));
     EXPECT_FALSE(host.contains(QStringLiteral("admin")));
