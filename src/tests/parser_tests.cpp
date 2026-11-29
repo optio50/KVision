@@ -1,4 +1,7 @@
 #include "eventalert.h"
+#include "eventlog.h"
+#include "eventstream.h"
+#include "statuslogin.h"
 #include "loginguard.h"
 #include "stallwatch.h"
 #include "hikvisionvca.h"
@@ -8,6 +11,9 @@
 
 #include <QDate>
 #include <QDateTime>
+#include <QFile>
+#include <QLocale>
+#include <QTemporaryDir>
 #include <QTime>
 
 #include <cstring>
@@ -126,6 +132,104 @@ TEST(LoginGuard, SdkAuthFailures)
     EXPECT_FALSE(LoginGuard::isSdkAuthFailure(0));
     EXPECT_FALSE(LoginGuard::isSdkAuthFailure(7));
     EXPECT_FALSE(LoginGuard::isSdkAuthFailure(404));
+}
+
+TEST(EventLog, DropsLinesOlderThanThirtyDays)
+{
+    const QDateTime now(QDate(2026, 11, 28), QTime(12, 0, 0));
+    const auto stamp = [](const QDateTime &when) {
+        return QLocale::c().toString(when, QStringLiteral("dd MMM yyyy HH:mm:ss"));
+    };
+    const QString oldLine = stamp(now.addDays(-31)) + QStringLiteral(", Human detected, Motion\n");
+    const QString edgeLine = stamp(now.addDays(-30)) + QStringLiteral(", Human detected, Motion\n");
+    const QString freshLine = stamp(now.addDays(-1)) + QStringLiteral(", Vehicle detected, Motion\n");
+    EXPECT_TRUE(eventLogLineIsStale(oldLine, now));
+    EXPECT_FALSE(eventLogLineIsStale(edgeLine, now));
+    EXPECT_FALSE(eventLogLineIsStale(freshLine, now));
+    EXPECT_FALSE(eventLogLineIsStale(QStringLiteral("not a log line\n"), now));
+
+    QTemporaryDir dir;
+    ASSERT_TRUE(dir.isValid());
+    const QString path = dir.filePath(QStringLiteral("Detection.log"));
+    {
+        QFile f(path);
+        ASSERT_TRUE(f.open(QIODevice::WriteOnly));
+        f.write(oldLine.toUtf8());
+        f.write(edgeLine.toUtf8());
+        f.write(freshLine.toUtf8());
+    }
+    EXPECT_TRUE(trimEventLog(path, now));
+    QFile back(path);
+    ASSERT_TRUE(back.open(QIODevice::ReadOnly));
+    const QString kept = QString::fromUtf8(back.readAll());
+    EXPECT_FALSE(kept.contains(oldLine.trimmed()));
+    EXPECT_TRUE(kept.contains(edgeLine.trimmed()));
+    EXPECT_TRUE(kept.contains(freshLine.trimmed()));
+}
+
+TEST(EventLog, LeavesAFreshLogUntouched)
+{
+    const QDateTime now(QDate(2026, 11, 28), QTime(12, 0, 0));
+    const QString fresh = QLocale::c().toString(now.addDays(-1), QStringLiteral("dd MMM yyyy HH:mm:ss"))
+        + QStringLiteral(", Human detected, Motion\n");
+    const QString oldLine = QLocale::c().toString(now.addDays(-40), QStringLiteral("dd MMM yyyy HH:mm:ss"))
+        + QStringLiteral(", late replay\n");
+    QTemporaryDir dir;
+    ASSERT_TRUE(dir.isValid());
+    const QString path = dir.filePath(QStringLiteral("Frames.log"));
+    const QByteArray original = (fresh + oldLine).toUtf8();
+    {
+        QFile f(path);
+        ASSERT_TRUE(f.open(QIODevice::WriteOnly));
+        f.write(original);
+    }
+    trimEventLogIfStale(path, now);
+    QFile back(path);
+    ASSERT_TRUE(back.open(QIODevice::ReadOnly));
+    EXPECT_EQ(back.readAll(), original);
+}
+
+TEST(EventStream, ReopensWhileSomeoneIsListening)
+{
+    // A tile that left, and the log is not holding the camera: leave it closed.
+    EXPECT_TRUE(dropCanceledEventStream(true, 0, false));
+    // The detection log is still holding it, with no tile. The stall abort must retry.
+    EXPECT_FALSE(dropCanceledEventStream(true, 0, true));
+    // A tile is watching. Retry, with or without the log.
+    EXPECT_FALSE(dropCanceledEventStream(true, 1, false));
+    EXPECT_FALSE(dropCanceledEventStream(true, 2, true));
+    // The camera closed the stream itself. That is not a cancel, so it still retries.
+    EXPECT_FALSE(dropCanceledEventStream(false, 0, false));
+}
+
+TEST(StatusLogin, OpensANewLoginAndKeepsTheSharedOne)
+{
+    // The private login is the one that failed. Drop it and log in again.
+    const StatusLoginRetry priv = statusLoginRetry(true, false);
+    EXPECT_TRUE(priv.logoutPrivate);
+    EXPECT_FALSE(priv.logoutShared);
+    EXPECT_TRUE(priv.openNewLogin);
+
+    // Playback is holding the shared login. Leave it, and still open a new one.
+    const StatusLoginRetry shared = statusLoginRetry(false, true);
+    EXPECT_FALSE(shared.logoutPrivate);
+    EXPECT_FALSE(shared.logoutShared);
+    EXPECT_TRUE(shared.openNewLogin);
+
+    // The same user id is stored in both. Treat it as the shared login.
+    const StatusLoginRetry both = statusLoginRetry(true, true);
+    EXPECT_FALSE(both.logoutPrivate);
+    EXPECT_FALSE(both.logoutShared);
+    EXPECT_TRUE(both.openNewLogin);
+
+    // A successful read after the new login does not mark a multi-channel recorder offline.
+    EXPECT_FALSE(markRecorderOfflineAfterStatus(true, false, false, true));
+    // The new login's read failed too. A multi-channel recorder is marked offline.
+    EXPECT_TRUE(markRecorderOfflineAfterStatus(false, false, false, true));
+    // A one- or two-channel camera stays off that alarm, as does "not supported".
+    EXPECT_FALSE(markRecorderOfflineAfterStatus(false, true, false, true));
+    EXPECT_FALSE(markRecorderOfflineAfterStatus(false, false, true, true));
+    EXPECT_FALSE(markRecorderOfflineAfterStatus(false, false, false, false));
 }
 
 TEST(StallWatch, LeavesAHealthyStreamAlone)

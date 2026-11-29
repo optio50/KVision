@@ -1,6 +1,7 @@
 #include "hikvisionmanager.h"
 #include "context.h"
 #include "loginguard.h"
+#include "statuslogin.h"
 #include <QDebug>
 #include <QDateTime>
 #include <QTemporaryFile>
@@ -912,6 +913,114 @@ LONG HikvisionManager::getSession(const QString &ip, int port, const QString &us
     }
 
     qDebug() << "[Hikvision] getSession login SUCCESS for IP:" << host << "UserID:" << lUserID;
+    if (wasLogged != isLoggedNow)
+        emit sessionStatusChanged(host, isLoggedNow);
+    return lUserID;
+}
+
+LONG HikvisionManager::openStatusRetryLogin(const QString &ip, int port, const QString &username, const QString &password, LONG failedUserId)
+{
+    const QString host = cleanHost(ip);
+    if (host.isEmpty() || username.isEmpty() || password.isEmpty())
+        return -1;
+    if (LoginGuard::instance().isRefused(host, username, password)) {
+        qWarning() << "[Hikvision] status retry skipped, login already refused for" << host;
+        return -1;
+    }
+
+    std::lock_guard<std::recursive_mutex> sdkLock(m_sdkMutex);
+
+    LONG privateId = -1;
+    LONG sharedId = -1;
+    bool wasLogged = false;
+    {
+        std::lock_guard<std::mutex> lock(m_sharedSessionsMutex);
+        wasLogged = isLoggedInternal(host);
+        if (m_sessions.contains(host))
+            privateId = m_sessions.value(host).lUserID;
+        if (m_sharedSessions.contains(host))
+            sharedId = m_sharedSessions.value(host).lUserID;
+    }
+
+    const bool failedIsShared = failedUserId >= 0 && failedUserId == sharedId;
+    const bool failedIsPrivate = failedUserId >= 0 && failedUserId == privateId;
+    const StatusLoginRetry decision = statusLoginRetry(failedIsPrivate, failedIsShared);
+
+    LONG dropPrivate = -1;
+    if (decision.logoutPrivate)
+        dropPrivate = privateId;
+    {
+        std::lock_guard<std::mutex> lock(m_sharedSessionsMutex);
+        if (dropPrivate >= 0 && m_sessions.contains(host) && m_sessions.value(host).lUserID == dropPrivate)
+            m_sessions.take(host);
+    }
+    ensureInitialized();
+    if (dropPrivate >= 0) {
+        NET_DVR_Logout(dropPrivate);
+        qDebug() << "[Hikvision] status retry logged out the private login for" << host << "UserID:" << dropPrivate;
+    }
+    if (!decision.openNewLogin)
+        return -1;
+
+    // The new private login is the one getSession returns next. A different
+    // private login is replaced here. The shared user id is never logged out.
+    LONG leftover = -1;
+    {
+        std::lock_guard<std::mutex> lock(m_sharedSessionsMutex);
+        if (m_sessions.contains(host))
+            leftover = m_sessions.take(host).lUserID;
+    }
+    if (leftover >= 0 && leftover != sharedId) {
+        NET_DVR_Logout(leftover);
+        qDebug() << "[Hikvision] status retry replaced a private login for" << host << "UserID:" << leftover;
+    }
+
+    if (!m_initialized) {
+        qWarning() << "[Hikvision] Cannot open a status retry login: SDK not initialized.";
+        return -1;
+    }
+
+    NET_DVR_USER_LOGIN_INFO loginInfo;
+    std::memset(&loginInfo, 0, sizeof(NET_DVR_USER_LOGIN_INFO));
+    std::strncpy(loginInfo.sDeviceAddress, host.toUtf8().constData(), sizeof(loginInfo.sDeviceAddress) - 1);
+    loginInfo.wPort = static_cast<WORD>(port);
+    std::strncpy(loginInfo.sUserName, username.toUtf8().constData(), sizeof(loginInfo.sUserName) - 1);
+    std::strncpy(loginInfo.sPassword, password.toUtf8().constData(), sizeof(loginInfo.sPassword) - 1);
+    loginInfo.bUseAsynLogin = FALSE;
+    loginInfo.byLoginMode = 0;
+
+    NET_DVR_DEVICEINFO_V40 deviceInfo;
+    std::memset(&deviceInfo, 0, sizeof(NET_DVR_DEVICEINFO_V40));
+
+    const LONG lUserID = NET_DVR_Login_V40(&loginInfo, &deviceInfo);
+    bool isLoggedNow = false;
+    if (lUserID < 0) {
+        const DWORD err = NET_DVR_GetLastError();
+        if (LoginGuard::isSdkAuthFailure(err))
+            LoginGuard::instance().refuse(host, username, password);
+        qWarning() << "[Hikvision] status retry login FAILED for IP:" << host << "Error:" << err;
+        {
+            std::lock_guard<std::mutex> lock(m_sharedSessionsMutex);
+            isLoggedNow = isLoggedInternal(host);
+        }
+        if (wasLogged != isLoggedNow)
+            emit sessionStatusChanged(host, isLoggedNow);
+        return -1;
+    }
+
+    {
+        std::lock_guard<std::mutex> lock(m_sharedSessionsMutex);
+        SessionInfo session;
+        session.lUserID = lUserID;
+        session.deviceInfo = deviceInfo;
+        session.port = port;
+        session.username = username;
+        session.password = password;
+        m_sessions.insert(host, session);
+        isLoggedNow = isLoggedInternal(host);
+    }
+
+    qDebug() << "[Hikvision] status retry login SUCCESS for IP:" << host << "UserID:" << lUserID;
     if (wasLogged != isLoggedNow)
         emit sessionStatusChanged(host, isLoggedNow);
     return lUserID;

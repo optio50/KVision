@@ -1,5 +1,7 @@
 #include "hikvisionevents.h"
+#include "eventstream.h"
 #include "eventalert.h"
+#include "eventlog.h"
 #include "loginguard.h"
 
 #include <QAuthenticator>
@@ -1285,7 +1287,8 @@ void HikvisionEvents::onFinished(const QString &ip, QNetworkReply *reply)
     c->watchdog->stop();
     c->reply = nullptr;
     reply->deleteLater();
-    if (err == QNetworkReply::OperationCanceledError && c->watchers <= 0)
+    // A stall abort is a cancel. Leave it closed only when no tile and no log still want it.
+    if (dropCanceledEventStream(err == QNetworkReply::OperationCanceledError, c->watchers, c->logHold))
         return;
     qDebug() << "[Events]" << ip << "stream ended: HTTP" << httpStatus << "error" << int(err) << errText
             << "loginSent" << triedLogin << "gotData" << (c->lastDataMs >= c->openedMs || c->failures == 0 ? "maybe" : "no");
@@ -1318,8 +1321,8 @@ void HikvisionEvents::onFinished(const QString &ip, QNetworkReply *reply)
         return;
     }
     // The camera closed the stream, the network dropped or it went quiet: reopen it, waiting a little longer each
-    // time (2, 4, 8, 16, then 30 seconds) for as long as a tile watches. A lost login is the only thing that stops
-    // this, because a wrong password is what can lock a camera.
+    // time (2, 4, 8, 16, then 30 seconds) while a tile or the detection log still wants it. A lost login is the
+    // only thing that stops this, because a wrong password is what can lock a camera.
     ++c->failures;
     if (c->failures == kMaxFailures) {
         qWarning() << "[Events]" << ip << "has failed" << c->failures << "times in a row. It will keep trying.";
@@ -1545,14 +1548,6 @@ void HikvisionEvents::logDetection(const Conn *c, const QString &target, const Q
     const QString dir = logDirectory();
     if (dir.isEmpty())
         return;
-    QMutexLocker lock(&m_logMu);
-    QDir().mkpath(dir);
-    QFile f(dir + QStringLiteral("/Detection.log"));
-    if (!f.open(QIODevice::Append | QIODevice::Text)) {
-        qWarning() << "[Events] cannot write" << f.fileName() << f.errorString();
-        return;
-    }
-    const QString what = target.isEmpty() ? QStringLiteral("Object") : target.left(1).toUpper() + target.mid(1);
     const QDateTime now = QDateTime::currentDateTime();
     QDateTime eventTime = QDateTime::fromString(cameraTime, Qt::ISODate);
     QString late;
@@ -1564,6 +1559,19 @@ void HikvisionEvents::logDetection(const Conn *c, const QString &target, const Q
         eventTime = now;
     }
     const QString when = QLocale::c().toString(eventTime, QStringLiteral("dd MMM yyyy HH:mm:ss"));
+    // A replay of an event already past the cap is not written back in.
+    if (eventLogLineIsStale(when, now))
+        return;
+    QMutexLocker lock(&m_logMu);
+    QDir().mkpath(dir);
+    const QString path = dir + QStringLiteral("/Detection.log");
+    trimEventLogIfStale(path, now);
+    QFile f(path);
+    if (!f.open(QIODevice::Append | QIODevice::Text)) {
+        qWarning() << "[Events] cannot write" << f.fileName() << f.errorString();
+        return;
+    }
+    const QString what = target.isEmpty() ? QStringLiteral("Object") : target.left(1).toUpper() + target.mid(1);
     // Where to play this back from. A standalone camera is its own recorder, and its report names the
     // channel; a camera behind a recorder reports channel 1 of itself, so the tile's channel is used.
     QString recorder;
@@ -1635,6 +1643,9 @@ void HikvisionEvents::logOtherEvent(const Conn *c, const QString &type, const QS
     QMutexLocker lock(&m_logMu);
     QDir().mkpath(dir);
     const QString path = dir + QStringLiteral("/OtherEvents.log");
+    const QDateTime now = QDateTime::currentDateTime();
+    trimEventLogIfStale(path, now);
+    trimEventLogIfStale(dir + QStringLiteral("/OtherEvents.old.log"), now);
     if (QFileInfo(path).size() > 2 * 1024 * 1024) { // keep it small: one older copy
         QFile::remove(dir + QStringLiteral("/OtherEvents.old.log"));
         QFile::rename(path, dir + QStringLiteral("/OtherEvents.old.log"));
@@ -1664,7 +1675,9 @@ void HikvisionEvents::logFrame(const QString &ip, const QString &text, int tile,
     }
     QMutexLocker lock(&m_logMu);
     QDir().mkpath(dir);
-    QFile f(dir + QStringLiteral("/Frames.log"));
+    const QString path = dir + QStringLiteral("/Frames.log");
+    trimEventLogIfStale(path, QDateTime::currentDateTime());
+    QFile f(path);
     if (!f.open(QIODevice::Append | QIODevice::Text))
         return;
     const QString when = QLocale::c().toString(QDateTime::currentDateTime(), QStringLiteral("dd MMM yyyy HH:mm:ss"));

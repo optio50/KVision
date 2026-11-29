@@ -3,6 +3,7 @@
 #include "context.h"
 #include "offlinerecorders.h"
 #include "recordersecrets.h"
+#include "statuslogin.h"
 #include <QSettings>
 #include <QDebug>
 #include <QCoreApplication>
@@ -586,15 +587,24 @@ void NvrStatusWorker::run()
                     workStateError = NET_DVR_GetLastError();
             };
             readWork();
-            // A login opened while the network was still coming up stays cached, and Check now
-            // keeps using it. Drop that login and try once more. "Not supported" fails again.
+            // A login opened while the network was still coming up stays cached.
+            // Read once more on a new private login. A shared login stays, because
+            // playback is holding that user id. "Not supported" fails again.
             if (lUserID >= 0 && !gotWorkState && workStateError != NET_DVR_NOSUPPORT) {
                 if (workStateError == NET_DVR_NETWORK_RECV_TIMEOUT)
                     qWarning() << "[NvrStatus]" << ip << "status reply timed out, logging in again";
                 else
                     qWarning() << "[NvrStatus]" << ip << "status read failed, SDK error" << workStateError << ", trying a new login";
-                HikvisionManager::instance()->logout(ip);
-                readWork();
+                const LONG failedId = lUserID;
+                lUserID = HikvisionManager::instance()->openStatusRetryLogin(ip, port, username, password, failedId);
+                gotWorkState = false;
+                workStateError = 0;
+                if (lUserID >= 0) {
+                    std::memset(&workState, 0, sizeof(NET_DVR_WORKSTATE_V30));
+                    gotWorkState = NET_DVR_GetDVRWorkState_V30(lUserID, &workState);
+                    if (!gotWorkState)
+                        workStateError = NET_DVR_GetLastError();
+                }
             }
         });
         if (lUserID < 0) {
@@ -621,14 +631,15 @@ void NvrStatusWorker::run()
         if (!gotWorkState) {
             // The login already succeeded, so the device is online. A one- or two-channel
             // camera stays off the red button when this read fails. A larger recorder still alarms.
-            const bool cameraHasNoRecorderPage = workStateError == NET_DVR_NOSUPPORT || standaloneCamera;
-            if (cameraHasNoRecorderPage && workStateError != NET_DVR_NOSUPPORT) {
+            const bool notSupported = workStateError == NET_DVR_NOSUPPORT;
+            const bool cameraHasNoRecorderPage = notSupported || standaloneCamera;
+            if (cameraHasNoRecorderPage && !notSupported) {
                 if (workStateError == NET_DVR_NETWORK_RECV_TIMEOUT)
                     qWarning() << "[NvrStatus]" << ip << "camera is online, status reply timed out";
                 else
                     qWarning() << "[NvrStatus]" << ip << "camera is online, status read failed, SDK error" << workStateError;
             }
-            if (!cameraHasNoRecorderPage && checkOffline) {
+            if (markRecorderOfflineAfterStatus(gotWorkState, standaloneCamera, notSupported, checkOffline)) {
                 if (workStateError == NET_DVR_NETWORK_RECV_TIMEOUT)
                     qWarning() << "[NvrStatus]" << ip << "status reply timed out";
                 else

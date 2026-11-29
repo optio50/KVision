@@ -169,6 +169,7 @@ set(PROJ_FILES
     src/stallwatch.cpp src/stallwatch.h
     src/hwdecode.cpp src/hwdecode.h src/hwdecode_decision.h
     src/eventalert.cpp src/eventalert.h
+    src/eventlog.cpp src/eventlog.h
     src/vcaparse.cpp src/vcaparse.h
     src/recordersecrets.cpp src/recordersecrets.h
     src/hikvisionprobe.cpp src/hikvisionprobe.h
@@ -200,6 +201,7 @@ set(PROJ_FILES
     src/layoutbackups.cpp src/layoutbackups.h
     src/systemstats.cpp src/systemstats.h
     src/nvrstatusmanager.cpp src/nvrstatusmanager.h
+    src/statuslogin.h
     src/DownloadDialog.qml
     src/NvrStatusDialog.qml
     ${RESOURCES}
@@ -293,6 +295,7 @@ if(NOT ANDROID)
             src/loginguard.cpp
             src/stallwatch.cpp
             src/eventalert.cpp
+            src/eventlog.cpp
             src/vcaparse.cpp
             src/recordersecrets.cpp
             src/tests/recordersecrets_tests.cpp
