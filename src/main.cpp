@@ -17,6 +17,7 @@
 #include <cstring>
 #include <cstdarg>
 #include <QStandardPaths>
+#include <QLatin1String>
 #include <QDateTime>
 #include <QTextStream>
 #include <QMutex>
@@ -37,6 +38,7 @@ extern "C" {
 #include "eventfilter.h"
 #include "clipboard.h"
 #include "singleapplication.h"
+#include "windowlock.h"
 #include "viewportslayoutscollectionmodel.h"
 #include "hikvisionmanager.h"
 #include "hikvisionprobe.h"
@@ -389,6 +391,24 @@ static void ensureWorkingDirectory()
         return;
 }
 
+// The settings path, without opening the file. --config wins. Otherwise this is
+// Qt's user-scope ini path, the same place QSettings() would use.
+static QString startupConfigPath(const QStringList &args)
+{
+    for (int i = 1; i < args.size(); ++i) {
+        const QString &arg = args.at(i);
+        if ((arg == QLatin1String("--config") || arg == QLatin1String("-c")) && i + 1 < args.size())
+            return args.at(i + 1);
+        if (arg.startsWith(QLatin1String("--config=")))
+            return arg.mid(9);
+    }
+    QString dir = QStandardPaths::writableLocation(QStandardPaths::ConfigLocation);
+    const QString org = QCoreApplication::organizationName();
+    if (!org.isEmpty())
+        dir += QLatin1Char('/') + org;
+    return dir + QLatin1Char('/') + QCoreApplication::applicationName() + QStringLiteral(".conf");
+}
+
 int main(int argc, char *argv[])
 {
     ensureWorkingDirectory();
@@ -436,6 +456,11 @@ int main(int argc, char *argv[])
     app.setWindowIcon(appIcon);
 
     SingleApplication singleApp;
+    const bool auxiliary = app.arguments().contains(QStringLiteral("--auxiliary"));
+    const bool headless = app.arguments().contains(QStringLiteral("--headless-events"));
+    // A live window still holds its socket. That start shows the warning below and does not sit on the life lock.
+    if (!auxiliary && !headless)
+        singleApp.probe();
     if (singleApp.isRunning()) {
         Context::init();
         initFileLogging();
@@ -454,6 +479,23 @@ int main(int argc, char *argv[])
         }, Qt::QueuedConnection);
         engine.load(url);
         return app.exec();
+    }
+
+    // The socket is free. A window that is still shutting down may still hold the settings file.
+    // Wait until that process is gone before opening the file. A dead process does not block.
+    QLockFile *lifeLock = nullptr;
+    if (!auxiliary && !headless) {
+        const QString cfg = startupConfigPath(app.arguments());
+        lifeLock = new QLockFile(QFileInfo(cfg).absolutePath() + QStringLiteral("/kvision-window.lock")); // kept for the life of the process
+        lifeLock->setStaleLockTime(0);
+        if (!lifeLock->tryLock(0)) {
+            qWarning() << "[Startup] waiting for the previous KVision window to finish.";
+            lifeLock->lock();
+        }
+    }
+    if (!windowMayOpenSettings(lifeLock && lifeLock->isLocked(), true, auxiliary, headless)) {
+        qWarning() << "[Startup] the previous KVision window still holds the settings lock.";
+        return 1;
     }
 
     Context::init();
@@ -493,18 +535,17 @@ int main(int argc, char *argv[])
         }
     }
 
-    // A window that is still shutting down (slow to exit) can have given up its single-instance socket while it still has the
-    // settings file open. A new start would then run alongside it, and whichever exits last writes its settings over the other's.
-    // This lock is taken for the whole life of the process (it is never released early, the system drops it when the process is
-    // gone), so a new start waits for the old one to be completely gone.
-    if (!Context::isAuxiliary() && !app.arguments().contains(QStringLiteral("--headless-events"))) {
-        const QString cfg = Context::config() ? Context::config()->fileName() : QSettings().fileName();
+    // Single-instance mode off: this lock is not needed, so a second window can start.
+    // Otherwise the lock stays held until this process is gone, and the socket starts listening now.
+    if (lifeLock) {
+        const QString cfg = Context::config() ? Context::config()->fileName() : startupConfigPath(app.arguments());
         QSettings lockSettings(cfg, QSettings::IniFormat);
-        if (lockSettings.value(QStringLiteral("singleApplication"), true).toBool()) {
-            auto *lifeLock = new QLockFile(QFileInfo(cfg).absolutePath() + QStringLiteral("/kvision-window.lock")); // intentionally never deleted
-            lifeLock->setStaleLockTime(0);
-            if (!lifeLock->tryLock(10000))
-                qWarning() << "[Startup] a previous KVision window is still shutting down after 10 s; starting anyway";
+        if (!lockSettings.value(QStringLiteral("singleApplication"), true).toBool()) {
+            lifeLock->unlock();
+            delete lifeLock;
+            lifeLock = nullptr;
+        } else {
+            singleApp.listen();
         }
     }
 

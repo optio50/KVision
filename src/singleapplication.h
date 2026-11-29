@@ -7,7 +7,6 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QCoreApplication>
-#include <QSettings>
 #ifdef Q_OS_UNIX
 #include <unistd.h>
 #include <sys/types.h>
@@ -26,34 +25,37 @@ public:
           m_socketName(QFileInfo(QCoreApplication::applicationFilePath()).fileName() + "-kvision-socket")
 #endif
     {
-        // Read configuration to check if single application mode is enabled
-        QSettings settings(QSettings().fileName(), QSettings::IniFormat);
-        bool singleAppEnabled = settings.value("singleApplication", true).toBool();
+    }
 
-        if (!singleAppEnabled || QCoreApplication::arguments().contains("--auxiliary")) {
+    // Looks for a live window. Does not open the settings file and does not listen yet.
+    void probe()
+    {
+        if (QCoreApplication::arguments().contains(QStringLiteral("--auxiliary"))) {
             m_running = false;
             return;
         }
-
-        // Try to connect to existing server to see if it's running
         QLocalSocket socket;
         socket.connectToServer(m_socketName);
         if (socket.waitForConnected(100)) {
-            // Connected! Another instance is running.
             m_running = true;
-            // Send the request to open a new window
-            // socket.write("openNewWindow");
-            // socket.waitForBytesWritten(1000);
             socket.disconnectFromServer();
-        } else {
-            // Not running. We are the first instance!
-            m_running = false;
-            // Clean up any left-over socket file from crash
-            QLocalServer::removeServer(m_socketName);
-            m_server = new QLocalServer(this);
-            connect(m_server, &QLocalServer::newConnection, this, &SingleApplication::handleNewConnection);
-            m_server->listen(m_socketName);
+            return;
         }
+        m_running = false;
+    }
+
+    // Becomes the single instance. Called only after the life lock is held and
+    // single-instance mode is on, so a shutting-down window is already gone.
+    void listen()
+    {
+        if (m_running || m_server)
+            return;
+        if (QCoreApplication::arguments().contains(QStringLiteral("--auxiliary")))
+            return;
+        QLocalServer::removeServer(m_socketName);
+        m_server = new QLocalServer(this);
+        connect(m_server, &QLocalServer::newConnection, this, &SingleApplication::handleNewConnection);
+        m_server->listen(m_socketName);
     }
 
     ~SingleApplication() {

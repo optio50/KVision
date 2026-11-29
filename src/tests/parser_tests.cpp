@@ -5,6 +5,7 @@
 #include "talkauth.h"
 #include "zoneauth.h"
 #include "facebuffer.h"
+#include "windowlock.h"
 #include "loginguard.h"
 #include "stallwatch.h"
 #include "hikvisionvca.h"
@@ -125,6 +126,22 @@ TEST(LoginGuard, Http403DoesNotRefuseTheLogin)
     EXPECT_FALSE(LoginGuard::isHttpAuthRefusal(404));
     EXPECT_FALSE(LoginGuard::isHttpAuthRefusal(200));
     EXPECT_FALSE(LoginGuard::isHttpAuthRefusal(0));
+}
+
+TEST(WindowLock, DoesNotOpenSettingsUntilTheOldWindowIsGone)
+{
+    // The previous window still holds the lock. Ten seconds does not make that go away.
+    EXPECT_FALSE(windowMayOpenSettings(false, true, false, false));
+    EXPECT_TRUE(lifeLockWaitGaveUp(false, 10000));
+
+    // The lock is ours, so the settings file may be opened.
+    EXPECT_TRUE(windowMayOpenSettings(true, true, false, false));
+    EXPECT_FALSE(lifeLockWaitGaveUp(true, 0));
+
+    // Single-instance mode off, an auxiliary window, and the background logger do not wait.
+    EXPECT_TRUE(windowMayOpenSettings(false, false, false, false));
+    EXPECT_TRUE(windowMayOpenSettings(false, true, true, false));
+    EXPECT_TRUE(windowMayOpenSettings(false, true, false, true));
 }
 
 TEST(FaceBuffer, KeepsALargeFacePictureOnce)
