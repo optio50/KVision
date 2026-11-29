@@ -208,6 +208,7 @@ set(PROJ_FILES
     src/zoneauth.h
     src/audioopen.h
     src/archiveaudio.h
+    src/diagnosepass.h
     src/facebuffer.h
     src/windowlock.h
     src/DownloadDialog.qml

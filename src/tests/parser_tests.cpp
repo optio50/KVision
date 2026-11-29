@@ -8,6 +8,7 @@
 #include "windowlock.h"
 #include "headlessevents.h"
 #include "singleinstance.h"
+#include "diagnosepass.h"
 #include "loginguard.h"
 #include "stallwatch.h"
 #include "hikvisionvca.h"
@@ -211,6 +212,44 @@ TEST(SingleInstance, ObeysTheConfigFile)
     EXPECT_TRUE(readSingleApplication(onPath));
     EXPECT_TRUE(readSingleApplication(barePath));
     EXPECT_FALSE(readSingleApplication(offPath));
+}
+
+TEST(DiagnosePassword, IsNotTakenFromTheCommandLine)
+{
+    // Live and archive expect address, channel, and user. A fourth word is the old password argument.
+    EXPECT_TRUE(diagnoseExtraPositional(4, 3));
+    EXPECT_EQ(diagnosePasswordSource(true, true, true, true), DiagnosePasswordSource::Refuse);
+    EXPECT_FALSE(diagnoseExtraPositional(3, 3));
+    EXPECT_EQ(diagnosePasswordSource(false, false, false, true), DiagnosePasswordSource::Prompt);
+
+    // Compression expects address and user.
+    EXPECT_TRUE(diagnoseExtraPositional(3, 2));
+    EXPECT_FALSE(diagnoseExtraPositional(2, 2));
+
+    EXPECT_TRUE(diagnosePasswordFileAllowed(0600));
+    EXPECT_TRUE(diagnosePasswordFileAllowed(0400));
+    EXPECT_FALSE(diagnosePasswordFileAllowed(0644));
+    EXPECT_FALSE(diagnosePasswordFileAllowed(0660));
+    EXPECT_FALSE(diagnosePasswordFileAllowed(0000));
+
+    EXPECT_EQ(diagnosePasswordSource(false, true, true, false), DiagnosePasswordSource::File);
+    EXPECT_EQ(diagnosePasswordSource(true, true, true, true), DiagnosePasswordSource::Refuse);
+    EXPECT_EQ(diagnosePasswordSource(false, true, false, true), DiagnosePasswordSource::Refuse);
+    EXPECT_EQ(diagnosePasswordSource(false, false, false, false), DiagnosePasswordSource::Refuse);
+
+    char arg0[] = "diagnose_live";
+    char arg1[] = "192.0.0.1";
+    char arg2[] = "1";
+    char arg3[] = "admin";
+    char arg4[] = "secret";
+    char *withPassword[] = {arg0, arg1, arg2, arg3, arg4};
+    const DiagnoseLaunch refused = diagnoseParseArgs(5, withPassword);
+    EXPECT_TRUE(diagnoseExtraPositional(static_cast<int>(refused.positionals.size()), 3));
+
+    char *withoutPassword[] = {arg0, arg1, arg2, arg3};
+    const DiagnoseLaunch accepted = diagnoseParseArgs(4, withoutPassword);
+    EXPECT_FALSE(diagnoseExtraPositional(static_cast<int>(accepted.positionals.size()), 3));
+    EXPECT_EQ(accepted.positionals.size(), 3u);
 }
 
 TEST(HeadlessLogger, DoesNotOpenStreamsTheFirstLoggerHolds)

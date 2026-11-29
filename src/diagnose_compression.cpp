@@ -3,6 +3,7 @@
 #include <iostream>
 #include <cstring>
 #include <vector>
+#include "diagnosepass.h"
 #include "hcnetsdk_compat.h"
 
 int main(int argc, char *argv[])
@@ -11,13 +12,20 @@ int main(int argc, char *argv[])
 
     std::cout << "=== DIAGNOSTYKA USTAWIEŃ ENKODOWANIA NVR ===" << std::endl;
 
-    if (argc < 4) {
-        std::cerr << "usage: diagnose_compression <ip> <user> <password>\n";
+    const DiagnoseLaunch launch = diagnoseParseArgs(argc, argv);
+    if (launch.missingFilePath || launch.positionals.size() < 2) {
+        std::cerr << "usage: diagnose_compression <ip> <user> [--password-file <path>]\n"
+                  << "The password is read from the terminal, or from a file readable only by its owner.\n";
         return 1;
     }
-    std::string ip = argv[1];
-    std::string user = argv[2];
-    std::string pass = argv[3];
+    std::string pass;
+    const char *passError = nullptr;
+    if (!diagnoseLoadPassword(launch, 2, &pass, &passError)) {
+        std::cerr << passError << "\n";
+        return 1;
+    }
+    std::string ip = launch.positionals[0];
+    std::string user = launch.positionals[1];
 
     std::cout << "[COMP] Rejestrator IP: " << ip << std::endl;
 

@@ -8,6 +8,7 @@
 #include <vector>
 #include <mutex>
 #include <atomic>
+#include "diagnosepass.h"
 #include "hcnetsdk_compat.h"
 
 // PlayM4 definitions
@@ -177,14 +178,21 @@ int main(int argc, char *argv[])
 
     std::cout << "=== DIAGNOSTYKA AUDIO REJESTRATORA HIKVISION ===" << std::endl;
 
-    if (argc < 5) {
-        std::cerr << "usage: diagnose_archive <ip> <channel> <user> <password>\n";
+    const DiagnoseLaunch launch = diagnoseParseArgs(argc, argv);
+    if (launch.missingFilePath || launch.positionals.size() < 3) {
+        std::cerr << "usage: diagnose_archive <ip> <channel> <user> [--password-file <path>]\n"
+                  << "The password is read from the terminal, or from a file readable only by its owner.\n";
         return 1;
     }
-    std::string ip = argv[1];
-    int testChannel = std::atoi(argv[2]);
-    std::string user = argv[3];
-    std::string pass = argv[4];
+    std::string pass;
+    const char *passError = nullptr;
+    if (!diagnoseLoadPassword(launch, 3, &pass, &passError)) {
+        std::cerr << passError << "\n";
+        return 1;
+    }
+    std::string ip = launch.positionals[0];
+    int testChannel = std::atoi(launch.positionals[1].c_str());
+    std::string user = launch.positionals[2];
 
     std::cout << "[DIAGNOSE] Rejestrator IP: " << ip << std::endl;
     std::cout << "[DIAGNOSE] Testowany kanał logiczny: " << testChannel << std::endl;
