@@ -2,6 +2,7 @@
 #include "eventlog.h"
 #include "eventstream.h"
 #include "statuslogin.h"
+#include "talkauth.h"
 #include "loginguard.h"
 #include "stallwatch.h"
 #include "hikvisionvca.h"
@@ -121,6 +122,20 @@ TEST(LoginGuard, Http403DoesNotRefuseTheLogin)
     EXPECT_FALSE(LoginGuard::isHttpAuthRefusal(404));
     EXPECT_FALSE(LoginGuard::isHttpAuthRefusal(200));
     EXPECT_FALSE(LoginGuard::isHttpAuthRefusal(0));
+}
+
+TEST(TalkAuth, DoesNotSendARefusedPasswordAgain)
+{
+    // First challenge, password not refused yet: send it once.
+    EXPECT_TRUE(talkShouldSendPassword(false, false));
+    // The camera asked again on this reply. Do not send it a second time.
+    EXPECT_FALSE(talkShouldSendPassword(false, true));
+    // Already refused, including when talk is opened again.
+    EXPECT_FALSE(talkShouldSendPassword(true, false));
+    EXPECT_FALSE(talkShouldSendPassword(true, true));
+    // A 401 records the refusal. A 403 does not.
+    EXPECT_TRUE(LoginGuard::isHttpAuthRefusal(401));
+    EXPECT_FALSE(LoginGuard::isHttpAuthRefusal(403));
 }
 
 TEST(LoginGuard, SdkAuthFailures)

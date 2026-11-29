@@ -1,4 +1,6 @@
 #include "hikvisiontalk.h"
+#include "loginguard.h"
+#include "talkauth.h"
 
 #include <QAudioDeviceInfo>
 #include <QAudioFormat>
@@ -34,6 +36,24 @@ void CALLBACK talkReceiveCallback(LONG, char *, DWORD, BYTE, void *)
     // Audio coming back from the camera is not played; the normal live stream carries it.
     // It is only counted, as proof that the camera really opened a talk session.
     ++g_talkReturnedPackets;
+}
+
+// A 401, or a second challenge that was aborted, records the refusal. The
+// warning is printed once, when talk is the call that finds it out. A later
+// open does not send the password and does not print again.
+bool noteTalkRefusal(QNetworkReply *reply, const QString &ip, const QString &user, const QString &pass)
+{
+    const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+    const bool secondChallenge = reply->property("talkRefused").toBool();
+    const bool httpRefusal = LoginGuard::isHttpAuthRefusal(status)
+        || reply->error() == QNetworkReply::AuthenticationRequiredError;
+    if (!secondChallenge && !httpRefusal)
+        return false;
+    if (!LoginGuard::instance().isRefused(ip, user, pass)) {
+        LoginGuard::instance().refuse(ip, user, pass);
+        qWarning() << "[Talk]" << ip << "refused the password. Not sending it again.";
+    }
+    return true;
 }
 
 } // namespace
@@ -505,10 +525,22 @@ const char *kTalkChannelPath = "/ISAPI/System/TwoWayAudio/channels/1";
 QNetworkReply *HikvisionTalk::sendTalkRequest(const QByteArray &verb, const QString &ip, int httpPort,
                                               const QString &user, const QString &pass, const QByteArray &body)
 {
+    const QString host = ip.section(QLatin1Char(':'), 0, 0).trimmed();
+    if (host.isEmpty() || user.trimmed().isEmpty() || pass.isEmpty())
+        return nullptr;
+    if (!talkShouldSendPassword(LoginGuard::instance().isRefused(host, user, pass), false))
+        return nullptr;
     if (!m_net) {
         m_net = new QNetworkAccessManager(this);
         connect(m_net, &QNetworkAccessManager::authenticationRequired, this,
                 [](QNetworkReply *reply, QAuthenticator *auth) {
+            // One attempt only. A second challenge with the same password can lock the camera.
+            if (!talkShouldSendPassword(false, reply->property("authTried").toBool())) {
+                reply->setProperty("talkRefused", true);
+                reply->abort();
+                return;
+            }
+            reply->setProperty("authTried", true);
             // Credentials travel on the reply so concurrent requests to different cameras cannot mix.
             auth->setUser(reply->property("talkUser").toString());
             auth->setPassword(reply->property("talkPass").toString());
@@ -516,7 +548,7 @@ QNetworkReply *HikvisionTalk::sendTalkRequest(const QByteArray &verb, const QStr
     }
     QUrl url;
     url.setScheme(QStringLiteral("http"));
-    url.setHost(ip.section(QLatin1Char(':'), 0, 0).trimmed());
+    url.setHost(host);
     url.setPort(httpPort > 0 ? httpPort : 80);
     url.setPath(QString::fromLatin1(kTalkChannelPath));
 
@@ -534,7 +566,12 @@ QNetworkReply *HikvisionTalk::sendTalkRequest(const QByteArray &verb, const QStr
 void HikvisionTalk::loadSpeakerVolume(const QString &ip, int httpPort, const QString &user, const QString &pass)
 {
     QNetworkReply *reply = sendTalkRequest("GET", ip, httpPort, user, pass);
-    connect(reply, &QNetworkReply::finished, this, [this, reply, ip]() {
+    if (!reply) {
+        emit speakerVolumeLoaded(ip, -1);
+        return;
+    }
+    connect(reply, &QNetworkReply::finished, this, [this, reply, ip, user, pass]() {
+        const bool refused = noteTalkRefusal(reply, ip, user, pass);
         int volume = -1;
         if (reply->error() == QNetworkReply::NoError) {
             const QString xml = QString::fromUtf8(reply->readAll());
@@ -542,7 +579,7 @@ void HikvisionTalk::loadSpeakerVolume(const QString &ip, int httpPort, const QSt
                 QRegularExpression(QStringLiteral("<speakerVolume>(\\d+)</speakerVolume>")).match(xml);
             if (m.hasMatch())
                 volume = m.captured(1).toInt();
-        } else {
+        } else if (!refused) {
             qWarning() << "[Talk] Reading the speaker volume failed:" << reply->errorString();
         }
         reply->deleteLater();
@@ -555,10 +592,19 @@ void HikvisionTalk::saveSpeakerVolume(const QString &ip, int httpPort, const QSt
     volume = std::max(0, std::min(100, volume));
     // Read the camera's current two-way audio settings first and change only speakerVolume.
     QNetworkReply *get = sendTalkRequest("GET", ip, httpPort, user, pass);
+    if (!get) {
+        emit speakerVolumeSaved(ip, false, volume);
+        return;
+    }
     connect(get, &QNetworkReply::finished, this, [this, get, ip, httpPort, user, pass, volume]() {
+        const bool refused = noteTalkRefusal(get, ip, user, pass);
         const QByteArray xml = get->readAll();
         const bool readOk = get->error() == QNetworkReply::NoError;
         get->deleteLater();
+        if (refused) {
+            emit speakerVolumeSaved(ip, false, volume);
+            return;
+        }
         static const QRegularExpression volRx(QStringLiteral("<speakerVolume>\\d+</speakerVolume>"));
         const QString text = QString::fromUtf8(xml);
         if (!readOk || !volRx.match(text).hasMatch()) {
@@ -569,10 +615,15 @@ void HikvisionTalk::saveSpeakerVolume(const QString &ip, int httpPort, const QSt
         QString updated = text;
         updated.replace(volRx, QStringLiteral("<speakerVolume>%1</speakerVolume>").arg(volume));
         QNetworkReply *put = sendTalkRequest("PUT", ip, httpPort, user, pass, updated.toUtf8());
-        connect(put, &QNetworkReply::finished, this, [this, put, ip, volume]() {
-            const bool ok = put->error() == QNetworkReply::NoError
+        if (!put) {
+            emit speakerVolumeSaved(ip, false, volume);
+            return;
+        }
+        connect(put, &QNetworkReply::finished, this, [this, put, ip, user, pass, volume]() {
+            const bool refused = noteTalkRefusal(put, ip, user, pass);
+            const bool ok = !refused && put->error() == QNetworkReply::NoError
                             && QString::fromUtf8(put->readAll()).contains(QStringLiteral("<statusString>OK</statusString>"));
-            if (!ok)
+            if (!ok && !refused)
                 qWarning() << "[Talk] Saving the speaker volume failed:" << put->errorString();
             put->deleteLater();
             emit speakerVolumeSaved(ip, ok, volume);
