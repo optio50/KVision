@@ -589,7 +589,10 @@ void NvrStatusWorker::run()
             // A login opened while the network was still coming up stays cached, and Check now
             // keeps using it. Drop that login and try once more. "Not supported" fails again.
             if (lUserID >= 0 && !gotWorkState && workStateError != NET_DVR_NOSUPPORT) {
-                qWarning() << "[NvrStatus]" << ip << "status read failed, SDK error" << workStateError << ", trying a new login";
+                if (workStateError == NET_DVR_NETWORK_RECV_TIMEOUT)
+                    qWarning() << "[NvrStatus]" << ip << "status reply timed out, logging in again";
+                else
+                    qWarning() << "[NvrStatus]" << ip << "status read failed, SDK error" << workStateError << ", trying a new login";
                 HikvisionManager::instance()->logout(ip);
                 readWork();
             }
@@ -619,10 +622,17 @@ void NvrStatusWorker::run()
             // The login already succeeded, so the device is online. A one- or two-channel
             // camera stays off the red button when this read fails. A larger recorder still alarms.
             const bool cameraHasNoRecorderPage = workStateError == NET_DVR_NOSUPPORT || standaloneCamera;
-            if (cameraHasNoRecorderPage && workStateError != NET_DVR_NOSUPPORT)
-                qWarning() << "[NvrStatus]" << ip << "camera is online, status read failed, SDK error" << workStateError;
+            if (cameraHasNoRecorderPage && workStateError != NET_DVR_NOSUPPORT) {
+                if (workStateError == NET_DVR_NETWORK_RECV_TIMEOUT)
+                    qWarning() << "[NvrStatus]" << ip << "camera is online, status reply timed out";
+                else
+                    qWarning() << "[NvrStatus]" << ip << "camera is online, status read failed, SDK error" << workStateError;
+            }
             if (!cameraHasNoRecorderPage && checkOffline) {
-                qWarning() << "[NvrStatus]" << ip << "work state failed, SDK error" << workStateError;
+                if (workStateError == NET_DVR_NETWORK_RECV_TIMEOUT)
+                    qWarning() << "[NvrStatus]" << ip << "status reply timed out";
+                else
+                    qWarning() << "[NvrStatus]" << ip << "work state failed, SDK error" << workStateError;
                 QVariantMap err;
                 err["recorderName"] = name;
                 err["recorderIp"] = ip;

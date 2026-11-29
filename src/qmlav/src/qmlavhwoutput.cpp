@@ -3,6 +3,9 @@
 #if defined(__linux__) && !defined(__ANDROID__)
 #include <va/va_x11.h>
 
+#include <atomic>
+#include <cstdio>
+
 extern "C" {
     #include <libavutil/hwcontext_vaapi.h>
 }
@@ -156,8 +159,13 @@ QVariant QmlAVHWOutput_VAAPI_GLX::handle(const AVFramePtr &avFrame)
                                0, 0, avFrame->width, avFrame->height,
                                nullptr, 0, VA_FRAME_PICTURE | VA_SRC_BT601);
     if (status != VA_STATUS_SUCCESS) {
-        if (!m_handleFailed)
-            logWarning() << "vaPutSurface() failed: 0x" << QmlAV::Hex << status;
+        // One line for every tile. The driver gave no reason, and each tile
+        // then opens again on the processor.
+        static std::atomic<bool> announced{false};
+        if (!announced.exchange(true)) {
+            std::fprintf(stderr, "Live pictures stayed on the processor. "
+                                 "The graphics chip would not hand a frame to the window.\n");
+        }
         m_handleFailed = true;
         return {};
     }
