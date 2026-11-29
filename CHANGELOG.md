@@ -7,6 +7,9 @@ All notable changes to this project will be documented in this file.
 ### Changed
 * **Backup all cameras lists one camera per line.** When the batch finishes, the backup panel lists every camera on its own line: its name, its address, then whether it was successful. A camera that did not save is shown in red, with a short reason in place of that note.
 
+### Removed
+* **Unstick event detection.** Camera Tools no longer has the control that switched a camera's Surveillance Center notification off and back on.
+
 ## [3.10.0] - 28 Nov 2026
 
 ### Added

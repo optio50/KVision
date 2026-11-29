@@ -6,8 +6,8 @@ import CCTV_Viewer.Hikvision 1.0
 import CCTV_Viewer.Utils 1.0
 import CCTV_Viewer.Themes 1.0
 
-// The camera tools: save and restore a camera's own configuration, and the troubleshooting action.
-// Anything declared inside this item is shown between the two (the Setup check box goes there).
+// The camera tools: save and restore a camera's own configuration.
+// Anything declared inside this item is shown at the end (the Setup check box goes there).
 ColumnLayout {
     id: rootPanel
 
@@ -16,77 +16,6 @@ ColumnLayout {
 
     default property alias betweenItems: betweenColumn.data
 
-
-    // Flat camera list for the "Unstick event detection" tool.
-    // Each entry: { name, ip, httpPort, user, pass, channelId }
-    property var unstickCameraModel: []
-    property bool unstickBusy: false
-    property string unstickLabel: ""
-
-    // Builds one entry per camera: a camera on its own (one or two lenses) stays one device,
-    // and an NVR expands to one entry per channel. Standalone names are A–Z; NVR rows follow by channel.
-    function buildUnstickCameraModel() {
-        var standalone = [];
-        var nvrRows = [];
-        try {
-            var recs = rootWindow.hikvisionRecordersJson ? JSON.parse(rootWindow.hikvisionRecordersJson) : [];
-            for (var i = 0; i < recs.length; i++) {
-                var rec = recs[i];
-                var ip = rec.ip;
-                var httpP = parseInt(rec.httpPort) || (rec.port == 8000 ? 80 : rec.port) || 80;
-                var user = rec.username || "";
-                var pass = rec.password || "";
-                var cams = rec.cameras || [];
-                var recLabel = rec.name ? rec.name + " (" + ip + ")" : ip;
-                if (cams.length <= 2) {
-                    if (cams.length <= 1) {
-                        standalone.push({
-                            name: recLabel,
-                            ip: ip,
-                            httpPort: httpP,
-                            user: user,
-                            pass: pass,
-                            channelId: cams.length === 1 ? cams[0].channelId : 1,
-                            standalone: true,
-                            channel: 0
-                        });
-                    } else {
-                        // Both lenses stay selectable. They sort with the other standalone cameras, by the name shown.
-                        for (var d = 0; d < cams.length; d++) {
-                            standalone.push({
-                                name: recLabel + " - " + (cams[d].customName || cams[d].name || ("Channel " + cams[d].channelId)),
-                                ip: ip,
-                                httpPort: httpP,
-                                user: user,
-                                pass: pass,
-                                channelId: cams[d].channelId,
-                                standalone: true,
-                                channel: 0
-                            });
-                        }
-                    }
-                } else {
-                    for (var j = 0; j < cams.length; j++) {
-                        nvrRows.push({
-                            name: recLabel + " - " + (cams[j].customName || cams[j].name || ("Channel " + cams[j].channelId)),
-                            ip: ip,
-                            httpPort: httpP,
-                            user: user,
-                            pass: pass,
-                            channelId: cams[j].channelId,
-                            standalone: false,
-                            channel: Utils.channelNumber(cams[j])
-                        });
-                    }
-                }
-            }
-        } catch (e) {
-            console.log("[Hikvision QML] buildUnstickCameraModel failed:", e);
-        }
-        standalone.sort(Utils.compareCameraChoice);
-        nvrRows.sort(Utils.compareCameraChoice);
-        unstickCameraModel = standalone.concat(nvrRows);
-    }
 
     Component {
         id: cameraSettingsComponent
@@ -99,34 +28,13 @@ ColumnLayout {
     }
 
     Component.onCompleted: {
-        buildUnstickCameraModel();
         HikvisionBackup.loadCameras(rootWindow.hikvisionRecordersJson || "[]", Context.config.fileName);
     }
 
     Connections {
         target: rootWindow
         function onHikvisionRecordersJsonChanged() {
-            rootPanel.buildUnstickCameraModel();
             HikvisionBackup.loadCameras(rootWindow.hikvisionRecordersJson || "[]", Context.config.fileName);
-        }
-    }
-
-    Connections {
-        target: HikvisionManager
-
-        function onUnstickProgress(label, text) {
-            if (label !== rootPanel.unstickLabel) return;
-            rootWindow.showNotice(qsTr("Unsticking...") + "\n" + label + "\n" + text, "#00f5d4", 0);
-        }
-
-        function onUnstickFinished(label, result) {
-            if (label !== rootPanel.unstickLabel) return;
-            rootPanel.unstickBusy = false;
-            if (result.indexOf("ok") === 0) {
-                rootWindow.showNotice(qsTr("Done — event push restored") + "\n" + label + "\n" + result, "#00ff66", 6000);
-            } else {
-                rootWindow.showNotice(label + "\n" + result, "#ff3333", 10000);
-            }
         }
     }
 
@@ -1571,145 +1479,6 @@ ColumnLayout {
         id: betweenColumn
         Layout.fillWidth: true
         spacing: 12
-    }
-
-    // ── Troubleshooting: unstick a wedged event-detection push ──────────────────────
-    Frame {
-        Layout.fillWidth: true
-        background: Rectangle {
-            color: "#1c242c"
-            radius: 6
-            border.color: "#2a3540"
-            border.width: 1
-        }
-
-        ColumnLayout {
-            width: parent.width
-            spacing: 8
-
-            Text {
-                text: qsTr("Troubleshooting")
-                color: "white"
-                font.pixelSize: 13
-                font.bold: true
-                Layout.fillWidth: true
-            }
-
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: 8
-
-                ComboBox {
-                    id: unstickCameraCombo
-                    Layout.fillWidth: true
-                    model: rootPanel.unstickCameraModel
-                    textRole: "name"
-
-                    background: Rectangle {
-                        implicitHeight: 32
-                        color: "#0f151b"
-                        border.color: unstickCameraCombo.activeFocus ? "#ff7a00" : "#2a3540"
-                        border.width: 1
-                        radius: 4
-                    }
-
-                    contentItem: Text {
-                        text: unstickCameraCombo.displayText
-                        color: "white"
-                        font.pixelSize: 11
-                        verticalAlignment: Text.AlignVCenter
-                        leftPadding: 10
-                    }
-
-                    delegate: ItemDelegate {
-                        width: unstickCameraCombo.width
-                        height: 32
-                        contentItem: Text {
-                            text: modelData.name
-                            color: hovered ? "#ff7a00" : "white"
-                            font.pixelSize: 11
-                            verticalAlignment: Text.AlignVCenter
-                            leftPadding: 10
-                        }
-                        background: Rectangle {
-                            color: hovered ? "#2a3540" : "transparent"
-                            border.color: hovered ? "#ff7a00" : "transparent"
-                            border.width: 1
-                            radius: 4
-                        }
-                    }
-
-                    popup: Popup {
-                        y: unstickCameraCombo.height + 2
-                        width: unstickCameraCombo.width
-                        implicitHeight: Math.min(320, unstickCameraCombo.popup.visible ? contentItem.implicitHeight : 0)
-                        padding: 4
-
-                        contentItem: ListView {
-                            clip: true
-                            implicitHeight: contentHeight
-                            model: unstickCameraCombo.popup.visible ? unstickCameraCombo.delegateModel : null
-                            currentIndex: unstickCameraCombo.highlightedIndex
-                        }
-
-                        background: Rectangle {
-                            color: "#0f151b"
-                            border.color: "#ff7a00"
-                            border.width: 1
-                            radius: 6
-                        }
-                    }
-                }
-
-                Button {
-                    id: unstickBtn
-                    text: qsTr("Unstick event detection")
-                    enabled: !rootPanel.unstickBusy
-                    Layout.fillHeight: true
-
-                    contentItem: Text {
-                        text: unstickBtn.text
-                        font.bold: true
-                        color: "white"
-                        horizontalAlignment: Text.AlignHCenter
-                        verticalAlignment: Text.AlignVCenter
-                    }
-
-                    background: Rectangle {
-                        color: unstickBtn.pressed ? "#d66600" : (unstickBtn.hovered ? "#ff8c00" : "#ff7a00")
-                        radius: 4
-                    }
-
-                    onClicked: {
-                        var sel = (unstickCameraCombo.currentIndex >= 0)
-                                  ? rootPanel.unstickCameraModel[unstickCameraCombo.currentIndex]
-                                  : null;
-                        if (!sel) {
-                            rootPanel.statusColor = "#ff3333";
-                            rootPanel.statusMessage = qsTr("Select a camera first");
-                            return;
-                        }
-                        rootPanel.unstickBusy = true;
-                        rootPanel.unstickLabel = sel.name;
-                        rootWindow.showNotice(qsTr("Unsticking...") + "\n" + sel.name, "#00f5d4", 0);
-                        HikvisionManager.unstickEventDetectionAsync(sel.ip, sel.httpPort, sel.user, sel.pass, sel.channelId, sel.name);
-                    }
-
-                    ToolTip.delay: Compact.toolTipDelay
-                    ToolTip.timeout: Compact.toolTipTimeout
-                    ToolTip.visible: unstickBtn.hovered
-                    ToolTip.text: qsTr("Unstick event detection")
-                }
-            }
-
-            Text {
-                text: qsTr("Undoes the \"event push to a channel\" setting that can wedge after camera reinstallation or network issues. Requires Hikvision firmware version supporting this feature.")
-                color: "#8898a6"
-                font.pixelSize: 9
-                wrapMode: Text.Wrap
-                Layout.fillWidth: true
-            }
-        }
     }
 
     ConfirmDialog {
