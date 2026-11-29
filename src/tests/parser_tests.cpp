@@ -144,6 +144,20 @@ TEST(WindowLock, DoesNotOpenSettingsUntilTheOldWindowIsGone)
     EXPECT_TRUE(windowMayOpenSettings(false, true, false, true));
 }
 
+TEST(WindowLock, DoesNotOpenEventStreamsWithoutTheLock)
+{
+    // One hundred milliseconds without the lock is a give-up.
+    EXPECT_TRUE(eventLockWaitGaveUp(false, 100));
+    EXPECT_FALSE(eventLockWaitGaveUp(true, 0));
+
+    // A normal window opens detection streams only after it holds the lock.
+    EXPECT_FALSE(windowMayOpenEventStreams(false, false));
+    EXPECT_TRUE(windowMayOpenEventStreams(true, false));
+
+    // An auxiliary window does not take this lock.
+    EXPECT_TRUE(windowMayOpenEventStreams(false, true));
+}
+
 TEST(FaceBuffer, KeepsALargeFacePictureOnce)
 {
     const int jsonEnd = 380;

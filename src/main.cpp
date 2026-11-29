@@ -556,8 +556,14 @@ int main(int argc, char *argv[])
         const QString cfg = Context::config() ? Context::config()->fileName() : QSettings().fileName();
         uiLock.reset(new QLockFile(EventService::lockPath(QFileInfo(cfg).absolutePath())));
         uiLock->setStaleLockTime(0); // a lock is stale as soon as its process is gone
-        if (!uiLock->tryLock(100))
-            qWarning() << "[Events] could not take the UI lock; the background logger may keep logging alongside the window";
+        if (!uiLock->tryLock(0)) {
+            qWarning() << "[Events] waiting for the event-stream lock.";
+            uiLock->lock();
+        }
+    }
+    if (!windowMayOpenEventStreams(uiLock && uiLock->isLocked(), Context::isAuxiliary())) {
+        qWarning() << "[Events] could not take the event-stream lock.";
+        return 1;
     }
 
     QQmlApplicationEngine engine;

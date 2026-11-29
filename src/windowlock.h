@@ -18,4 +18,20 @@ inline bool lifeLockWaitGaveUp(bool gotLock, int waitedMs)
     return !gotLock;
 }
 
+// One hundred milliseconds without the event-stream lock is still a give-up.
+inline bool eventLockWaitGaveUp(bool gotLock, int waitedMs)
+{
+    (void)waitedMs;
+    return !gotLock;
+}
+
+// A normal window opens detection streams only after it holds the lock.
+// An auxiliary window does not take this lock.
+inline bool windowMayOpenEventStreams(bool eventLockHeld, bool auxiliary)
+{
+    if (auxiliary)
+        return true;
+    return eventLockHeld;
+}
+
 #endif
