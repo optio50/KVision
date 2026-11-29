@@ -31,6 +31,7 @@ extern "C" {
 #include "thumbnailprovider.h"
 #include "context.h"
 #include "stallwatch.h"
+#include "playheadhold.h"
 #include "hwdecode.h"
 #include "recordersecrets.h"
 #include "eventfilter.h"
@@ -251,6 +252,11 @@ void registerQmlTypes()
                                          []([[maybe_unused]] QQmlEngine *engine,
                                             [[maybe_unused]] QJSEngine *scriptEngine) -> QObject * {
         return new StallWatch();
+    });
+    qmlRegisterSingletonType<PlayheadHold>("CCTV_Viewer.Core", 1, 0, "PlayheadHold",
+                                           []([[maybe_unused]] QQmlEngine *engine,
+                                              [[maybe_unused]] QJSEngine *scriptEngine) -> QObject * {
+        return new PlayheadHold();
     });
     qmlRegisterSingletonType<RecorderSecrets>("CCTV_Viewer.Core", 1, 0, "RecorderSecrets",
                                               []([[maybe_unused]] QQmlEngine *engine,

@@ -202,6 +202,7 @@ set(PROJ_FILES
     src/systemstats.cpp src/systemstats.h
     src/nvrstatusmanager.cpp src/nvrstatusmanager.h
     src/statuslogin.h
+    src/playheadhold.h
     src/DownloadDialog.qml
     src/NvrStatusDialog.qml
     ${RESOURCES}

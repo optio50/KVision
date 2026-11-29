@@ -1,6 +1,7 @@
 #include "archiveaudio.h"
 #include "archiveframe.h"
 #include "playctrlaudio.h"
+#include "playheadhold.h"
 #include "stallwatch.h"
 
 #include <gtest/gtest.h>
@@ -40,6 +41,24 @@ TEST(ArchiveFrame, LateFrameIsDroppedAndASeekIsShown)
     EXPECT_TRUE(archiveFrameShouldShow(1, 5000, 1000));
     EXPECT_TRUE(archiveFrameShouldShow(1, -1, 1000));
     EXPECT_TRUE(archiveFrameShouldShow(-2, 5000, 4900));
+}
+
+TEST(PlayheadHold, KeepsTheTargetUntilTheFrameArrives)
+{
+    const qint64 target = 1700000000000LL;
+    // Two seconds behind, and two seconds ahead: the picture from before the seek.
+    // The playhead stays, and this clock is not a time to move the other tiles.
+    EXPECT_FALSE(frameReachesPlayheadHold(target - 2000, target));
+    EXPECT_FALSE(frameReachesPlayheadHold(target + 2000, target));
+    // The frame has reached the target. The hold can clear.
+    EXPECT_TRUE(frameReachesPlayheadHold(target - 1000, target));
+    EXPECT_TRUE(frameReachesPlayheadHold(target + 500, target));
+    EXPECT_TRUE(frameReachesPlayheadHold(target, target));
+    // No seek is held, so the frame clock is the playhead.
+    EXPECT_TRUE(frameReachesPlayheadHold(target - 5000, 0));
+    // No frame yet.
+    EXPECT_FALSE(frameReachesPlayheadHold(0, target));
+    EXPECT_FALSE(frameReachesPlayheadHold(-1, target));
 }
 
 TEST(StallWatch, OneTileDoesNotChangeAnother)

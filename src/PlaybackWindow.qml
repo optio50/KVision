@@ -981,8 +981,9 @@ Window {
         repeat: true
         onTriggered: {
             var lead = mouseArea.isDraggingPlayhead ? null : leadPlayback()
-            var leadIsStale = lead && playheadHoldMs > 0 && Math.abs(lead.ms - playheadHoldMs) > 2500
-            if (lead && lead.ms > 0 && !leadIsStale) {
+            // The picture from before the seek stays up for a few frames. Its clock
+            // is close to the target and must not move the playhead or the other tiles.
+            if (lead && lead.ms > 0 && PlayheadHold.reached(lead.ms, playheadHoldMs)) {
                 notePlayhead(lead.ms)
                 alignTilesToPlayhead(lead.ms, lead.index)
             } else if (!mouseArea.isDraggingPlayhead && !(playheadHoldMs > 0)) {
@@ -1391,7 +1392,7 @@ Window {
     function notePlayhead(ms) {
         if (!(ms > 0))
             return
-        if (playheadHoldMs > 0 && Math.abs(ms - playheadHoldMs) > 2500)
+        if (!PlayheadHold.reached(ms, playheadHoldMs))
             return
         playheadHoldMs = 0
         var frameDay = new Date(ms)
