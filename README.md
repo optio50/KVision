@@ -90,6 +90,11 @@ Starting point: [Arkanista/KVision](https://github.com/Arkanista/KVision) releas
 - Merged cells for Panovision cameras work, including resizing and swapping them (they did not work in upstream).
 - Per-tile fullscreen badge, channel resolution badge, info badges that hide when idle, and grids up to 18x18.
 
+**Public lists and Watch TV**
+
+- **Public lists** (Settings) shows a JSON list of public cameras on a 2 by 2 layout named Public list, four at a time. Maryland, California, and Texas highways are already in the menu. Those cameras are not added to Recorders.
+- **Watch TV** on one tile: right-click a tile and choose Watch TV. That tile lists free-TV groups, and a channel plays there only. The other tiles stay on their cameras. The entry stays out of the menu without an internet connection.
+
 **Recorders**
 
 - **Generate Grid** button on recorder cards, and thumbnails that reject corrupt or flat frames.
@@ -178,6 +183,11 @@ The same changes as the list above, in more detail. The original application alr
 - **Overlay text from MQTT:** an optional feature in the settings that puts a value from an MQTT broker (an outside temperature, for instance) into a camera's on-screen text overlay and refreshes it every few minutes, in Celsius or Fahrenheit. It is off by default, writes only the text of the one overlay slot you choose, and works while KVision is running. The camera needs a character overlay setting; if the slot you choose is not set up, KVision creates it (or switches it on), and its old text is replaced. A *Remove from camera* button takes the overlay off the camera again. Plain MQTT (no TLS) is supported.
 - **Temporary grids:** the 1x1, 2x2 and similar buttons on the top bar open a temporary grid to look at a few cameras. It is never saved and is not in your layout list. Click one of your saved layouts to leave it, and it goes away. Click the same grid button again, or another size, to reuse it.
 - **Audio:** per-camera mute and volume controls are restored.
+
+### Public lists and Watch TV
+
+- **Public lists:** Settings has a Public lists tab. A new install already has Maryland highways, California highways, and Texas highways. Pick one, then **Read list** or **Show on the wall**. The cameras fill a 2 by 2 layout named Public list, four at a time, with Previous, Next, and a page list. Choosing another list starts on page 1. The cameras stay on that layout and are not added to Recorders. A list that has been read is kept on this computer; **Update from the website** reads it again. You can paste another public JSON address. An address may include a username and password. A camera or recorder on this network is not part of these lists. California is read from the highway department's camera pages. Texas skips still pictures, and each video needs a short ticket that expires; showing the page again starts it.
+- **Watch TV on a tile:** right-click a tile and choose **Watch TV**. That tile lists the usual free-TV groups, such as News, Sports, and Movies. Pick a channel and it plays on that tile. The other tiles stay on their cameras. **Camera** or **Close TV** puts the tile back. The channel address is read when you pick the channel and is not saved with the layout. The channel can include its commercials. The tile asks for one lighter picture instead of every size the channel offers. The TV has its own volume, starting at half; the cameras keep the volume saved on the layout. The volume bar hides after a few seconds and comes back when the pointer is over the picture. Without a public internet connection the Watch TV entry is not in the menu. A VPN that leaves the United States can keep the guide from loading.
 
 ### Playback
 
