@@ -24,7 +24,9 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 * **Leaving a Watch TV channel can interrupt a wait.** A channel whose sound timestamp runs long no longer holds the window when you leave it.
+* **Choosing another public list starts on page 1.** The page number belonged to the previous list, so California could show page 75 of 4. A page past the end of the list that was just read also returns to page 1.
 * **Public lists opens ready for another list.** The name and address boxes are empty when a list such as Maryland highways is already saved. That list stays in the menu. The add button names the next built-in list that is not saved yet.
+* **Maryland, California, and Texas highways start in Public lists.** A new install already has those three lists. An install that is missing one of them receives it once. Removing a list after that leaves it removed.
 * **A refused public stream no longer locks the window.** Nine cameras starting together, and a web address that answered 403 being opened again every second, held the display. The wall shows four cameras, one after another. A refused web address stays stopped.
 
 ### Removed

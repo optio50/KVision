@@ -490,15 +490,48 @@ ApplicationWindow {
         } catch (e) {
             lists = [];
         }
-        if (!lists || lists.length === 0) {
-            lists = [{ name: "Maryland highways", url: PublicListCatalog.marylandUrl() }];
-        }
+        if (!lists || !lists.length)
+            lists = [];
+        else
+            lists = lists.slice();
+        // A new install, and an install that has not received these yet, gets the
+        // three highway lists. After that, removing one leaves it removed.
+        var builtinsSeeded = Context.readSetting("PublicLists", "builtinsSeeded", false) === true;
+        if (!builtinsSeeded)
+            lists = withBuiltInPublicLists(lists);
         publicLists = lists;
         var active = parseInt(Context.readSetting("PublicLists", "active", 0));
         if (isNaN(active) || active < 0 || active >= lists.length)
             active = 0;
         publicActive = active;
+        if (!builtinsSeeded)
+            Context.writeSetting("PublicLists", "builtinsSeeded", true);
         savePublicLists();
+    }
+
+    function builtInPublicLists() {
+        return [
+            { name: "Maryland highways", url: PublicListCatalog.marylandUrl() },
+            { name: "California highways", url: PublicListCatalog.californiaUrl() },
+            { name: "Texas highways", url: PublicListCatalog.texasUrl() }
+        ];
+    }
+
+    function withBuiltInPublicLists(lists) {
+        var builtins = builtInPublicLists();
+        for (var b = 0; b < builtins.length; ++b) {
+            var url = builtins[b].url;
+            var found = false;
+            for (var i = 0; i < lists.length; ++i) {
+                if (lists[i] && String(lists[i].url || "") === url) {
+                    found = true;
+                    break;
+                }
+            }
+            if (!found)
+                lists.push(builtins[b]);
+        }
+        return lists;
     }
 
     function savePublicLists() {
@@ -532,8 +565,18 @@ ApplicationWindow {
             return;
         var previousUrl = publicListUrl(currentPublicList());
         publicActive = index;
-        if (publicListUrl(currentPublicList()) !== previousUrl)
+        if (publicListUrl(currentPublicList()) !== previousUrl) {
             publicRegion = "";
+            // The page number belongs to the list that was open. Page 75 of Texas
+            // is not a page of California.
+            publicPage = 1;
+            publicPageCount = 0;
+            publicCameras = [];
+            publicRegions = [];
+            publicListBody = "";
+            publicLoadedUrl = "";
+            publicStatus = "";
+        }
         savePublicLists();
     }
 
@@ -700,6 +743,14 @@ ApplicationWindow {
         publicCameras = parsed && parsed.cameras ? parsed.cameras : [];
         publicRegions = parsed && parsed.regions ? parsed.regions : [];
         publicPageCount = parsed && parsed.pages ? parsed.pages : 0;
+        // A saved page past the end of this list goes back to the first page.
+        var page = publicPage;
+        if (publicPageCount < 1 || page < 1 || page > publicPageCount)
+            page = 1;
+        if (page !== publicPage) {
+            publicPage = page;
+            savePublicLists();
+        }
         if (parsed && parsed.error)
             publicStatus = parsed.error;
         else if (publicPageCount === 0)

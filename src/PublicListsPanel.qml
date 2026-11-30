@@ -113,7 +113,7 @@ ColumnLayout {
                 wrapMode: Text.WordWrap
                 color: "#8898a6"
                 font.pixelSize: 11
-                text: qsTr("A JSON list of public cameras fills a 2 by 2 layout, four at a time. The cameras stay on that layout. They are not added to Recorders. Lists already added are in the menu. The name and address boxes stay empty until you type another list. An address may include a username and password. A camera or recorder on this network is not part of this list. A list that has been read is kept on this computer. Read list and Show on the wall use that copy. Update from the website reads the site again.")
+                text: qsTr("Maryland, California, and Texas highways are already in the menu. A JSON list of public cameras fills a 2 by 2 layout, four at a time. The cameras stay on that layout. They are not added to Recorders. The name and address boxes stay empty until you type another list. An address may include a username and password. A camera or recorder on this network is not part of this list. A list that has been read is kept on this computer. Read list and Show on the wall use that copy. Update from the website reads the site again.")
             }
 
             RowLayout {
