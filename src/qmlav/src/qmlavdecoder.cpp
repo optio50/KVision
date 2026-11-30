@@ -174,7 +174,8 @@ QmlAVLoopController QmlAVDecoder::worker(const AVPacketPtr &avPacket)
                 m_context->demuxer->frameHandler(f);
 
                 if (!m_context->clock.realTime) {
-                    // Primitive syncing for local playback
+                    // Pace from the stream start. Resetting that origin on every
+                    // timestamp jump plays the picture in bursts.
                     auto presentTime = m_context->demuxer->startTime() + f->pts() - f->startPts();
                     return QmlAVLoopController(QmlAVLoopController::Retry, presentTime - Clock::now());
                 }

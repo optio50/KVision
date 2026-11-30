@@ -181,6 +181,8 @@ FocusScope {
     property string source: ""
     
     readonly property bool isHikvision: String(source).indexOf("hikvision://") !== -1
+    // Set for a public-list tile. A recorder camera leaves it empty.
+    property string tileLabel: ""
     property string recorderIp: ""
     property int recorderPort: 8000
     property int sdkPort: 8000
@@ -535,7 +537,9 @@ FocusScope {
         }
         return recorderIp + " Ch. " + channelId;
     }
-    
+
+    readonly property string badgeText: (tileLabel !== "" && !isHikvision) ? tileLabel : (isHikvision ? cameraNameInfo : "")
+
     onSourceChanged: {
         Qt.callLater(updateSource);
     }
@@ -677,6 +681,11 @@ FocusScope {
             stallBackoffMs = 0;
             stallLastAttemptMs = 0;
         }
+        // A web address that was refused will not succeed by opening it again, and each
+        // open waited on this window. A recorder stream still retries.
+        if ((activeStreamUrl.indexOf("http://") === 0 || activeStreamUrl.indexOf("https://") === 0)
+                && player.status === MediaPlayer.InvalidMedia)
+            return;
         var enabled = activeStreamUrl !== "" && !root.isQuickPlayback && !root.recorderOffline
                 && !root.liveSuspended && !player.holdLastFrame;
         var backoff = StallWatch.evaluate(enabled, player.status, player.lastFrameAtMs, streamAssignedAtMs,
@@ -691,6 +700,29 @@ FocusScope {
         player.source = "";
         player.source = activeStreamUrl;
         player.play();
+    }
+
+    function loggedPlaybackTarget(url) {
+        var s = String(url);
+        if (s.indexOf("xumo_channelId") !== -1 || s.indexOf("ads.xumo_") !== -1)
+            return "a TV channel";
+        return s;
+    }
+
+    function tvChannelKey(url) {
+        var s = String(url);
+        var key = "xumo_channelId=";
+        var at = s.indexOf(key);
+        if (at < 0)
+            return "";
+        var start = at + key.length;
+        var end = s.indexOf("&", start);
+        if (end < 0)
+            end = s.length;
+        var id = s.substring(start, end);
+        if (!/^[0-9]+$/.test(id))
+            return "";
+        return id;
     }
 
     function updateSource() {
@@ -726,7 +758,8 @@ FocusScope {
             newCameraId = "";
         } else if (!isHikvision) {
             newUrl = source;
-            newCameraId = "viewport_" + root.index;
+            var tvKey = tvChannelKey(source);
+            newCameraId = tvKey !== "" ? ("tv_" + tvKey) : ("viewport_" + root.index);
         } else if (hikPlayerSettings.useRealStreams) {
             var targetIp = recorderIp;
             var targetChannel = channelId;
@@ -781,7 +814,7 @@ FocusScope {
         var isSameCamera = (newCameraId !== "" && newCameraId === activeCameraId && playbackState === MediaPlayer.PlayingState);
 
         if (isSameCamera) {
-            console.log("[Player] Seamless switch quality of camera " + newCameraId + " to URL: " + newUrl);
+            console.log("[Player] Seamless switch quality of camera " + newCameraId + " to URL: " + loggedPlaybackTarget(newUrl));
             inactivePlayer.muted = true; // Keep inactive player muted during loading
             inactivePlayer.isSubStreamOfPlayer = root.isSubStream;
             allowHardwareOnOpen(activePlayerIndex === 1 ? 2 : 1);
@@ -792,7 +825,7 @@ FocusScope {
             stallBackoffMs = 0;
             stallLastAttemptMs = 0;
         } else {
-            console.log("[Player] Different camera: switching immediately to URL: " + newUrl);
+            console.log("[Player] Different camera: switching immediately to URL: " + loggedPlaybackTarget(newUrl));
             seamlessSwitchTimer.stop();
             activePlayerIndex = 1;
             allowHardwareOnOpen(1);
@@ -816,7 +849,7 @@ FocusScope {
         
         var player = playerIndex === 1 ? qmlAvPlayer1 : qmlAvPlayer2;
         if (String(player.source) !== activeStreamUrl) {
-            console.log("[Player] checkSeamlessSwitch rejecting inactive player " + playerIndex + " due to source mismatch. Source: '" + player.source + "', Target: '" + activeStreamUrl + "'");
+            console.log("[Player] checkSeamlessSwitch rejecting inactive player " + playerIndex + " due to source mismatch. Source: '" + loggedPlaybackTarget(player.source) + "', Target: '" + loggedPlaybackTarget(activeStreamUrl) + "'");
             return;
         }
         console.log("[Player] checkSeamlessSwitch checking inactive player " + playerIndex + " status: " + player.status + " hasVideo: " + player.hasVideo + " hasAudio: " + player.hasAudio + " framePresented: " + player.framePresented);
@@ -885,6 +918,8 @@ FocusScope {
 
     property bool muted: false
     property double volume: 1.0
+    // A channel covers this tile, so the camera's own buttons stay behind the picture.
+    property bool hideTileControls: false
 
     // The cell keeps this level so M can restore it after a mute from the tile button.
     function rememberAudible() {
@@ -2663,7 +2698,7 @@ FocusScope {
                 bottomMargin: root.isQuickPlayback ? (quickPlaybackControlsPanel.height + 12) : 6
             }
             
-            visible: !(typeof rootWindow !== "undefined" && rootWindow.infoBadgesIdleHidden) && (!viewSettings.showInfoOnHoverOnly || playerHoverArea.containsMouse) && viewSettings.showCameraInfo && root.isHikvision && root.cameraNameInfo !== ""
+            visible: !(typeof rootWindow !== "undefined" && rootWindow.infoBadgesIdleHidden) && (!viewSettings.showInfoOnHoverOnly || playerHoverArea.containsMouse) && viewSettings.showCameraInfo && root.badgeText !== ""
             
             color: "#66121214"
             border {
@@ -2672,13 +2707,17 @@ FocusScope {
             }
             radius: 4
             
-            implicitWidth: cameraInfoText.implicitWidth + 8
+            implicitWidth: Math.min(cameraInfoText.implicitWidth + 8, parent ? parent.width - 12 : cameraInfoText.implicitWidth + 8)
             implicitHeight: cameraInfoText.implicitHeight + 4
             
             Text {
                 id: cameraInfoText
-                anchors.centerIn: parent
-                text: root.cameraNameInfo
+                anchors.verticalCenter: parent.verticalCenter
+                anchors.left: parent.left
+                anchors.leftMargin: 4
+                text: root.badgeText
+                width: Math.max(0, parent.width - 8)
+                elide: Text.ElideRight
                 color: "#eeeeee"
                 font {
                     pixelSize: 8
@@ -2955,7 +2994,7 @@ FocusScope {
                 }
                 height: toolSize
                 clip: true
-                visible: (root.source !== "") && (root.talkActiveHere || talkVolumePopup.opened || ((!viewSettings.hoverControlIcons || playerHoverArea.isHovered) && !(typeof rootWindow !== "undefined" && rootWindow.cursorHidden)))
+                visible: !root.hideTileControls && (root.source !== "") && (root.talkActiveHere || talkVolumePopup.opened || ((!viewSettings.hoverControlIcons || playerHoverArea.isHovered) && !(typeof rootWindow !== "undefined" && rootWindow.cursorHidden)))
 
                 // A full-size row is 24px. A narrow tile cannot hold every tool at that size, so they shrink together until the row fits.
                 readonly property int toolCount: (talkBadge.visible ? 1 : 0) + (snapshotBadge.visible ? 1 : 0)

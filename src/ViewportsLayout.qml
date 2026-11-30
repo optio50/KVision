@@ -15,8 +15,133 @@ FocusScope {
     property var model: ViewportsLayoutModel {}
     property string color: "black"
     property int pendingSwapSourceIndex: -1
+    // One tile can show the TV guide. The play address stays here and is not written
+    // onto the layout, because it only lasts for the current show.
+    property int tvIndex: -1
+    property string tvUrl: ""
+    property string tvChannelName: ""
+    property bool tvGuideOpen: false
+    property string tvStatus: ""
+    // The channel has its own level. The cameras stay at the volume saved on the layout.
+    property real tvVolume: 0.5
+    property real tvAudibleVolume: 0.5
+    // Camera FFmpeg options kept aside while this tile is on Watch TV.
+    // A save writes these, not the channel probe, so the camera is unchanged on disk.
+    property int tvOptionsIndex: -1
+    property var tvSavedAvFormatOptions: ({})
+    property bool tvSavedIgnoreGlobal: false
+
+    function copyAvOptions(options) {
+        var out = {};
+        if (!options)
+            return out;
+        var keys = Object.keys(options);
+        for (var i = 0; i < keys.length; ++i)
+            out[keys[i]] = options[keys[i]];
+        return out;
+    }
+
+    // Five seconds and 5 MB, so an HLS audio header is filled in. The camera
+    // probe is a tenth of a second and is put back when the channel closes.
+    function installTvOptions(index) {
+        if (!model || index < 0 || index >= model.count || tvOptionsIndex === index)
+            return;
+        var item = model.get(index);
+        if (!item)
+            return;
+        tvSavedAvFormatOptions = copyAvOptions(item.avFormatOptions);
+        tvSavedIgnoreGlobal = !!item.ignoreGlobalAVFormatOptions;
+        tvOptionsIndex = index;
+        item.ignoreGlobalAVFormatOptions = true;
+        item.avFormatOptions = {
+            "analyzeduration": 5000000,
+            "probesize": 5000000,
+            "timeout": 20000000
+        };
+    }
+
+    function restoreTvOptions() {
+        if (tvOptionsIndex < 0 || !model) {
+            tvOptionsIndex = -1;
+            return;
+        }
+        var index = tvOptionsIndex;
+        var saved = copyAvOptions(tvSavedAvFormatOptions);
+        var ignore = tvSavedIgnoreGlobal;
+        tvOptionsIndex = -1;
+        tvSavedAvFormatOptions = ({});
+        tvSavedIgnoreGlobal = false;
+        if (index < 0 || index >= model.count)
+            return;
+        var item = model.get(index);
+        if (!item)
+            return;
+        item.avFormatOptions = saved;
+        item.ignoreGlobalAVFormatOptions = ignore;
+    }
+
+    function stopTileDecode(index) {
+        if (index < 0)
+            return;
+        var player = playerPool.activePlayersMap[index];
+        if (player && player.updateSource)
+            player.updateSource();
+    }
+
+    function openTv(index) {
+        if (!TvGuideCatalog.wanUp)
+            return;
+        if (tvIndex !== index) {
+            if (tvIndex >= 0) {
+                tvUrl = "";
+                stopTileDecode(tvIndex);
+                restoreTvOptions();
+            }
+            tvUrl = "";
+            tvChannelName = "";
+            tvStatus = "";
+            tvIndex = index;
+            // Stop the camera before the longer probe is installed, so that probe
+            // is not spent opening the camera behind the guide.
+            stopTileDecode(index);
+            installTvOptions(index);
+        }
+        tvGuideOpen = true;
+    }
+
+    function closeTv() {
+        var index = tvIndex;
+        tvUrl = "";
+        tvChannelName = "";
+        tvStatus = "";
+        tvGuideOpen = false;
+        if (index >= 0)
+            stopTileDecode(index);
+        restoreTvOptions();
+        tvIndex = -1;
+        if (index >= 0)
+            stopTileDecode(index);
+    }
+
+    Connections {
+        target: TvGuideCatalog
+        onWanUpChanged: {
+            if (!TvGuideCatalog.wanUp && root.tvUrl === "")
+                root.closeTv();
+        }
+    }
+
+    function showTv(url, name) {
+        if (tvIndex < 0 || !url)
+            return;
+        tvChannelName = name || "";
+        tvStatus = "";
+        tvUrl = url;
+        tvGuideOpen = false;
+    }
 
     Component.onDestruction: {
+        restoreTvOptions();
         playerPool.releaseAll();
     }
 
@@ -370,8 +495,13 @@ FocusScope {
             player.index = index;
             player.color = Qt.binding(function() { return root.color; });
             player.volume = Qt.binding(function() {
+                if (root.tvIndex === index && root.tvUrl !== "")
+                    return root.tvVolume;
                 var vItem = root.model.get(index);
                 return vItem ? vItem.volume : 0.0;
+            });
+            player.hideTileControls = Qt.binding(function() {
+                return root.tvIndex === index && root.tvUrl !== "";
             });
             player.muted = Qt.binding(function() {
                 if (typeof generalSettings !== "undefined" && generalSettings.disableAudio) {
@@ -392,7 +522,16 @@ FocusScope {
                 return vItem ? vItem.ignoreGlobalAVFormatOptions : false;
             });
 
+            player.tileLabel = Qt.binding(function() {
+                if (root.tvIndex === index && root.tvChannelName !== "")
+                    return root.tvChannelName;
+                var vItem = root.model.get(index);
+                return vItem && vItem.label ? vItem.label : "";
+            });
+
             player.source = Qt.binding(function() {
+                if (root.tvIndex === index)
+                    return root.tvUrl !== "" ? root.tvUrl : "";
                 var vItem = root.model.get(index);
                 if (!vItem) return "";
                 var d2Failed = viewportItem.d2SecondaryUrlFailed;
@@ -441,7 +580,17 @@ FocusScope {
 
             player.width = Qt.binding(function() { return parentContainer.width; });
             player.height = Qt.binding(function() { return parentContainer.height; });
-            player.loops = MediaPlayer.Infinite;
+            // A web address that is refused stays stopped. Opening it again every second
+            // waited on this window and the display locked. A recorder stream still retries.
+            player.loops = Qt.binding(function() {
+                if (root.tvIndex === index && root.tvUrl !== "")
+                    return 1;
+                var vItem = root.model.get(index);
+                var url = vItem ? String(vItem.url || "") : "";
+                if (url.indexOf("http://") === 0 || url.indexOf("https://") === 0)
+                    return 1;
+                return MediaPlayer.Infinite;
+            });
             player.isFullScreen = Qt.binding(function() { return root.fullScreenIndex === index; });
             player.tightenOnDrag = Qt.binding(function() {
                 return viewportItem.fullScreen || (root.size.width === 1 && root.size.height === 1);
@@ -543,8 +692,18 @@ FocusScope {
 
     onVisibleChanged: {
         d.selectionReset()
-        if (!visible)
+        if (!visible) {
+            var held = tvIndex;
+            tvUrl = "";
+            if (held >= 0)
+                stopTileDecode(held);
+            restoreTvOptions();
             playerPool.releaseAll();
+            tvChannelName = "";
+            tvStatus = "";
+            tvGuideOpen = false;
+            tvIndex = -1;
+        }
     }
 
     QtObject {
@@ -582,6 +741,10 @@ FocusScope {
             if (sourceIndex === targetIndex || sourceIndex < 0 || targetIndex < 0)
                 return false;
             if (sourceIndex >= root.model.count || targetIndex >= root.model.count)
+                return false;
+            // Watch TV is holding this tile's camera options. A swap would leave the
+            // channel probe on a camera.
+            if (sourceIndex === root.tvIndex || targetIndex === root.tvIndex)
                 return false;
 
             var key = Math.min(sourceIndex, targetIndex) + ":" + Math.max(sourceIndex, targetIndex);
@@ -881,19 +1044,22 @@ FocusScope {
                     property alias d2SecondaryUrlFailed: d2.secondaryUrlFailed
                     property string cellUrl: model && model.url ? model.url : ""
                     property bool cellReady: false
+                    property bool tvWanted: root.tvIndex === model.index && root.tvUrl !== ""
 
                     function ensurePlayer() {
                         if (!cellReady)
                             return;
-                        if (cellUrl !== "" && !player)
+                        var want = cellUrl !== "" || tvWanted;
+                        if (want && !player)
                             player = playerPool.acquirePlayer(model.index, playerContainer, viewport);
-                        else if (cellUrl === "" && player) {
+                        else if (!want && player) {
                             playerPool.releasePlayer(model.index);
                             player = null;
                         }
                     }
 
                     onCellUrlChanged: ensurePlayer()
+                    onTvWantedChanged: ensurePlayer()
                     Component.onCompleted: {
                         cellReady = true;
                         ensurePlayer();
@@ -1255,7 +1421,7 @@ FocusScope {
                         color: "transparent"
                         border.width: 1
                         border.color: "#182026"
-                        visible: model.url === ""
+                        visible: model.url === "" && !(root.tvIndex === model.index && root.tvUrl !== "")
                     }
 
                     Rectangle {
@@ -1376,7 +1542,8 @@ FocusScope {
                                 addCameraDialog.targetIndex = model.index;
                             }
                             // This picture covers the layout. A drag on it must not swap in another camera.
-                            if (viewport.fullScreen) {
+                            // A channel on this tile is the same: the drag would swap the camera away.
+                            if (viewport.fullScreen || (root.tvIndex === model.index && root.tvUrl !== "")) {
                                 d.dragSourceIndex = -1;
                                 d.dragSelects = false;
                                 d.isDragging = false;
@@ -1623,6 +1790,52 @@ FocusScope {
                                 addCameraDialog.targetIndex = model.index;
                                 addCameraDialog.layoutModel = root.model;
                                 addCameraDialog.open();
+                            }
+                        }
+
+                        MenuItem {
+                            id: watchTvMenuItem
+                            text: root.tvIndex === model.index ? qsTr("Close TV") : qsTr("Watch TV")
+                            // tvGuideMenuVisible: the public internet, or this tile is already showing a channel.
+                            visible: TvGuideCatalog.wanUp || root.tvIndex === model.index
+                            height: visible ? implicitHeight : 0
+                            enabled: visible
+                            leftPadding: 12
+
+                            contentItem: Text {
+                                text: watchTvMenuItem.text
+                                font {
+                                    pixelSize: 11
+                                    bold: true
+                                }
+                                color: watchTvMenuItem.hovered ? "#00f5d4" : "#eeeeee"
+                                horizontalAlignment: Text.AlignLeft
+                                verticalAlignment: Text.AlignVCenter
+                            }
+
+                            background: Rectangle {
+                                implicitWidth: 150
+                                implicitHeight: 32
+                                color: watchTvMenuItem.hovered ? "#2a3540" : "transparent"
+                                border.color: watchTvMenuItem.hovered ? "#00f5d4" : "transparent"
+                                border.width: 1
+                                radius: 4
+                            }
+
+                            onHoveredChanged: {
+                                if (hovered) {
+                                    streamSubMenu.close();
+                                    quickToolsSubMenu.close();
+                                    vcaSubMenu.close();
+                                }
+                            }
+
+                            onTriggered: {
+                                contextMenu.close();
+                                if (root.tvIndex === model.index)
+                                    root.closeTv();
+                                else
+                                    root.openTv(model.index);
                             }
                         }
 
@@ -2752,6 +2965,20 @@ FocusScope {
                         }
                     }
 
+                    Loader {
+                        id: tvGuideLoader
+                        anchors.fill: parent
+                        z: 50
+                        active: root.tvIndex === model.index
+                        source: "TvGuide.qml"
+                        onLoaded: {
+                            if (!item)
+                                return;
+                            item.wall = root;
+                            item.begin();
+                        }
+                    }
+
                     function indexAt(x, y) {
                         for (var i = 0; i < repeater.count; ++i) {
                             var itemTo = repeater.itemAt(i);
@@ -2808,6 +3035,7 @@ FocusScope {
                 if (selectedCell && selectedCell.selected) {
                     model.get(i).url = "";
                     model.get(i).secondaryUrl = "";
+                    model.get(i).label = "";
                     model.get(i).volume = 0;
                     model.get(i).avFormatOptions = layoutsCollectionSettings.toJSValue("defaultAVFormatOptions");
                     model.get(i).streamMode = 0;

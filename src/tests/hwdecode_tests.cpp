@@ -58,6 +58,18 @@ TEST(HwDecodeOptions, TransientHandoffTriesAgainOnTheNextOpen)
     EXPECT_FALSE(hardwareRejectedForOpen(false, true));
 }
 
+TEST(HwDecodeOptions, WiderGraphicsRowStaysOnTheProcessor)
+{
+    EXPECT_TRUE(graphicsRowWiderThanPicture(352, 384, 1));
+    EXPECT_FALSE(graphicsRowWiderThanPicture(1920, 1920, 1));
+    EXPECT_FALSE(graphicsRowWiderThanPicture(1280, 1280, 1));
+    EXPECT_FALSE(graphicsRowWiderThanPicture(1920, 3840, 2));
+    EXPECT_TRUE(graphicsRowWiderThanPicture(1920, 4096, 2));
+    EXPECT_FALSE(graphicsRowWiderThanPicture(352, 384, 0));
+    EXPECT_FALSE(graphicsRowWiderThanPicture(0, 384, 1));
+    EXPECT_FALSE(graphicsRowWiderThanPicture(352, 0, 1));
+}
+
 TEST(HwDecodeOptions, UnknownSettingAddsNoKeys)
 {
     const QVariantMap out = hwDecodeOptions(QStringLiteral("yes"), true, QVariantMap());

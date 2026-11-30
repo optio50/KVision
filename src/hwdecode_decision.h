@@ -38,6 +38,19 @@ inline bool coalesceLiveVideo(bool isVideo, bool realTime)
     return isVideo && realTime;
 }
 
+// The graphics surface stores each row wider than the picture when the width
+// does not fill the driver's row. Copying that row into a window of the
+// picture width draws horizontal lines. The processor draws the picture at
+// its own width, so that picture stays there. A row that is already the
+// picture wide stays on the chip. bytesPerPixel is 2 for a 10-bit row and
+// 1 for an 8-bit row. An unknown format passes 0 and stays on the chip.
+inline bool graphicsRowWiderThanPicture(int pictureWidth, int rowBytes, int bytesPerPixel)
+{
+    if (pictureWidth <= 0 || rowBytes <= 0 || bytesPerPixel <= 0)
+        return false;
+    return rowBytes > pictureWidth * bytesPerPixel;
+}
+
 // One slot. push() returns true only for the first frame of a batch, so the
 // caller posts a single flush. take() returns the newest value stored since
 // the previous take.

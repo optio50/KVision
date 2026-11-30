@@ -431,6 +431,479 @@ ApplicationWindow {
         }
     }
 
+    // Public lists: a JSON file of public streams, shown four at a time on one 2 by 2 layout.
+    // The addresses stay on that layout. They are not written into Recorders.
+    property var publicLists: []
+    property int publicActive: 0
+    property bool publicSkipDown: true
+    property string publicRegion: ""
+    property var publicRegions: []
+    property var publicCameras: []
+    property int publicPage: 1
+    property int publicPageCount: 0
+    property int publicFillSerial: 0
+    // Names for the page pick list. Built once per count, not on every frame.
+    readonly property var publicPageLabels: {
+        var count = publicPageCount;
+        var labels = [];
+        for (var i = 1; i <= count; ++i)
+            labels.push(qsTr("Page %1").arg(i));
+        return labels;
+    }
+
+    function syncPublicPageCombo(box) {
+        if (!box || box.count < 1)
+            return;
+        var want = publicPage > 0 ? publicPage - 1 : 0;
+        if (want >= box.count)
+            want = box.count - 1;
+        if (box.currentIndex !== want)
+            box.currentIndex = want;
+    }
+
+    // Names on one page, in wall order. A camera the list did not name is left out.
+    function publicPageNames(page) {
+        var size = PublicListCatalog.pageSize();
+        var start = (page - 1) * size;
+        if (!publicCameras || page < 1 || start >= publicCameras.length)
+            return "";
+        return PublicListCatalog.pageNames(publicCameras.slice(start, start + size));
+    }
+    property string publicStatus: ""
+    property string publicLayoutUid: ""
+    property string publicListBody: ""
+    property string publicLoadedUrl: ""
+    property bool publicOpenWall: false
+    property bool publicListsLoaded: false
+
+    function loadPublicLists() {
+        if (publicListsLoaded || Context.isAuxiliary)
+            return;
+        publicListsLoaded = true;
+        publicSkipDown = Context.readSetting("PublicLists", "skipDown", true) !== false;
+        publicRegion = String(Context.readSetting("PublicLists", "region", "") || "");
+        publicPage = parseInt(Context.readSetting("PublicLists", "page", 1)) || 1;
+        publicLayoutUid = String(Context.readSetting("PublicLists", "layoutUid", "") || "");
+        var lists = [];
+        try {
+            lists = JSON.parse(String(Context.readSetting("PublicLists", "listsJson", "[]") || "[]"));
+        } catch (e) {
+            lists = [];
+        }
+        if (!lists || lists.length === 0) {
+            lists = [{ name: "Maryland highways", url: PublicListCatalog.marylandUrl() }];
+        }
+        publicLists = lists;
+        var active = parseInt(Context.readSetting("PublicLists", "active", 0));
+        if (isNaN(active) || active < 0 || active >= lists.length)
+            active = 0;
+        publicActive = active;
+        savePublicLists();
+    }
+
+    function savePublicLists() {
+        if (Context.isAuxiliary)
+            return;
+        Context.writeSetting("PublicLists", "listsJson", JSON.stringify(publicLists));
+        Context.writeSetting("PublicLists", "active", publicActive);
+        Context.writeSetting("PublicLists", "skipDown", publicSkipDown);
+        Context.writeSetting("PublicLists", "region", publicRegion);
+        Context.writeSetting("PublicLists", "page", publicPage);
+        Context.writeSetting("PublicLists", "layoutUid", publicLayoutUid);
+    }
+
+    function publicListAt(index) {
+        if (!publicLists || index < 0 || index >= publicLists.length)
+            return null;
+        return publicLists[index];
+    }
+
+    function currentPublicList() {
+        return publicListAt(publicActive);
+    }
+
+    // A region belongs to the list that was open. Another list starts with every camera.
+    function publicListUrl(entry) {
+        return entry && entry.url ? String(entry.url).trim() : "";
+    }
+
+    function activatePublicList(index) {
+        if (!publicLists || index < 0 || index >= publicLists.length)
+            return;
+        var previousUrl = publicListUrl(currentPublicList());
+        publicActive = index;
+        if (publicListUrl(currentPublicList()) !== previousUrl)
+            publicRegion = "";
+        savePublicLists();
+    }
+
+    function setPublicListField(field, value) {
+        var lists = publicLists.slice();
+        if (publicActive < 0 || publicActive >= lists.length)
+            return;
+        var entry = lists[publicActive];
+        var next = { name: entry.name || "", url: entry.url || "" };
+        next[field] = value;
+        lists[publicActive] = next;
+        publicLists = lists;
+        if (field === "url")
+            publicLoadedUrl = "";
+        savePublicLists();
+    }
+
+    function addPublicList() {
+        var lists = publicLists.slice();
+        lists.push({ name: "New list", url: "" });
+        publicLists = lists;
+        publicActive = lists.length - 1;
+        publicLoadedUrl = "";
+        publicCameras = [];
+        publicPageCount = 0;
+        publicStatus = "";
+        savePublicLists();
+    }
+
+    // The name and address boxes are a new list. They must not overwrite the list already in the menu.
+    function addPublicListFromFields(name, url) {
+        url = String(url || "").trim();
+        name = String(name || "").trim();
+        if (!url)
+            return;
+        if (!name)
+            name = "New list";
+        for (var i = 0; i < publicLists.length; ++i) {
+            if (publicLists[i] && publicLists[i].url === url) {
+                activatePublicList(i);
+                return;
+            }
+        }
+        var lists = publicLists.slice();
+        lists.push({ name: name, url: url });
+        publicLists = lists;
+        publicActive = lists.length - 1;
+        publicRegion = "";
+        publicLoadedUrl = "";
+        publicCameras = [];
+        publicPageCount = 0;
+        publicStatus = "";
+        savePublicLists();
+    }
+
+    function removePublicList() {
+        if (!publicLists || publicLists.length === 0)
+            return;
+        var lists = publicLists.slice();
+        lists.splice(publicActive, 1);
+        publicLists = lists;
+        if (publicActive >= lists.length)
+            publicActive = Math.max(0, lists.length - 1);
+        publicRegion = "";
+        publicLoadedUrl = "";
+        publicCameras = [];
+        publicPageCount = 0;
+        publicStatus = "";
+        savePublicLists();
+    }
+
+    function addMarylandPublicList() {
+        var url = PublicListCatalog.marylandUrl();
+        for (var i = 0; i < publicLists.length; ++i) {
+            if (publicLists[i] && publicLists[i].url === url) {
+                activatePublicList(i);
+                return;
+            }
+        }
+        var lists = publicLists.slice();
+        lists.push({ name: "Maryland highways", url: url });
+        publicLists = lists;
+        publicActive = lists.length - 1;
+        publicRegion = "";
+        publicLoadedUrl = "";
+        savePublicLists();
+    }
+
+    function addCaliforniaPublicList() {
+        var url = PublicListCatalog.californiaUrl();
+        for (var i = 0; i < publicLists.length; ++i) {
+            if (publicLists[i] && publicLists[i].url === url) {
+                activatePublicList(i);
+                return;
+            }
+        }
+        var lists = publicLists.slice();
+        lists.push({ name: "California highways", url: url });
+        publicLists = lists;
+        publicActive = lists.length - 1;
+        publicRegion = "";
+        publicLoadedUrl = "";
+        savePublicLists();
+    }
+
+    function addTexasPublicList() {
+        var url = PublicListCatalog.texasUrl();
+        for (var i = 0; i < publicLists.length; ++i) {
+            if (publicLists[i] && publicLists[i].url === url) {
+                activatePublicList(i);
+                return;
+            }
+        }
+        var lists = publicLists.slice();
+        lists.push({ name: "Texas highways", url: url });
+        publicLists = lists;
+        publicActive = lists.length - 1;
+        publicRegion = "";
+        publicLoadedUrl = "";
+        savePublicLists();
+    }
+
+    function updatePublicFromWebsite() {
+        publicLoadedUrl = "";
+        fetchPublicList(false, true);
+    }
+
+    function publicLayoutIsCurrent() {
+        if (!publicLayoutUid || stackLayout.currentIndex < 0)
+            return false;
+        var layout = layoutsCollectionModel.get(stackLayout.currentIndex);
+        return !!(layout && layout.uid === publicLayoutUid);
+    }
+
+    function ensurePublicLayout() {
+        var found = -1;
+        if (publicLayoutUid) {
+            for (var i = 0; i < layoutsCollectionModel.count; ++i) {
+                var existing = layoutsCollectionModel.get(i);
+                if (existing && existing.uid === publicLayoutUid) {
+                    found = i;
+                    break;
+                }
+            }
+        }
+        if (found < 0) {
+            var created = layoutsCollectionModel.append();
+            created.name = "Public list";
+            created.visible = true;
+            created.isNvr = false;
+            created.size = Qt.size(2, 2);
+            publicLayoutUid = created.uid;
+            found = layoutsCollectionModel.count - 1;
+            savePublicLists();
+            refreshToolbarLayouts();
+        }
+        var layout = layoutsCollectionModel.get(found);
+        if (layout && (layout.size.width !== 2 || layout.size.height !== 2))
+            layout.size = Qt.size(2, 2);
+        return found;
+    }
+
+    function applyPublicCameras(parsed) {
+        publicCameras = parsed && parsed.cameras ? parsed.cameras : [];
+        publicRegions = parsed && parsed.regions ? parsed.regions : [];
+        publicPageCount = parsed && parsed.pages ? parsed.pages : 0;
+        if (parsed && parsed.error)
+            publicStatus = parsed.error;
+        else if (publicPageCount === 0)
+            publicStatus = qsTr("No cameras match this filter.");
+        else
+            publicStatus = qsTr("%1 cameras. %2 pages.").arg(publicCameras.length).arg(publicPageCount);
+    }
+
+    function refilterPublicList() {
+        if (!publicListBody)
+            return;
+        var parsed = PublicListCatalog.read(publicListBody, publicSkipDown, publicRegion);
+        // A region from another list matches nothing here. All is the menu value in that case.
+        var cameras = parsed && parsed.cameras ? parsed.cameras : [];
+        if (publicRegion && cameras.length === 0) {
+            var all = PublicListCatalog.read(publicListBody, publicSkipDown, "");
+            var regions = all && all.regions ? all.regions : [];
+            var known = false;
+            for (var i = 0; i < regions.length; ++i) {
+                if (String(regions[i]) === String(publicRegion)) {
+                    known = true;
+                    break;
+                }
+            }
+            var allCameras = all && all.cameras ? all.cameras : [];
+            if (!known && allCameras.length > 0) {
+                publicRegion = "";
+                parsed = all;
+            }
+        }
+        applyPublicCameras(parsed);
+    }
+
+    // One camera at a time. Stopping several streams in the same turn waits on this window.
+    Timer {
+        id: publicFillTimer
+        interval: 80
+        repeat: false
+        property int layoutIndex: -1
+        property int cell: 0
+        property int page: 1
+        property int token: 0
+        onTriggered: rootWindow.fillPublicCell(layoutIndex, cell, page, token)
+    }
+
+    function applyPublicPage(page, switchToWall) {
+        publicFillTimer.stop();
+        if (publicPageCount < 1) {
+            publicPage = 0;
+            savePublicLists();
+            return;
+        }
+        var clamped = PublicListCatalog.clampPage(page, publicPageCount);
+        publicPage = clamped;
+        var index = ensurePublicLayout();
+        var layout = layoutsCollectionModel.get(index);
+        if (!layout)
+            return;
+        if (switchToWall)
+            revealPublicLayout(index);
+        publicFillSerial = publicFillSerial + 1;
+        fillPublicCell(index, 0, clamped, publicFillSerial);
+    }
+
+    function fillPublicCell(layoutIndex, cell, page, token) {
+        if (token !== publicFillSerial)
+            return;
+        var pageSize = PublicListCatalog.pageSize();
+        var layout = layoutsCollectionModel.get(layoutIndex);
+        if (!layout || cell >= pageSize) {
+            savePublicLists();
+            return;
+        }
+        var item = layout.get(cell);
+        if (item) {
+            var cam = publicCameras[(page - 1) * pageSize + cell];
+            if (cam) {
+                var playUrl = cam.url || "";
+                if (PublicListCatalog.needsTexasTicket(playUrl)) {
+                    var ticket = PublicListCatalog.currentTexasTicket();
+                    if (!ticket) {
+                        publicFillTimer.layoutIndex = layoutIndex;
+                        publicFillTimer.cell = cell;
+                        publicFillTimer.page = page;
+                        publicFillTimer.token = token;
+                        publicStatus = qsTr("Getting the Texas stream ticket...");
+                        PublicListCatalog.refreshTexasTicket();
+                        return;
+                    }
+                    playUrl = PublicListCatalog.withTexasTicket(playUrl, ticket);
+                }
+                item.url = playUrl;
+                item.secondaryUrl = playUrl;
+                item.label = cam.label || "";
+                item.streamMode = 1;
+            } else {
+                item.url = "";
+                item.secondaryUrl = "";
+                item.label = "";
+                item.streamMode = 0;
+            }
+        }
+        publicFillTimer.layoutIndex = layoutIndex;
+        publicFillTimer.cell = cell + 1;
+        publicFillTimer.page = page;
+        publicFillTimer.token = token;
+        publicFillTimer.restart();
+    }
+
+    // Show the public layout on the wall. Writing the layout index first keeps a settings-file
+    // reload from putting the previous layout back. The settings window closes so the wall is visible.
+    function revealPublicLayout(index) {
+        if (sidebarWindow.visible)
+            sidebarWindow.visible = false;
+        if (index < 0)
+            return;
+        if (stackLayout.currentIndex !== index)
+            selectLayout(index);
+        if (!Context.isAuxiliary) {
+            windowLayoutSettings.currentIndex = index;
+            Context.writeSetting("MainLayout", "currentIndex", index);
+        }
+        Qt.callLater(function() {
+            if (stackLayout.currentIndex !== index)
+                selectLayout(index);
+        });
+    }
+
+    function fetchPublicList(openWall, rebuild) {
+        var entry = currentPublicList();
+        var url = entry && entry.url ? String(entry.url).trim() : "";
+        publicOpenWall = !!openWall;
+        if (!url) {
+            publicStatus = qsTr("Enter the address of a JSON list.");
+            return;
+        }
+        if (publicListBody && publicLoadedUrl === url) {
+            refilterPublicList();
+            if (publicOpenWall)
+                applyPublicPage(publicPage > 0 ? publicPage : 1, true);
+            return;
+        }
+        publicStatus = qsTr("Reading the list...");
+        PublicListCatalog.fetch(url, !!rebuild);
+    }
+
+    function publicListArrived(body, error) {
+        if (Context.isAuxiliary)
+            return;
+        if (error) {
+            publicStatus = error;
+            publicOpenWall = false;
+            return;
+        }
+        var entry = currentPublicList();
+        publicLoadedUrl = entry && entry.url ? String(entry.url).trim() : "";
+        publicListBody = body || "";
+        refilterPublicList();
+        if (publicOpenWall)
+            applyPublicPage(publicPage > 0 ? publicPage : 1, true);
+        publicOpenWall = false;
+    }
+
+    function readPublicList() {
+        publicLoadedUrl = "";
+        fetchPublicList(false);
+    }
+
+    function showPublicOnWall() {
+        fetchPublicList(true);
+    }
+
+    function showPublicPage(page) {
+        var number = parseInt(page);
+        if (isNaN(number))
+            return;
+        if (!publicListBody) {
+            publicPage = number;
+            fetchPublicList(true);
+            return;
+        }
+        applyPublicPage(number, true);
+    }
+
+    function stepPublicPage(delta) {
+        var start = publicPage > 0 ? publicPage : 1;
+        showPublicPage(start + delta);
+    }
+
+    Connections {
+        target: PublicListCatalog
+        onListReady: rootWindow.publicListArrived(body, error)
+        onListProgress: rootWindow.publicStatus = qsTr("Reading camera pages, %1 of %2.").arg(done).arg(total)
+        onTexasTicketReady: {
+            if (error) {
+                rootWindow.publicStatus = error;
+                return;
+            }
+            if (rootWindow.publicPageCount > 0)
+                rootWindow.publicStatus = qsTr("%1 cameras. %2 pages.").arg(rootWindow.publicCameras.length).arg(rootWindow.publicPageCount);
+            rootWindow.fillPublicCell(publicFillTimer.layoutIndex, publicFillTimer.cell, publicFillTimer.page, publicFillTimer.token);
+        }
+    }
+
     property var toolbarLayoutModel: []
     // Set while a preset row is moved, so the layout on screen is not stopped and started again.
     property bool layoutReorderHold: false
@@ -1522,6 +1995,32 @@ ApplicationWindow {
                     models.splice(i, 1);
                     break;
                 }
+            }
+        }
+        // Watch TV writes a longer probe onto the live tile. The file keeps the
+        // camera options that were there when the channel opened.
+        for (var r = 0; r < layoutRepeater.count; ++r) {
+            var wall = layoutRepeater.itemAt(r);
+            if (!wall || wall.tvOptionsIndex < 0 || !wall.model)
+                continue;
+            var uid = String(wall.model.uid || "");
+            for (var m = 0; m < models.length; ++m) {
+                if (String(models[m].uid || "") !== uid)
+                    continue;
+                var items = models[m].items;
+                var at = wall.tvOptionsIndex;
+                if (!items || at < 0 || at >= items.length)
+                    break;
+                var replaced = {};
+                var item = items[at];
+                var itemKeys = Object.keys(item);
+                for (var k = 0; k < itemKeys.length; ++k)
+                    replaced[itemKeys[k]] = item[itemKeys[k]];
+                replaced.avFormatOptions = wall.copyAvOptions(wall.tvSavedAvFormatOptions);
+                replaced.ignoreGlobalAVFormatOptions = wall.tvSavedIgnoreGlobal;
+                items[at] = replaced;
+                models[m].items = items;
+                break;
             }
         }
         return JSON.stringify(models);
@@ -2622,6 +3121,43 @@ ApplicationWindow {
             }
         }
 
+        Rectangle {
+            id: publicPageBar
+            visible: rootWindow.publicLayoutIsCurrent()
+            z: 40
+            anchors.horizontalCenter: parent.horizontalCenter
+            anchors.bottom: parent.bottom
+            anchors.bottomMargin: 10
+            height: Math.max(44, publicPageRow.implicitHeight + 12)
+            width: publicPageRow.implicitWidth + 20
+            color: "#e6121214"
+            radius: 8
+            border.color: "#2a3540"
+            border.width: 1
+
+            Row {
+                id: publicPageRow
+                anchors.centerIn: parent
+                spacing: 8
+
+                Button {
+                    text: qsTr("Previous")
+                    enabled: rootWindow.publicPage > 1
+                    onClicked: rootWindow.stepPublicPage(-1)
+                }
+                PublicPageBox {
+                    id: wallPagePick
+                    width: 168
+                    idleText: rootWindow.publicStatus || ""
+                }
+                Button {
+                    text: qsTr("Next")
+                    enabled: rootWindow.publicPageCount > 0 && rootWindow.publicPage < rootWindow.publicPageCount
+                    onClicked: rootWindow.stepPublicPage(1)
+                }
+            }
+        }
+
         MouseArea {
             anchors.fill: parent
             acceptedButtons: Qt.NoButton
@@ -2942,6 +3478,7 @@ ApplicationWindow {
     }
 
     Component.onCompleted: {
+        rootWindow.loadPublicLists();
         stackLayout.visible = true;
         rootWindow.applyDetectionFilters();
         rootWindow.applyEventLogger();

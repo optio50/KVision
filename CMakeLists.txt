@@ -157,6 +157,8 @@ endif()
 
 set(PROJ_FILES
     src/main.cpp
+    src/publiclistcatalog.cpp src/publiclistcatalog.h
+    src/tvguidecatalog.cpp src/tvguidecatalog.h
     src/clipboard.h
     src/singleapplication.h
     src/singleinstance.h
@@ -318,6 +320,8 @@ if(NOT ANDROID)
             src/tests/tempsensor_tests.cpp
             src/rtspaudiocompat.cpp src/rtspaudiocompat.h
             src/tests/rtspaudiocompat_tests.cpp
+            src/tests/publiclists_tests.cpp
+            src/tests/tvguide_tests.cpp
         )
         target_compile_definitions(kvision_tests PRIVATE
             KVISION_PLAYCTRL_SO="${CMAKE_SOURCE_DIR}/src/hikvision_sdk/lib/libPlayCtrl.so")

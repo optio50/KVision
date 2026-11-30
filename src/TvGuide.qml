@@ -1,0 +1,615 @@
+import QtQuick 2.11
+import QtQuick.Controls 2.4
+import CCTV_Viewer.Hikvision 1.0
+
+Item {
+    id: guide
+
+    property var wall: null
+    property string selectedGenre: ""
+    property string pendingId: ""
+    property string pendingName: ""
+    property var categories: []
+    property var channels: []
+    property int categoryPage: 0
+    property int channelPage: 0
+    property bool barShown: false
+    property string playingUrl: wall ? wall.tvUrl : ""
+    property bool guideOpen: wall ? wall.tvGuideOpen : false
+
+    function begin() {
+        TvGuideCatalog.loadChannels(false);
+        if (TvGuideCatalog.channelCount() > 0) {
+            categories = TvGuideCatalog.categoryRows();
+            if (wall)
+                wall.tvStatus = "";
+        } else if (wall) {
+            wall.tvStatus = qsTr("Reading the TV guide...");
+        }
+    }
+
+    function choose(row) {
+        if (!row)
+            return;
+        if (selectedGenre === "") {
+            selectedGenre = row.name || "";
+            channelPage = 0;
+            channels = TvGuideCatalog.channelRows(selectedGenre);
+            pendingId = "";
+            return;
+        }
+        if (pendingId !== "" || !row.id)
+            return;
+        pendingId = row.id;
+        pendingName = row.name || "";
+        if (wall)
+            wall.tvStatus = qsTr("Starting the channel...");
+        TvGuideCatalog.playChannel(row.id);
+    }
+
+    Connections {
+        target: TvGuideCatalog
+        onChannelsReady: {
+            if (TvGuideCatalog.channelCount() > 0) {
+                categories = TvGuideCatalog.categoryRows();
+                if (selectedGenre !== "")
+                    channels = TvGuideCatalog.channelRows(selectedGenre);
+            }
+            if (!wall)
+                return;
+            if (error)
+                wall.tvStatus = error;
+            else if (wall.tvStatus === qsTr("Reading the TV guide..."))
+                wall.tvStatus = "";
+        }
+        onStreamReady: {
+            if (channelId !== guide.pendingId)
+                return;
+            guide.pendingId = "";
+            if (error !== "" || playUrl === "") {
+                if (wall)
+                    wall.tvStatus = error !== "" ? error : qsTr("This channel did not offer a picture.");
+                return;
+            }
+            if (wall)
+                wall.showTv(playUrl, guide.pendingName);
+        }
+    }
+
+    function listPageSize() {
+        return Math.max(1, Math.floor(rows.height / 30));
+    }
+
+    function listPageCount(total) {
+        var size = listPageSize();
+        if (!total || total <= 0)
+            return 1;
+        return Math.ceil(total / size);
+    }
+
+    function clampListPage(page, total) {
+        var last = listPageCount(total) - 1;
+        if (page < 0)
+            return 0;
+        if (page > last)
+            return last;
+        return page;
+    }
+
+    function activeList() {
+        return selectedGenre === "" ? categories : channels;
+    }
+
+    function activePage() {
+        return selectedGenre === "" ? categoryPage : channelPage;
+    }
+
+    function setActivePage(page) {
+        var next = clampListPage(page, activeList() ? activeList().length : 0);
+        if (selectedGenre === "")
+            categoryPage = next;
+        else
+            channelPage = next;
+    }
+
+    function stepPage(delta) {
+        setActivePage(activePage() + delta);
+    }
+
+    function visibleSlice() {
+        var all = activeList();
+        if (!all || all.length === 0)
+            return [];
+        var size = listPageSize();
+        var start = clampListPage(activePage(), all.length) * size;
+        return all.slice(start, start + size);
+    }
+
+    function pokeBar() {
+        if (!wall || wall.tvGuideOpen || wall.tvUrl === "")
+            return;
+        barShown = true;
+        hideTimer.restart();
+    }
+
+    onPlayingUrlChanged: {
+        if (playingUrl === "")
+            barShown = false;
+        else
+            pokeBar();
+    }
+    onGuideOpenChanged: {
+        if (!guideOpen)
+            pokeBar();
+    }
+
+    Timer {
+        id: hideTimer
+        interval: 5000
+        onTriggered: {
+            if (tvSlider.pressed || tvSlider.hovered || muteMouse.containsMouse || guideMouse.containsMouse || cameraMouse.containsMouse)
+                hideTimer.restart();
+            else
+                barShown = false;
+        }
+    }
+
+    // Movement over the picture brings the bar back. Button presses pass through
+    // to the tile, so a right-click still opens the menu.
+    MouseArea {
+        anchors.fill: parent
+        hoverEnabled: true
+        acceptedButtons: Qt.NoButton
+        visible: wall && !wall.tvGuideOpen && wall.tvUrl !== ""
+        onPositionChanged: guide.pokeBar()
+        onContainsMouseChanged: {
+            if (containsMouse)
+                guide.pokeBar();
+        }
+    }
+
+    Rectangle {
+        id: bar
+        visible: wall && !wall.tvGuideOpen && wall.tvUrl !== "" && guide.barShown
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        height: 32
+        z: 1
+        color: "#f0121214"
+
+        Text {
+            anchors.left: parent.left
+            anchors.leftMargin: 8
+            anchors.right: barButtons.left
+            anchors.verticalCenter: parent.verticalCenter
+            text: wall ? wall.tvChannelName : ""
+            color: "#eeeeee"
+            font.pixelSize: 12
+            font.bold: true
+            elide: Text.ElideRight
+        }
+
+        Row {
+            id: barButtons
+            anchors.right: parent.right
+            anchors.rightMargin: 4
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: 2
+
+            Item {
+                width: muteLabel.implicitWidth + 12
+                height: 32
+                Text {
+                    id: muteLabel
+                    anchors.centerIn: parent
+                    text: wall && wall.tvVolume <= 0.001 ? qsTr("Sound") : qsTr("Mute")
+                    color: muteMouse.containsMouse ? "#ffffff" : "#ff7a00"
+                    font.pixelSize: 12
+                    font.bold: true
+                }
+                MouseArea {
+                    id: muteMouse
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    onContainsMouseChanged: {
+                        if (containsMouse)
+                            guide.pokeBar();
+                    }
+                    onClicked: {
+                        if (!wall)
+                            return;
+                        if (wall.tvVolume > 0.001) {
+                            wall.tvAudibleVolume = wall.tvVolume;
+                            wall.tvVolume = 0;
+                        } else {
+                            wall.tvVolume = wall.tvAudibleVolume > 0 ? wall.tvAudibleVolume : 0.5;
+                        }
+                        guide.pokeBar();
+                    }
+                }
+            }
+
+            Slider {
+                id: tvSlider
+                width: 88
+                height: 32
+                padding: 0
+                from: 0
+                to: 1
+                focusPolicy: Qt.NoFocus
+                property real level: wall ? wall.tvVolume : 0
+                onLevelChanged: {
+                    if (!pressed)
+                        value = level;
+                }
+                Component.onCompleted: value = level
+                onMoved: {
+                    if (wall) {
+                        wall.tvVolume = value;
+                        if (value > 0)
+                            wall.tvAudibleVolume = value;
+                    }
+                    guide.pokeBar();
+                }
+                onPressedChanged: {
+                    if (pressed)
+                        guide.pokeBar();
+                }
+
+                background: Rectangle {
+                    x: tvSlider.leftPadding
+                    y: tvSlider.topPadding + tvSlider.availableHeight / 2 - height / 2
+                    width: tvSlider.availableWidth
+                    height: 4
+                    radius: 2
+                    color: "#1c242c"
+                    Rectangle {
+                        width: tvSlider.visualPosition * parent.width
+                        height: parent.height
+                        radius: 2
+                        color: "#ff4500"
+                    }
+                }
+                handle: Rectangle {
+                    x: tvSlider.leftPadding + tvSlider.visualPosition * (tvSlider.availableWidth - width)
+                    y: tvSlider.topPadding + tvSlider.availableHeight / 2 - height / 2
+                    width: 12
+                    height: 12
+                    radius: 6
+                    color: tvSlider.pressed ? "#ff9a00" : (tvSlider.hovered ? "#ffaa00" : "#ff7a00")
+                    border.color: "#ffffff"
+                    border.width: tvSlider.pressed ? 2 : 1
+                }
+            }
+
+            Item {
+                width: guideLabel.implicitWidth + 16
+                height: 32
+                Text {
+                    id: guideLabel
+                    anchors.centerIn: parent
+                    text: qsTr("Guide")
+                    color: guideMouse.containsMouse ? "#ffffff" : "#00f5d4"
+                    font.pixelSize: 12
+                    font.bold: true
+                }
+                MouseArea {
+                    id: guideMouse
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    onClicked: {
+                        if (wall)
+                            wall.tvGuideOpen = true;
+                    }
+                }
+            }
+            Item {
+                width: cameraLabel.implicitWidth + 16
+                height: 32
+                Text {
+                    id: cameraLabel
+                    anchors.centerIn: parent
+                    text: qsTr("Camera")
+                    color: cameraMouse.containsMouse ? "#ffffff" : "#ff7a00"
+                    font.pixelSize: 12
+                    font.bold: true
+                }
+                MouseArea {
+                    id: cameraMouse
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    onClicked: {
+                        if (wall)
+                            wall.closeTv();
+                    }
+                }
+            }
+        }
+    }
+
+    Rectangle {
+        id: panel
+        visible: wall && wall.tvGuideOpen
+        anchors.fill: parent
+        color: "#f0151d24"
+        border.color: "#ff7a00"
+        border.width: 1
+
+        MouseArea {
+            anchors.fill: parent
+        }
+
+        // The wheel turns the guide page. A press falls through to the row under it.
+        MouseArea {
+            anchors.fill: parent
+            z: 2
+            propagateComposedEvents: true
+            onPressed: mouse.accepted = false
+            onWheel: {
+                var dy = wheel.angleDelta.y;
+                if (dy === 0 && wheel.pixelDelta)
+                    dy = wheel.pixelDelta.y;
+                if (dy !== 0)
+                    guide.stepPage(dy > 0 ? -1 : 1);
+                wheel.accepted = true;
+            }
+        }
+
+        Item {
+            id: header
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.top: parent.top
+            height: 34
+            z: 1
+
+            Item {
+                id: backButton
+                visible: guide.selectedGenre !== ""
+                width: visible ? backLabel.implicitWidth + 12 : 0
+                height: 34
+                anchors.left: parent.left
+                anchors.leftMargin: 4
+                anchors.verticalCenter: parent.verticalCenter
+                Text {
+                    id: backLabel
+                    anchors.centerIn: parent
+                    text: qsTr("Back")
+                    color: backMouse.containsMouse ? "#ffffff" : "#00f5d4"
+                    font.pixelSize: 12
+                    font.bold: true
+                }
+                MouseArea {
+                    id: backMouse
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    onClicked: {
+                        guide.selectedGenre = "";
+                        guide.pendingId = "";
+                    }
+                }
+            }
+
+            Text {
+                anchors.left: backButton.right
+                anchors.leftMargin: 8
+                anchors.right: headerButtons.left
+                anchors.verticalCenter: parent.verticalCenter
+                text: guide.selectedGenre === "" ? qsTr("TV") : guide.selectedGenre
+                color: "#eeeeee"
+                font.pixelSize: 13
+                font.bold: true
+                elide: Text.ElideRight
+            }
+
+            Row {
+                id: headerButtons
+                anchors.right: parent.right
+                anchors.rightMargin: 4
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: 2
+
+                Item {
+                    visible: wall && wall.tvUrl !== ""
+                    width: visible ? hideLabel.implicitWidth + 12 : 0
+                    height: 34
+                    Text {
+                        id: hideLabel
+                        anchors.centerIn: parent
+                        text: qsTr("Hide")
+                        color: hideMouse.containsMouse ? "#ffffff" : "#00f5d4"
+                        font.pixelSize: 12
+                        font.bold: true
+                    }
+                    MouseArea {
+                        id: hideMouse
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        onClicked: {
+                            if (wall)
+                                wall.tvGuideOpen = false;
+                        }
+                    }
+                }
+                Item {
+                    visible: guide.selectedGenre === ""
+                    width: visible ? updateLabel.implicitWidth + 12 : 0
+                    height: 34
+                    Text {
+                        id: updateLabel
+                        anchors.centerIn: parent
+                        text: qsTr("Update")
+                        color: updateMouse.containsMouse ? "#ffffff" : "#00f5d4"
+                        font.pixelSize: 12
+                        font.bold: true
+                    }
+                    MouseArea {
+                        id: updateMouse
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        onClicked: {
+                            guide.selectedGenre = "";
+                            guide.pendingId = "";
+                            if (wall)
+                                wall.tvStatus = qsTr("Reading the TV guide...");
+                            TvGuideCatalog.loadChannels(true);
+                        }
+                    }
+                }
+                Item {
+                    width: panelCameraLabel.implicitWidth + 12
+                    height: 34
+                    Text {
+                        id: panelCameraLabel
+                        anchors.centerIn: parent
+                        text: qsTr("Camera")
+                        color: panelCameraMouse.containsMouse ? "#ffffff" : "#ff7a00"
+                        font.pixelSize: 12
+                        font.bold: true
+                    }
+                    MouseArea {
+                        id: panelCameraMouse
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        onClicked: {
+                            if (wall)
+                                wall.closeTv();
+                        }
+                    }
+                }
+            }
+        }
+
+        ListView {
+            id: rows
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.top: header.bottom
+            anchors.bottom: pager.top
+            clip: true
+            interactive: false
+            model: guide.visibleSlice()
+            onHeightChanged: {
+                guide.categoryPage = guide.clampListPage(guide.categoryPage, guide.categories ? guide.categories.length : 0);
+                guide.channelPage = guide.clampListPage(guide.channelPage, guide.channels ? guide.channels.length : 0);
+            }
+
+            delegate: Item {
+                width: rows.width
+                height: 30
+                readonly property string rowName: modelData && modelData.name ? modelData.name : ""
+                readonly property int rowNumber: modelData && modelData.number ? modelData.number : 0
+
+                Rectangle {
+                    anchors.fill: parent
+                    color: rowMouse.containsMouse ? "#2a3540" : "transparent"
+                }
+                Text {
+                    anchors.left: parent.left
+                    anchors.leftMargin: 8
+                    anchors.right: countText.left
+                    anchors.rightMargin: 8
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: guide.selectedGenre === "" || rowNumber <= 0 ? rowName : (rowNumber + "  " + rowName)
+                    color: rowMouse.containsMouse ? "#00f5d4" : "#eeeeee"
+                    font.pixelSize: 12
+                    font.bold: true
+                    elide: Text.ElideRight
+                }
+                Text {
+                    id: countText
+                    anchors.right: parent.right
+                    anchors.rightMargin: 8
+                    anchors.verticalCenter: parent.verticalCenter
+                    visible: guide.selectedGenre === ""
+                    text: modelData && modelData.count !== undefined ? String(modelData.count) : ""
+                    color: "#8898a6"
+                    font.pixelSize: 11
+                }
+                MouseArea {
+                    id: rowMouse
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    onClicked: guide.choose(modelData)
+                }
+            }
+        }
+
+        Row {
+            id: pager
+            visible: guide.listPageCount(guide.activeList() ? guide.activeList().length : 0) > 1
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.bottom: statusLine.top
+            height: visible ? 28 : 0
+            spacing: 0
+
+            Item {
+                width: prevLabel.implicitWidth + 16
+                height: 28
+                Text {
+                    id: prevLabel
+                    anchors.centerIn: parent
+                    text: qsTr("Previous")
+                    color: !pager.visible || guide.activePage() <= 0 ? "#555555"
+                           : (prevMouse.containsMouse ? "#ffffff" : "#00f5d4")
+                    font.pixelSize: 12
+                    font.bold: true
+                }
+                MouseArea {
+                    id: prevMouse
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    enabled: pager.visible && guide.activePage() > 0
+                    onClicked: guide.stepPage(-1)
+                }
+            }
+            Text {
+                width: Math.max(0, pager.width - prevLabel.implicitWidth - nextLabel.implicitWidth - 32)
+                height: 28
+                horizontalAlignment: Text.AlignHCenter
+                verticalAlignment: Text.AlignVCenter
+                text: (guide.activePage() + 1) + " / " + guide.listPageCount(guide.activeList() ? guide.activeList().length : 0)
+                color: "#8898a6"
+                font.pixelSize: 11
+                elide: Text.ElideRight
+            }
+            Item {
+                width: nextLabel.implicitWidth + 16
+                height: 28
+                Text {
+                    id: nextLabel
+                    anchors.centerIn: parent
+                    text: qsTr("Next")
+                    color: !pager.visible || guide.activePage() >= guide.listPageCount(guide.activeList() ? guide.activeList().length : 0) - 1
+                           ? "#555555" : (nextMouse.containsMouse ? "#ffffff" : "#00f5d4")
+                    font.pixelSize: 12
+                    font.bold: true
+                }
+                MouseArea {
+                    id: nextMouse
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    enabled: pager.visible && guide.activePage() < guide.listPageCount(guide.activeList() ? guide.activeList().length : 0) - 1
+                    onClicked: guide.stepPage(1)
+                }
+            }
+        }
+
+        Text {
+            id: statusLine
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.bottom: parent.bottom
+            height: text === "" ? 0 : 22
+            leftPadding: 8
+            rightPadding: 8
+            verticalAlignment: Text.AlignVCenter
+            text: wall && wall.tvStatus ? wall.tvStatus : ""
+            color: "#ffb020"
+            font.pixelSize: 11
+            elide: Text.ElideRight
+        }
+    }
+}

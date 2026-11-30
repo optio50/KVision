@@ -1,4 +1,5 @@
 #include "qmlavhwoutput.h"
+#include "hwdecode_decision.h"
 
 #if defined(__linux__) && !defined(__ANDROID__)
 #include <va/va_x11.h>
@@ -17,6 +18,9 @@ QmlAVHWOutput_VAAPI_GLX::QmlAVHWOutput_VAAPI_GLX()
     , m_glXPixmap(0)
     , m_pixW(0)
     , m_pixH(0)
+    , m_rowW(0)
+    , m_rowH(0)
+    , m_rowWider(false)
     , m_handleFailed(false)
 {
     m_glXBindTexImageEXT = reinterpret_cast<PFNGLXBINDTEXIMAGEEXTPROC>(glXGetProcAddressARB(reinterpret_cast<const GLubyte*>("glXBindTexImageEXT")));
@@ -91,6 +95,45 @@ bool QmlAVHWOutput_VAAPI_GLX::createPixmap(int width, int height)
     return true;
 }
 
+namespace {
+int graphicsRowBytesPerPixel(uint32_t fourcc)
+{
+    switch (fourcc) {
+    case VA_FOURCC_NV12:
+    case VA_FOURCC_I420:
+    case VA_FOURCC_YV12:
+    case VA_FOURCC_IMC3:
+        return 1;
+    case VA_FOURCC_P010:
+    case VA_FOURCC_P016:
+        return 2;
+    default:
+        return 0;
+    }
+}
+
+// Measured once per picture size. A failed read leaves the chip in use.
+bool graphicsRowIsWider(VADisplay display, VASurfaceID surface, int width, int height,
+                        int *rowW, int *rowH, bool *rowWider)
+{
+    if (width <= 0 || height <= 0)
+        return false;
+    if (*rowW == width && *rowH == height)
+        return *rowWider;
+
+    *rowW = width;
+    *rowH = height;
+    *rowWider = false;
+    VAImage image;
+    if (vaDeriveImage(display, surface, &image) == VA_STATUS_SUCCESS) {
+        *rowWider = graphicsRowWiderThanPicture(width, static_cast<int>(image.pitches[0]),
+                                                graphicsRowBytesPerPixel(image.format.fourcc));
+        vaDestroyImage(display, image.image_id);
+    }
+    return *rowWider;
+}
+}
+
 QmlAVHWOutput_VAAPI_GLX::~QmlAVHWOutput_VAAPI_GLX()
 {
     // The display belongs to Qt. Release only the pixmap and texture this output created.
@@ -153,6 +196,17 @@ QVariant QmlAVHWOutput_VAAPI_GLX::handle(const AVFramePtr &avFrame)
     }
 
     vaSyncSurface(vaDisplay, vaSurface);
+
+    // Measured before the copy, so a wider row never reaches the window.
+    if (graphicsRowIsWider(vaDisplay, vaSurface, avFrame->width, avFrame->height,
+                           &m_rowW, &m_rowH, &m_rowWider)) {
+        static std::atomic<bool> widerAnnounced{false};
+        if (!widerAnnounced.exchange(true)) {
+            std::fprintf(stderr, "A picture whose graphics row is wider than the picture stayed on the processor.\n");
+        }
+        m_handleFailed = true;
+        return {};
+    }
 
     uint status = vaPutSurface(vaDisplay, vaSurface, m_x11Pixmap,
                                0, 0, avFrame->width, avFrame->height,

@@ -79,4 +79,5 @@ install.log
 
 # Local development notes; keep these out of the remote repository.
 /docs/TODO.md
+/docs/IDEAS.md
 /docs/AUDIT-*.md

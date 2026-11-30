@@ -4,9 +4,28 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+* **Public lists.** Settings has a Public lists tab. A JSON list of public cameras, such as the Maryland highway list, fills a 2 by 2 layout named Public list. Previous, Next, and a page list move through the list four cameras at a time. The page count is the number of cameras divided by four, rounded up. Those cameras are not added to Recorders. The California streaming-video page is read from the website: each camera page is opened, its stream address is kept, and the result is saved as a JSON list.
+* **Texas highways.** The Public lists add button can save the Texas highway camera list. A still picture is left out. Texas video needs a short ticket from the highway department, read when a page is shown. A picture stops when that ticket expires. Showing the page again starts it.
+* **Watch TV on one tile.** Right-click a tile and choose Watch TV. That tile lists the usual free-TV groups, such as News, Sports, and Movies. A channel plays on that tile only. The other tiles stay on their cameras. Camera puts the tile back. The channel address is read when the channel is chosen and is not saved with the layout.
+
 ### Changed
+* **Watch TV asks for one lighter picture.** A channel offers several picture sizes, and the tile was downloading every size at once. It now uses one size of about two megabits.
+* **Watch TV stays out of the menu without an internet connection.** The row is shown when a public reachability check answers. Cameras on the local network keep their own menu. A tile that is already showing a channel still offers Close TV.
+* **Watch TV has its own volume.** A muted camera stays muted. The channel starts at half volume, with the volume bar on the channel bar in front of the picture. That bar hides after about five seconds. Moving the pointer over the picture brings it back.
+* **Watch TV lists continue on the next page.** A category list or a channel list that is taller than the tile keeps every row. Previous and Next move one screen at a time. The wheel does the same.
+* **Watch TV uses its own FFmpeg options.** Opening Watch TV sets that tile's camera options aside. The channel is probed for five seconds, up to 5 MB, so its sound header can be read. Closing the channel puts the camera options back. A save while the channel is open still stores the camera options.
+* **A public list that has been read stays on this computer.** Read list and Show on the wall open that copy. Update from the website is the only button that reads the site again.
+* **Hovering a public-list page shows the cameras on it.** The page list names each camera on that page when the list has a name for it. A camera with no name is left out.
+* **Choosing another public list clears the region filter.** A region from the previous list was still applied, so the new list matched no cameras. The region menu could show All while that old region stayed in effect.
+* **A picture the graphics chip stores in a wider row stays on the processor.** Copying that row into a window of the picture width drew horizontal lines. A row that already matches the picture stays on the graphics chip.
 * **Open Hikvision page looks up a panoramic camera by its DS model.** A camera that reports DT387G2P was sent to a search for dt387g2, and Hikvision's site finds nothing unless the name starts with DS. That camera is now looked up as ds-2cd3t87g2p.
 * **Backup all cameras lists one camera per line.** When the batch finishes, the backup panel lists every camera on its own line: its name, its address, then whether it was successful. A camera that did not save is shown in red, with a short reason in place of that note.
+
+### Fixed
+* **Leaving a Watch TV channel can interrupt a wait.** A channel whose sound timestamp runs long no longer holds the window when you leave it.
+* **Public lists opens ready for another list.** The name and address boxes are empty when a list such as Maryland highways is already saved. That list stays in the menu. The add button names the next built-in list that is not saved yet.
+* **A refused public stream no longer locks the window.** Nine cameras starting together, and a web address that answered 403 being opened again every second, held the display. The wall shows four cameras, one after another. A refused web address stays stopped.
 
 ### Removed
 * **Unstick event detection.** Camera Tools no longer has the control that switched a camera's Surveillance Center notification off and back on.

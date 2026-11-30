@@ -25,6 +25,7 @@ public:
     bool isBreak() const { return m_ctrl == Break; }
     bool isContinue() const { return m_ctrl == Continue; }
     bool isRetry() const { return m_ctrl == Retry; }
+    int64_t sleepUs() const { return m_sleep; }
     void sleep() const {
         if (m_sleep > 0) {
             std::this_thread::sleep_for(std::chrono::microseconds(m_sleep));

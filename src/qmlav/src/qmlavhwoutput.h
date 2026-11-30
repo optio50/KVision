@@ -55,6 +55,9 @@ private:
     GLXPixmap m_glXPixmap; // Associated GLX pixmap for glXBindTexImageEXT()
     int m_pixW;
     int m_pixH;
+    int m_rowW;
+    int m_rowH;
+    bool m_rowWider;
     bool m_handleFailed;
 
     PFNGLXBINDTEXIMAGEEXTPROC m_glXBindTexImageEXT;

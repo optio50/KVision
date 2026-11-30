@@ -87,10 +87,14 @@ void QmlAVDemuxer::load(const QUrl &url, const QmlAVOptions &avOptions)
             const QVariantMap opts = avOptions;
             for (auto it = opts.cbegin(); it != opts.cend(); ++it)
                 optDump += it.key() + "=" + it.value().toString() + " ";
+            QString shownSource = QUrl::fromUserInput(source).toString(QUrl::RemoveUserInfo);
+            if (shownSource.contains(QLatin1String("xumo_channelId"))
+                    || shownSource.contains(QLatin1String("ads.xumo_")))
+                shownSource = QStringLiteral("a TV channel");
             logWarning() << QString("Unable to open input file: \"%1\" (%2) source=\"%3\" options=\"%4\"")
                             .arg(av_err2str(ret))
                             .arg(ret)
-                            .arg(QUrl::fromUserInput(source).toString(QUrl::RemoveUserInfo))
+                            .arg(shownSource)
                             .arg(optDump.trimmed());
             emit mediaStatusChanged(QMediaPlayer::InvalidMedia);
             return;

@@ -1,0 +1,454 @@
+#ifndef TVGUIDE_H
+#define TVGUIDE_H
+
+#include <QByteArray>
+#include <QDateTime>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QJsonValue>
+#include <QSet>
+#include <QString>
+#include <QStringList>
+#include <QUrl>
+#include <QUuid>
+#include <QVector>
+
+// One live channel from the free TV guide. The play address is not part of this
+// record: it is only good for the current show and is read when a channel is chosen.
+struct TvChannel {
+    QString id;
+    QString name;
+    QString genre;
+    int number = 0;
+};
+
+struct TvGuideList {
+    bool ok = false;
+    QVector<TvChannel> channels;
+};
+
+inline QStringList tvGuideCategoryOrder()
+{
+    return {
+        QStringLiteral("Holiday HQ"),
+        QStringLiteral("News"),
+        QStringLiteral("Movies"),
+        QStringLiteral("Sports"),
+        QStringLiteral("Combat Sports"),
+        QStringLiteral("Automotive"),
+        QStringLiteral("Crime TV"),
+        QStringLiteral("Action & Drama"),
+        QStringLiteral("Comedy"),
+        QStringLiteral("Horror & Sci-Fi"),
+        QStringLiteral("Animals & Nature"),
+        QStringLiteral("Latino"),
+        QStringLiteral("Westerns & Country"),
+        QStringLiteral("Home & Design"),
+        QStringLiteral("Game Shows"),
+        QStringLiteral("Food"),
+        QStringLiteral("Travel & Lifestyle"),
+        QStringLiteral("Reality TV"),
+        QStringLiteral("Daytime TV"),
+        QStringLiteral("Classic TV"),
+        QStringLiteral("History & Learning"),
+        QStringLiteral("Faith & Family"),
+        QStringLiteral("Kids"),
+        QStringLiteral("Pop Culture"),
+        QStringLiteral("Music & Radio"),
+        QStringLiteral("Local News")
+    };
+}
+
+inline bool tvGuideIsDrmCallsign(const QString &callsign)
+{
+    return callsign.endsWith(QLatin1String("-DRM"))
+        || callsign.endsWith(QLatin1String("DRM-CMS"));
+}
+
+inline QString tvGuideJsonId(const QJsonValue &value)
+{
+    if (value.isString())
+        return value.toString().trimmed();
+    if (value.isDouble())
+        return QString::number(static_cast<qint64>(value.toDouble()));
+    return {};
+}
+
+inline int tvGuideJsonInt(const QJsonValue &value)
+{
+    if (value.isDouble())
+        return static_cast<int>(value.toDouble());
+    bool ok = false;
+    const int n = value.toString().trimmed().toInt(&ok);
+    return ok ? n : 0;
+}
+
+inline QString tvGuideGenreName(const QJsonValue &genre)
+{
+    if (genre.isString()) {
+        const QString text = genre.toString().trimmed();
+        return text.isEmpty() ? QStringLiteral("General") : text;
+    }
+    if (genre.isArray()) {
+        const QJsonArray list = genre.toArray();
+        if (!list.isEmpty() && list.at(0).isObject()) {
+            const QString text = list.at(0).toObject().value(QStringLiteral("value")).toString().trimmed();
+            if (!text.isEmpty())
+                return text;
+        }
+    }
+    return QStringLiteral("General");
+}
+
+inline bool tvGuideIsLive(const QJsonObject &item)
+{
+    const QJsonValue live = item.value(QStringLiteral("properties")).toObject().value(QStringLiteral("is_live"));
+    if (live.isBool())
+        return live.toBool();
+    return live.toString() == QLatin1String("true");
+}
+
+inline QString tvGuideChannelId(const QJsonObject &item)
+{
+    const QJsonValue guid = item.value(QStringLiteral("guid"));
+    if (guid.isObject())
+        return tvGuideJsonId(guid.toObject().value(QStringLiteral("value")));
+    return tvGuideJsonId(guid);
+}
+
+inline TvGuideList parseTvGuideList(const QByteArray &body)
+{
+    TvGuideList result;
+    QJsonParseError parseError;
+    const QJsonDocument doc = QJsonDocument::fromJson(body, &parseError);
+    if (parseError.error != QJsonParseError::NoError || !doc.isObject())
+        return result;
+
+    const QJsonObject root = doc.object();
+    QJsonArray items;
+    const QJsonValue channel = root.value(QStringLiteral("channel"));
+    if (channel.isObject())
+        items = channel.toObject().value(QStringLiteral("item")).toArray();
+    else if (root.value(QStringLiteral("items")).isArray())
+        items = root.value(QStringLiteral("items")).toArray();
+    else
+        return result;
+
+    result.ok = true;
+    for (const QJsonValue &value : items) {
+        if (!value.isObject())
+            continue;
+        const QJsonObject item = value.toObject();
+        if (tvGuideIsDrmCallsign(item.value(QStringLiteral("callsign")).toString()))
+            continue;
+        if (!tvGuideIsLive(item))
+            continue;
+        const QString id = tvGuideChannelId(item);
+        const QString name = item.value(QStringLiteral("title")).toString().trimmed();
+        if (id.isEmpty() || name.isEmpty())
+            continue;
+        TvChannel row;
+        row.id = id;
+        row.name = name;
+        row.genre = tvGuideGenreName(item.value(QStringLiteral("genre")));
+        row.number = tvGuideJsonInt(item.value(QStringLiteral("number")));
+        result.channels.append(row);
+    }
+    return result;
+}
+
+inline QStringList tvGuideCategories(const QVector<TvChannel> &channels)
+{
+    QSet<QString> have;
+    for (const TvChannel &channel : channels)
+        have.insert(channel.genre);
+
+    QStringList names;
+    for (const QString &name : tvGuideCategoryOrder()) {
+        if (have.remove(name))
+            names.append(name);
+    }
+    QStringList rest = have.values();
+    rest.sort();
+    names.append(rest);
+    return names;
+}
+
+inline QDateTime tvGuideTime(const QString &raw)
+{
+    QString text = raw.trimmed();
+    if (text.endsWith(QLatin1Char('Z'))) {
+        text.chop(1);
+        text += QLatin1String("+00:00");
+    }
+    const int t = text.indexOf(QLatin1Char('T'));
+    const int dot = t >= 0 ? text.indexOf(QLatin1Char('.'), t) : -1;
+    if (dot > 0) {
+        int zone = text.indexOf(QLatin1Char('+'), dot);
+        if (zone < 0)
+            zone = text.indexOf(QLatin1Char('-'), dot);
+        if (zone > dot)
+            text.remove(dot, zone - dot);
+        else
+            text = text.left(dot);
+    }
+    const QDateTime parsed = QDateTime::fromString(text, Qt::ISODate);
+    if (!parsed.isValid())
+        return {};
+    return parsed.toUTC();
+}
+
+inline QString tvGuideCurrentAssetId(const QJsonObject &broadcast, const QDateTime &now)
+{
+    const QJsonArray assets = broadcast.value(QStringLiteral("assets")).toArray();
+    QString fallback;
+    const QDateTime moment = now.toUTC();
+    for (const QJsonValue &value : assets) {
+        if (!value.isObject())
+            continue;
+        const QJsonObject asset = value.toObject();
+        const QString id = tvGuideJsonId(asset.value(QStringLiteral("id")));
+        if (id.isEmpty())
+            continue;
+        if (fallback.isEmpty())
+            fallback = id;
+        const QDateTime start = tvGuideTime(asset.value(QStringLiteral("start")).toString());
+        const QDateTime end = tvGuideTime(asset.value(QStringLiteral("end")).toString());
+        if (start.isValid() && end.isValid() && start <= moment && moment < end)
+            return id;
+    }
+    return fallback;
+}
+
+inline QString tvGuideBroadcastStream(const QJsonObject &broadcast)
+{
+    const QString direct = broadcast.value(QStringLiteral("ssaiStreamUrl")).toString();
+    if (direct.contains(QLatin1String(".m3u8")))
+        return direct;
+    const QJsonArray urls = broadcast.value(QStringLiteral("ssaiStreamUrls")).toArray();
+    for (const QJsonValue &value : urls) {
+        if (value.isString() && value.toString().contains(QLatin1String(".m3u8")))
+            return value.toString();
+        if (!value.isObject())
+            continue;
+        const QJsonObject obj = value.toObject();
+        const QString uri = obj.value(QStringLiteral("uri")).toString();
+        if (uri.contains(QLatin1String(".m3u8")))
+            return uri;
+        const QString url = obj.value(QStringLiteral("url")).toString();
+        if (url.contains(QLatin1String(".m3u8")))
+            return url;
+    }
+    return {};
+}
+
+inline QString tvGuideAssetStream(const QJsonObject &asset)
+{
+    QString fallback;
+    const QJsonArray providers = asset.value(QStringLiteral("providers")).toArray();
+    for (const QJsonValue &providerValue : providers) {
+        const QJsonArray sources = providerValue.toObject().value(QStringLiteral("sources")).toArray();
+        for (const QJsonValue &sourceValue : sources) {
+            const QJsonObject source = sourceValue.toObject();
+            const QString uri = source.value(QStringLiteral("uri")).toString();
+            if (uri.isEmpty())
+                continue;
+            const QString type = source.value(QStringLiteral("type")).toString();
+            if (type == QLatin1String("application/x-mpegURL") || uri.contains(QLatin1String(".m3u8")))
+                return uri;
+            if (fallback.isEmpty())
+                fallback = uri;
+        }
+    }
+    return fallback;
+}
+
+inline bool tvGuideChannelIdOk(const QString &id)
+{
+    if (id.isEmpty() || id.size() > 32)
+        return false;
+    for (const QChar ch : id) {
+        if (!ch.isDigit())
+            return false;
+    }
+    return true;
+}
+
+inline bool tvGuideAssetIdOk(const QString &id)
+{
+    if (id.isEmpty() || id.size() > 64)
+        return false;
+    for (const QChar ch : id) {
+        if (!ch.isLetterOrNumber() && ch != QLatin1Char('_') && ch != QLatin1Char('-'))
+            return false;
+    }
+    return true;
+}
+
+// The guide leaves bracket words in the play address. They are filled in when
+// the channel is chosen. Anything still in brackets is removed.
+inline QString tvGuideFillStreamUri(const QString &uri)
+{
+    if (uri.isEmpty())
+        return {};
+    QString out = uri;
+    out.replace(QLatin1String("[PLATFORM]"), QLatin1String("web"));
+    out.replace(QLatin1String("[APP_VERSION]"), QLatin1String("1.0.0"));
+    out.replace(QLatin1String("[timestamp]"), QString::number(QDateTime::currentMSecsSinceEpoch()));
+    out.replace(QLatin1String("[app_bundle]"), QLatin1String("web.xumo.com"));
+    out.replace(QLatin1String("[device_make]"), QLatin1String("KVision"));
+    out.replace(QLatin1String("[device_model]"), QLatin1String("KVision"));
+    out.replace(QLatin1String("[content_language]"), QLatin1String("en"));
+    out.replace(QLatin1String("[IS_LAT]"), QLatin1String("0"));
+    const QString bare = QUuid::createUuid().toString(QUuid::WithoutBraces);
+    out.replace(QLatin1String("[IFA]"), bare);
+    out.replace(QLatin1String("[SESSION_ID]"), QUuid::createUuid().toString(QUuid::WithoutBraces));
+    out.replace(QLatin1String("[DEVICE_ID]"), QString(bare).remove(QLatin1Char('-')));
+    for (;;) {
+        const int open = out.indexOf(QLatin1Char('['));
+        if (open < 0)
+            break;
+        const int close = out.indexOf(QLatin1Char(']'), open + 1);
+        if (close < 0)
+            break;
+        out.remove(open, close - open + 1);
+    }
+    return out;
+}
+
+// The reachability checks answer 204 when the public internet can be reached.
+// A portal login page answers 200. A redirect keeps its own status.
+inline bool tvGuideWanReachable(int httpStatus)
+{
+    return httpStatus == 204;
+}
+
+// Watch TV is offered while the public internet answers. A tile that is already
+// showing a channel keeps its close row, so the camera can be put back.
+inline bool tvGuideMenuVisible(bool wanUp, bool tileIsWatching)
+{
+    return wanUp || tileIsWatching;
+}
+
+// A channel master names every picture size, and the player opens each one.
+// Keep one size: the sharpest picture at or under this cap. When every picture
+// is larger, keep the smallest. Two and a half megabits leaves a clear picture
+// without pulling the larger sizes.
+inline int tvGuideSubstreamMaxBits()
+{
+    return 2500000;
+}
+
+inline bool tvGuideStreamInfLine(const QString &line)
+{
+    return line.startsWith(QLatin1String("#EXT-X-STREAM-INF:"), Qt::CaseInsensitive);
+}
+
+// BANDWIDTH= is its own attribute. AVERAGE-BANDWIDTH= contains the same letters
+// and is a different number. The real one starts after the tag's colon, a
+// comma, or a space.
+inline bool tvGuideReadBandwidth(const QString &line, qint64 *bits)
+{
+    const QString key = QStringLiteral("BANDWIDTH=");
+    int from = 0;
+    while (from < line.size()) {
+        const int at = line.indexOf(key, from, Qt::CaseInsensitive);
+        if (at < 0)
+            return false;
+        const bool boundary = at == 0
+            || line.at(at - 1) == QLatin1Char(':')
+            || line.at(at - 1) == QLatin1Char(',')
+            || line.at(at - 1).isSpace();
+        from = at + key.size();
+        if (!boundary || from >= line.size() || !line.at(from).isDigit())
+            continue;
+        qint64 value = 0;
+        while (from < line.size() && line.at(from).isDigit()) {
+            const int digit = line.at(from).unicode() - QLatin1Char('0').unicode();
+            if (value > (qint64(1) << 62) / 10)
+                return false;
+            value = value * 10 + digit;
+            ++from;
+        }
+        *bits = value;
+        return true;
+    }
+    return false;
+}
+
+inline bool tvGuideStreamInfHasPicture(const QString &line)
+{
+    if (line.contains(QLatin1String("RESOLUTION="), Qt::CaseInsensitive))
+        return true;
+    const QString lower = line.toLower();
+    return lower.contains(QLatin1String("avc1"))
+        || lower.contains(QLatin1String("hvc1"))
+        || lower.contains(QLatin1String("hev1"))
+        || lower.contains(QLatin1String("vp09"))
+        || lower.contains(QLatin1String("vp9"))
+        || lower.contains(QLatin1String("av01"));
+}
+
+// masterUrl is the address that returned playlist, after any redirect.
+// A relative size is resolved against that address. The master's query is left
+// behind, because the size address carries its own. A playlist that is already
+// one size, or that has no usable picture, is returned unchanged.
+inline QString tvGuidePickPlayUrl(const QString &masterUrl, const QByteArray &playlist, int maxBits)
+{
+    QString bestUrl;
+    qint64 bestBits = -1;
+    QString lowestUrl;
+    qint64 lowestBits = -1;
+    QString pending;
+    bool havePending = false;
+
+    const auto consider = [&](const QString &inf, const QString &uri) {
+        if (!tvGuideStreamInfHasPicture(inf))
+            return;
+        qint64 bits = 0;
+        if (!tvGuideReadBandwidth(inf, &bits))
+            return;
+        const QString ref = uri.trimmed();
+        if (ref.isEmpty())
+            return;
+        const QString resolved = QUrl(masterUrl).resolved(QUrl(ref)).toString(QUrl::FullyEncoded);
+        if (resolved.isEmpty())
+            return;
+        if (lowestBits < 0 || bits < lowestBits) {
+            lowestBits = bits;
+            lowestUrl = resolved;
+        }
+        if (bits <= qint64(maxBits) && bits >= bestBits) {
+            bestBits = bits;
+            bestUrl = resolved;
+        }
+    };
+
+    const QStringList lines = QString::fromUtf8(playlist).split(QLatin1Char('\n'));
+    for (QString line : lines) {
+        line = line.trimmed();
+        if (line.isEmpty())
+            continue;
+        if (tvGuideStreamInfLine(line)) {
+            pending = line;
+            havePending = true;
+            continue;
+        }
+        if (line.startsWith(QLatin1Char('#')))
+            continue;
+        if (!havePending)
+            continue;
+        consider(pending, line);
+        havePending = false;
+        pending.clear();
+    }
+
+    if (!bestUrl.isEmpty())
+        return bestUrl;
+    if (!lowestUrl.isEmpty())
+        return lowestUrl;
+    return masterUrl;
+}
+
+#endif // TVGUIDE_H

@@ -23,6 +23,8 @@ public:
 
     QMLAV_PROPERTY(QString, url, setUrl, urlChanged);
     QMLAV_PROPERTY(QString, secondaryUrl, setSecondaryUrl, secondaryUrlChanged);
+    // A caption for a public stream. A recorder camera leaves this empty and uses its own name.
+    QMLAV_PROPERTY(QString, label, setLabel, labelChanged) = "";
     QMLAV_PROPERTY(int, rowSpan, setRowSpan, rowSpanChanged) = 1;
     QMLAV_PROPERTY(int, columnSpan, setColumnSpan, columnSpanChanged) = 1;
     QMLAV_PROPERTY(ViewportsLayoutItem::Visible, visible, setVisible, visibleChanged) = Visible::Visible;
