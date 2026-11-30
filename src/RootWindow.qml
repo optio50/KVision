@@ -3215,6 +3215,13 @@ ApplicationWindow {
             z: 1
             onWheel: {
                 var layout = layoutRepeater.itemAt(stackLayout.currentIndex);
+                if (layout) {
+                    var tvPoint = mapToItem(layout, wheel.x, wheel.y);
+                    if (layout.tvTakesWheel(tvPoint.x, tvPoint.y)) {
+                        wheel.accepted = true;
+                        return;
+                    }
+                }
                 if (wheel.modifiers & Qt.ControlModifier) {
                     if (layout) {
                         var zp = mapToItem(layout, wheel.x, wheel.y);
@@ -3563,6 +3570,14 @@ ApplicationWindow {
         }
 
         contentItem.wheel.connect(function(wheel) {
+            var tvLayout = layoutRepeater.itemAt(stackLayout.currentIndex);
+            if (tvLayout) {
+                var tvPoint = tvLayout.mapFromItem(rootWindow.contentItem, wheel.x, wheel.y);
+                if (tvLayout.tvTakesWheel(tvPoint.x, tvPoint.y)) {
+                    wheel.accepted = true;
+                    return;
+                }
+            }
             if (!(wheel.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier))) {
                 var layout = layoutRepeater.itemAt(stackLayout.currentIndex);
                 if (layout && layout.fullScreenIndex >= 0) {

@@ -8,6 +8,7 @@ All notable changes to this project will be documented in this file.
 * **Public lists.** Settings has a Public lists tab. A JSON list of public cameras, such as the Maryland highway list, fills a 2 by 2 layout named Public list. Previous, Next, and a page list move through the list four cameras at a time. The page count is the number of cameras divided by four, rounded up. Those cameras are not added to Recorders. The California streaming-video page is read from the website: each camera page is opened, its stream address is kept, and the result is saved as a JSON list.
 * **Texas highways.** The Public lists add button can save the Texas highway camera list. A still picture is left out. Texas video needs a short ticket from the highway department, read when a page is shown. A picture stops when that ticket expires. Showing the page again starts it.
 * **Watch TV on one tile.** Right-click a tile and choose Watch TV. That tile lists the usual free-TV groups, such as News, Sports, and Movies. A channel plays on that tile only. The other tiles stay on their cameras. Camera puts the tile back. The channel address is read when the channel is chosen and is not saved with the layout.
+* **Watch TV has a live guide.** Live, at the top of the groups, fills the layout with every channel and what is on now and next. Picking a channel plays it and returns the tile to the size it was. Back does the same without playing.
 
 ### Changed
 * **Watch TV asks for one lighter picture.** A channel offers several picture sizes, and the tile was downloading every size at once. It now uses one size of about two megabits.
@@ -24,6 +25,8 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 * **Leaving a Watch TV channel can interrupt a wait.** A channel whose sound timestamp runs long no longer holds the window when you leave it.
+* **Choosing a channel from the live guide no longer locks the window.** The tile waits until the click is finished before it shrinks back to its place in the grid.
+* **The wheel does nothing on a Watch TV tile.** Scrolling that tile no longer changes the layout, zooms the picture, or turns the guide. Previous and Next still turn the guide page. A selected Watch TV tile keeps the wheel off the rest of the layout too.
 * **Choosing another public list starts on page 1.** The page number belonged to the previous list, so California could show page 75 of 4. A page past the end of the list that was just read also returns to page 1.
 * **Public lists opens ready for another list.** The name and address boxes are empty when a list such as Maryland highways is already saved. That list stays in the menu. The add button names the next built-in list that is not saved yet.
 * **Maryland, California, and Texas highways start in Public lists.** A new install already has those three lists. An install that is missing one of them receives it once. Removing a list after that leaves it removed.

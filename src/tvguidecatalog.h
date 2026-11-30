@@ -4,6 +4,7 @@
 #include "tvguide.h"
 
 #include <QObject>
+#include <QHash>
 #include <QNetworkReply>
 #include <QPointer>
 #include <QVariantList>
@@ -26,13 +27,21 @@ public:
     bool wanUp() const { return m_wanUp; }
     Q_INVOKABLE QVariantList categoryRows() const;
     Q_INVOKABLE QVariantList channelRows(const QString &genre) const;
+    // Every live channel, in channel-number order. The live guide pages this list.
+    Q_INVOKABLE QVariantList guideChannels() const;
     // refresh reads the guide again. Otherwise a guide read in the last day is used.
     Q_INVOKABLE void loadChannels(bool refresh = false);
     Q_INVOKABLE void playChannel(const QString &channelId);
+    // What is on now and next. Titles are read only for the channel ids on screen.
+    Q_INVOKABLE void loadLiveSchedule();
+    Q_INVOKABLE void loadLiveTitles(const QVariantList &channelIds);
 
 signals:
     void channelsReady(const QString &error);
     void streamReady(const QString &channelId, const QString &playUrl, const QString &error);
+    void liveScheduleReady(const QString &error);
+    void liveTitleReady(const QString &channelId, const QString &nowTitle, const QString &nextTitle,
+                        qint64 nowStart, qint64 nextStart);
     void wanUpChanged();
 
 private:
@@ -47,15 +56,27 @@ private:
     void requestAsset(int generation, const QString &channelId, const QString &assetId);
     void requestPlaylist(int generation, const QString &channelId, const QString &masterUrl);
     void finishPlay(int generation, const QString &channelId, const QString &playUrl, const QString &error);
+    void dropLiveTitleReplies();
+    void emitLiveTitle(const QString &channelId);
+    QVariantList sortedChannels(const QVector<TvChannel> &matched) const;
 
     QNetworkAccessManager m_net;
     QPointer<QNetworkReply> m_listReply;
     QPointer<QNetworkReply> m_playReply;
+    QPointer<QNetworkReply> m_scheduleReply;
     QPointer<QNetworkReply> m_wanReply;
+    QVector<QPointer<QNetworkReply>> m_titleReplies;
     QTimer *m_wanTimer = nullptr;
     QVector<TvChannel> m_channels;
+    QHash<QString, TvGuideSlot> m_slots;
+    QHash<QString, QString> m_titles;
+    QStringList m_titleChannels;
+    QSet<QString> m_titleSent;
+    QDateTime m_scheduleAt;
     int m_listGen = 0;
     int m_playGen = 0;
+    int m_scheduleGen = 0;
+    int m_titleGen = 0;
     int m_wanProbe = 0;
     bool m_wanUp = false;
 };

@@ -30,6 +30,34 @@ FocusScope {
     property int tvOptionsIndex: -1
     property var tvSavedAvFormatOptions: ({})
     property bool tvSavedIgnoreGlobal: false
+    // True when Live filled this tile. Picking a channel, or Back, puts the grid back.
+    property bool tvGuideFilled: false
+
+    function fillTileForGuide() {
+        if (tvIndex < 0)
+            return;
+        var cell = get(tvIndex);
+        if (!cell || cell.fullScreen) {
+            tvGuideFilled = false;
+            return;
+        }
+        tvGuideFilled = true;
+        cell.fullScreen = true;
+    }
+
+    function restoreTileAfterGuide() {
+        if (!tvGuideFilled)
+            return;
+        var index = tvIndex;
+        tvGuideFilled = false;
+        // Shrinking the tile reparents it. Doing that inside the click that chose
+        // the channel locks the window, so the size change waits until the click ends.
+        Qt.callLater(function() {
+            var cell = index >= 0 ? get(index) : null;
+            if (cell && cell.fullScreen)
+                cell.fullScreen = false;
+        });
+    }
 
     function copyAvOptions(options) {
         var out = {};
@@ -93,6 +121,7 @@ FocusScope {
             return;
         if (tvIndex !== index) {
             if (tvIndex >= 0) {
+                restoreTileAfterGuide();
                 tvUrl = "";
                 stopTileDecode(tvIndex);
                 restoreTvOptions();
@@ -110,6 +139,7 @@ FocusScope {
     }
 
     function closeTv() {
+        restoreTileAfterGuide();
         var index = tvIndex;
         tvUrl = "";
         tvChannelName = "";
@@ -141,6 +171,7 @@ FocusScope {
     }
 
     Component.onDestruction: {
+        restoreTileAfterGuide();
         restoreTvOptions();
         playerPool.releaseAll();
     }
@@ -694,6 +725,7 @@ FocusScope {
         d.selectionReset()
         if (!visible) {
             var held = tvIndex;
+            restoreTileAfterGuide();
             tvUrl = "";
             if (held >= 0)
                 stopTileDecode(held);
@@ -1636,6 +1668,10 @@ FocusScope {
 
                         // Handle mousewheel zoom when in fullscreen (requires CTRL modifier)
                         onWheel: {
+                            if (root.tvIndex === model.index) {
+                                wheel.accepted = true;
+                                return;
+                            }
                             // A maximized camera's wheel moves to the next camera. Only a tile that is
                             // still in the grid uses the wheel to tighten a box zoom.
                             if (viewport.player && viewport.player.isZoomed && !viewport.fullScreen &&
@@ -3096,6 +3132,18 @@ FocusScope {
             var back = cell.audibleVolume;
             item.volume = back > 0 ? back : 1;
         }
+    }
+
+    // Watch TV keeps the wheel. A selected TV tile, the filled live guide, and the
+    // cell under the pointer all count, so the wheel does not change layouts or zoom.
+    function tvTakesWheel(x, y) {
+        if (tvIndex < 0)
+            return false;
+        if (d.fullScreenIndex === tvIndex || d.focusIndex === tvIndex || d.selectionContains(tvIndex))
+            return true;
+        if (x === undefined || y === undefined)
+            return false;
+        return indexAt(x, y) === tvIndex;
     }
 
     // Ctrl+wheel digital zoom. x and y are in this layout's coordinates, which include the

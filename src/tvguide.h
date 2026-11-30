@@ -3,6 +3,7 @@
 
 #include <QByteArray>
 #include <QDateTime>
+#include <QHash>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -13,6 +14,7 @@
 #include <QUrl>
 #include <QUuid>
 #include <QVector>
+#include <algorithm>
 
 // One live channel from the free TV guide. The play address is not part of this
 // record: it is only good for the current show and is read when a channel is chosen.
@@ -284,6 +286,81 @@ inline bool tvGuideAssetIdOk(const QString &id)
             return false;
     }
     return true;
+}
+
+// One channel in the live guide: the show on now, and the one after it.
+struct TvGuideSlot {
+    QString nowId;
+    QString nextId;
+    qint64 nowStart = 0;
+    qint64 nextStart = 0;
+};
+
+inline QString tvGuideAssetTitle(const QByteArray &body)
+{
+    const QJsonDocument doc = QJsonDocument::fromJson(body);
+    if (!doc.isObject())
+        return {};
+    return doc.object().value(QStringLiteral("title")).toString().trimmed();
+}
+
+// The on-now list is two rows per channel, with no show names. Names are read later.
+inline QHash<QString, TvGuideSlot> tvGuideNowAndNext(const QJsonObject &root, qint64 nowMs)
+{
+    struct Hit {
+        QString id;
+        qint64 start = 0;
+        qint64 end = 0;
+    };
+    QHash<QString, QVector<Hit>> byChannel;
+    const QJsonArray results = root.value(QStringLiteral("results")).toArray();
+    for (const QJsonValue &value : results) {
+        if (!value.isObject())
+            continue;
+        const QJsonObject item = value.toObject();
+        const QString channelId = tvGuideJsonId(item.value(QStringLiteral("channelId")));
+        const QString assetId = tvGuideJsonId(item.value(QStringLiteral("id")));
+        if (!tvGuideChannelIdOk(channelId) || !tvGuideAssetIdOk(assetId))
+            continue;
+        const qint64 start = static_cast<qint64>(item.value(QStringLiteral("start")).toDouble());
+        const qint64 end = static_cast<qint64>(item.value(QStringLiteral("end")).toDouble());
+        if (start <= 0 || end <= start)
+            continue;
+        byChannel[channelId].append(Hit{assetId, start, end});
+    }
+
+    QHash<QString, TvGuideSlot> guideSlots;
+    for (auto it = byChannel.constBegin(); it != byChannel.constEnd(); ++it) {
+        QVector<Hit> hits = it.value();
+        std::sort(hits.begin(), hits.end(), [](const Hit &a, const Hit &b) { return a.start < b.start; });
+        TvGuideSlot slot;
+        int nowIndex = -1;
+        for (int i = 0; i < hits.size(); ++i) {
+            if (hits.at(i).start <= nowMs && nowMs < hits.at(i).end) {
+                nowIndex = i;
+                break;
+            }
+        }
+        if (nowIndex >= 0) {
+            slot.nowId = hits.at(nowIndex).id;
+            slot.nowStart = hits.at(nowIndex).start;
+            if (nowIndex + 1 < hits.size()) {
+                slot.nextId = hits.at(nowIndex + 1).id;
+                slot.nextStart = hits.at(nowIndex + 1).start;
+            }
+        } else {
+            for (const Hit &hit : hits) {
+                if (hit.start >= nowMs) {
+                    slot.nextId = hit.id;
+                    slot.nextStart = hit.start;
+                    break;
+                }
+            }
+        }
+        if (!slot.nowId.isEmpty() || !slot.nextId.isEmpty())
+            guideSlots.insert(it.key(), slot);
+    }
+    return guideSlots;
 }
 
 // The guide leaves bracket words in the play address. They are filled in when

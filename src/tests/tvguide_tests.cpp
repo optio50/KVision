@@ -116,6 +116,32 @@ TEST(TvGuide, CurrentShowAndPlaylistAreChosen)
     EXPECT_FALSE(tvGuideAssetIdOk(QStringLiteral("a/b")));
 }
 
+TEST(TvGuide, LiveGuidePicksNowAndNext)
+{
+    const QJsonObject guide = QJsonDocument::fromJson(QByteArrayLiteral(
+        "{\"results\":["
+        "{\"id\":\"EP1\",\"channelId\":422,\"start\":1000,\"end\":5000},"
+        "{\"id\":\"EP2\",\"channelId\":\"422\",\"start\":5000,\"end\":9000},"
+        "{\"id\":\"bad/id\",\"channelId\":422,\"start\":9000,\"end\":12000},"
+        "{\"id\":\"OTHER\",\"channelId\":7,\"start\":2000,\"end\":3000}"
+        "]}")).object();
+    const QHash<QString, TvGuideSlot> atNow = tvGuideNowAndNext(guide, 2500);
+    ASSERT_TRUE(atNow.contains(QStringLiteral("422")));
+    EXPECT_EQ(atNow.value(QStringLiteral("422")).nowId, QStringLiteral("EP1"));
+    EXPECT_EQ(atNow.value(QStringLiteral("422")).nowStart, 1000);
+    EXPECT_EQ(atNow.value(QStringLiteral("422")).nextId, QStringLiteral("EP2"));
+    EXPECT_EQ(atNow.value(QStringLiteral("7")).nowId, QStringLiteral("OTHER"));
+    EXPECT_TRUE(atNow.value(QStringLiteral("7")).nextId.isEmpty());
+
+    const QHash<QString, TvGuideSlot> between = tvGuideNowAndNext(guide, 6000);
+    EXPECT_EQ(between.value(QStringLiteral("422")).nowId, QStringLiteral("EP2"));
+    EXPECT_TRUE(between.value(QStringLiteral("422")).nextId.isEmpty());
+
+    EXPECT_EQ(tvGuideAssetTitle(QByteArrayLiteral("{\"title\":\" Golf Pass \"}")),
+              QStringLiteral("Golf Pass"));
+    EXPECT_TRUE(tvGuideAssetTitle(QByteArrayLiteral("{}")).isEmpty());
+}
+
 TEST(TvGuide, SubstreamPicksOneLighterPicture)
 {
     const QString master = QStringLiteral("https://cdn.example/hls/master.m3u8?x=1");

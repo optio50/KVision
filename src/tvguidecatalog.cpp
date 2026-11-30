@@ -77,6 +77,11 @@ TvGuideCatalog::~TvGuideCatalog()
         m_wanReply->disconnect(this);
         m_wanReply->abort();
     }
+    if (m_scheduleReply) {
+        m_scheduleReply->disconnect(this);
+        m_scheduleReply->abort();
+    }
+    dropLiveTitleReplies();
 }
 
 void TvGuideCatalog::setWanUp(bool up)
@@ -179,14 +184,10 @@ QVariantList TvGuideCatalog::categoryRows() const
     return rows;
 }
 
-QVariantList TvGuideCatalog::channelRows(const QString &genre) const
+QVariantList TvGuideCatalog::sortedChannels(const QVector<TvChannel> &matched) const
 {
-    QVector<TvChannel> matched;
-    for (const TvChannel &channel : m_channels) {
-        if (channel.genre == genre)
-            matched.append(channel);
-    }
-    std::sort(matched.begin(), matched.end(), [](const TvChannel &a, const TvChannel &b) {
+    QVector<TvChannel> ordered = matched;
+    std::sort(ordered.begin(), ordered.end(), [](const TvChannel &a, const TvChannel &b) {
         const bool aNumbered = a.number > 0;
         const bool bNumbered = b.number > 0;
         if (aNumbered != bNumbered)
@@ -197,7 +198,7 @@ QVariantList TvGuideCatalog::channelRows(const QString &genre) const
     });
 
     QVariantList rows;
-    for (const TvChannel &channel : matched) {
+    for (const TvChannel &channel : ordered) {
         QVariantMap row;
         row.insert(QStringLiteral("id"), channel.id);
         row.insert(QStringLiteral("name"), channel.name);
@@ -205,6 +206,134 @@ QVariantList TvGuideCatalog::channelRows(const QString &genre) const
         rows.append(row);
     }
     return rows;
+}
+
+QVariantList TvGuideCatalog::channelRows(const QString &genre) const
+{
+    QVector<TvChannel> matched;
+    for (const TvChannel &channel : m_channels) {
+        if (channel.genre == genre)
+            matched.append(channel);
+    }
+    return sortedChannels(matched);
+}
+
+QVariantList TvGuideCatalog::guideChannels() const
+{
+    return sortedChannels(m_channels);
+}
+
+void TvGuideCatalog::dropLiveTitleReplies()
+{
+    const QVector<QPointer<QNetworkReply>> replies = m_titleReplies;
+    m_titleReplies.clear();
+    for (const QPointer<QNetworkReply> &reply : replies) {
+        if (!reply)
+            continue;
+        reply->disconnect(this);
+        reply->abort();
+        reply->deleteLater();
+    }
+}
+
+void TvGuideCatalog::emitLiveTitle(const QString &channelId)
+{
+    if (m_titleSent.contains(channelId))
+        return;
+    const TvGuideSlot slot = m_slots.value(channelId);
+    const bool nowReady = slot.nowId.isEmpty() || m_titles.contains(slot.nowId);
+    const bool nextReady = slot.nextId.isEmpty() || m_titles.contains(slot.nextId);
+    if (!nowReady || !nextReady)
+        return;
+    m_titleSent.insert(channelId);
+    emit liveTitleReady(channelId, m_titles.value(slot.nowId), m_titles.value(slot.nextId),
+                        slot.nowStart, slot.nextStart);
+}
+
+void TvGuideCatalog::loadLiveSchedule()
+{
+    const QDateTime now = QDateTime::currentDateTimeUtc();
+    if (!m_slots.isEmpty() && m_scheduleAt.isValid() && m_scheduleAt.secsTo(now) < 120) {
+        emit liveScheduleReady(QString());
+        return;
+    }
+    if (m_scheduleReply)
+        return;
+
+    ++m_scheduleGen;
+    const int generation = m_scheduleGen;
+    QUrl url(QStringLiteral("https://android-tv-mds.xumo.com/v2/channels/list/10006/onnowandnext.json"));
+    QNetworkReply *reply = m_net.get(tvGuideRequest(url, true));
+    m_scheduleReply = reply;
+    connect(reply, &QNetworkReply::finished, this, [this, reply, generation]() {
+        if (m_scheduleReply == reply)
+            m_scheduleReply = nullptr;
+        reply->deleteLater();
+        if (generation != m_scheduleGen)
+            return;
+        const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        const QByteArray body = reply->read(kMaxGuideBytes + 1);
+        if (reply->error() != QNetworkReply::NoError || status >= 400 || body.size() > kMaxGuideBytes) {
+            emit liveScheduleReady(QStringLiteral("The live guide could not be read."));
+            return;
+        }
+        const QJsonDocument doc = QJsonDocument::fromJson(body);
+        if (!doc.isObject()) {
+            emit liveScheduleReady(QStringLiteral("The live guide could not be read."));
+            return;
+        }
+        m_slots = tvGuideNowAndNext(doc.object(), QDateTime::currentDateTimeUtc().toMSecsSinceEpoch());
+        m_scheduleAt = QDateTime::currentDateTimeUtc();
+        emit liveScheduleReady(m_slots.isEmpty() ? QStringLiteral("The live guide has no shows.") : QString());
+    });
+}
+
+void TvGuideCatalog::loadLiveTitles(const QVariantList &channelIds)
+{
+    ++m_titleGen;
+    const int generation = m_titleGen;
+    dropLiveTitleReplies();
+    m_titleChannels.clear();
+    m_titleSent.clear();
+
+    QSet<QString> need;
+    for (const QVariant &value : channelIds) {
+        const QString channelId = value.toString().trimmed();
+        if (!tvGuideChannelIdOk(channelId))
+            continue;
+        m_titleChannels.append(channelId);
+        const TvGuideSlot slot = m_slots.value(channelId);
+        if (!slot.nowId.isEmpty() && !m_titles.contains(slot.nowId))
+            need.insert(slot.nowId);
+        if (!slot.nextId.isEmpty() && !m_titles.contains(slot.nextId))
+            need.insert(slot.nextId);
+        emitLiveTitle(channelId);
+    }
+
+    for (const QString &assetId : need) {
+        if (!tvGuideAssetIdOk(assetId))
+            continue;
+        QUrl url(QStringLiteral("https://android-tv-mds.xumo.com/v2/assets/asset/%1.json").arg(assetId));
+        QUrlQuery query;
+        query.addQueryItem(QStringLiteral("f"), QStringLiteral("title"));
+        url.setQuery(query);
+        QNetworkReply *reply = m_net.get(tvGuideRequest(url, true));
+        m_titleReplies.append(reply);
+        connect(reply, &QNetworkReply::finished, this, [this, reply, generation, assetId]() {
+            m_titleReplies.removeAll(reply);
+            reply->deleteLater();
+            if (generation != m_titleGen)
+                return;
+            const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+            const QByteArray body = reply->read(64 * 1024);
+            if (reply->error() == QNetworkReply::NoError && status < 400)
+                m_titles.insert(assetId, tvGuideAssetTitle(body));
+            else
+                m_titles.insert(assetId, QString());
+            for (const QString &channelId : m_titleChannels)
+                emitLiveTitle(channelId);
+        });
+    }
 }
 
 void TvGuideCatalog::applyList(const QByteArray &body, int generation, const QString &networkError)

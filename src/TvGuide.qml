@@ -13,6 +13,10 @@ Item {
     property var channels: []
     property int categoryPage: 0
     property int channelPage: 0
+    property bool liveGuide: false
+    property int livePage: 0
+    property int liveRev: 0
+    property var liveTitles: ({})
     property bool barShown: false
     property string playingUrl: wall ? wall.tvUrl : ""
     property bool guideOpen: wall ? wall.tvGuideOpen : false
@@ -31,7 +35,11 @@ Item {
     function choose(row) {
         if (!row)
             return;
-        if (selectedGenre === "") {
+        if (!liveGuide && selectedGenre === "") {
+            if (row.live) {
+                openLive();
+                return;
+            }
             selectedGenre = row.name || "";
             channelPage = 0;
             channels = TvGuideCatalog.channelRows(selectedGenre);
@@ -40,11 +48,61 @@ Item {
         }
         if (pendingId !== "" || !row.id)
             return;
+        if (liveGuide) {
+            liveGuide = false;
+            TvGuideCatalog.loadLiveTitles([]);
+            if (wall)
+                wall.restoreTileAfterGuide();
+        }
         pendingId = row.id;
         pendingName = row.name || "";
         if (wall)
             wall.tvStatus = qsTr("Starting the channel...");
         TvGuideCatalog.playChannel(row.id);
+    }
+
+    function openLive() {
+        liveGuide = true;
+        livePage = 0;
+        liveTitles = ({});
+        if (wall) {
+            wall.fillTileForGuide();
+            wall.tvStatus = qsTr("Reading what's on...");
+        }
+        TvGuideCatalog.loadLiveSchedule();
+    }
+
+    function leaveLive() {
+        liveGuide = false;
+        liveTitles = ({});
+        TvGuideCatalog.loadLiveTitles([]);
+        if (!wall)
+            return;
+        wall.restoreTileAfterGuide();
+        if (wall.tvStatus === qsTr("Reading what's on..."))
+            wall.tvStatus = "";
+    }
+
+    function airTime(ms) {
+        if (!ms)
+            return "";
+        return Qt.formatTime(new Date(ms), "h:mm");
+    }
+
+    function requestLiveTitles() {
+        if (!liveGuide)
+            return;
+        var slice = visibleSlice();
+        var ids = [];
+        for (var i = 0; i < slice.length; ++i) {
+            if (slice[i] && slice[i].id)
+                ids.push(slice[i].id);
+        }
+        TvGuideCatalog.loadLiveTitles(ids);
+    }
+
+    function refreshLiveTitles() {
+        liveTitleTimer.restart();
     }
 
     Connections {
@@ -55,12 +113,37 @@ Item {
                 if (selectedGenre !== "")
                     channels = TvGuideCatalog.channelRows(selectedGenre);
             }
+            guide.liveRev = guide.liveRev + 1;
             if (!wall)
                 return;
             if (error)
                 wall.tvStatus = error;
             else if (wall.tvStatus === qsTr("Reading the TV guide..."))
                 wall.tvStatus = "";
+        }
+        onLiveScheduleReady: {
+            if (!guide.liveGuide || !wall)
+                return;
+            if (error)
+                wall.tvStatus = error;
+            else if (wall.tvStatus === qsTr("Reading what's on..."))
+                wall.tvStatus = "";
+            guide.refreshLiveTitles();
+        }
+        onLiveTitleReady: {
+            if (!guide.liveGuide)
+                return;
+            var next = {};
+            var keys = Object.keys(guide.liveTitles);
+            for (var i = 0; i < keys.length; ++i)
+                next[keys[i]] = guide.liveTitles[keys[i]];
+            next[channelId] = {
+                nowTitle: nowTitle,
+                nextTitle: nextTitle,
+                nowStart: nowStart,
+                nextStart: nextStart
+            };
+            guide.liveTitles = next;
         }
         onStreamReady: {
             if (channelId !== guide.pendingId)
@@ -96,16 +179,36 @@ Item {
         return page;
     }
 
+    function shownCategories() {
+        var live = [{ name: qsTr("Live"), live: true, count: TvGuideCatalog.channelCount() }];
+        if (!categories || categories.length === 0)
+            return live;
+        return live.concat(categories);
+    }
+
     function activeList() {
-        return selectedGenre === "" ? categories : channels;
+        var tick = liveRev;
+        if (liveGuide)
+            return TvGuideCatalog.guideChannels();
+        if (tick < 0)
+            return [];
+        return selectedGenre === "" ? shownCategories() : channels;
     }
 
     function activePage() {
+        if (liveGuide)
+            return livePage;
         return selectedGenre === "" ? categoryPage : channelPage;
     }
 
     function setActivePage(page) {
         var next = clampListPage(page, activeList() ? activeList().length : 0);
+        if (liveGuide) {
+            if (livePage !== next)
+                livePage = next;
+            refreshLiveTitles();
+            return;
+        }
         if (selectedGenre === "")
             categoryPage = next;
         else
@@ -141,6 +244,12 @@ Item {
     onGuideOpenChanged: {
         if (!guideOpen)
             pokeBar();
+    }
+
+    Timer {
+        id: liveTitleTimer
+        interval: 40
+        onTriggered: guide.requestLiveTitles()
     }
 
     Timer {
@@ -340,20 +449,14 @@ Item {
             anchors.fill: parent
         }
 
-        // The wheel turns the guide page. A press falls through to the row under it.
+        // The wheel does nothing on this tile. Previous and Next still turn the page.
+        // A press falls through to the row under it.
         MouseArea {
             anchors.fill: parent
             z: 2
             propagateComposedEvents: true
             onPressed: mouse.accepted = false
-            onWheel: {
-                var dy = wheel.angleDelta.y;
-                if (dy === 0 && wheel.pixelDelta)
-                    dy = wheel.pixelDelta.y;
-                if (dy !== 0)
-                    guide.stepPage(dy > 0 ? -1 : 1);
-                wheel.accepted = true;
-            }
+            onWheel: wheel.accepted = true
         }
 
         Item {
@@ -366,7 +469,7 @@ Item {
 
             Item {
                 id: backButton
-                visible: guide.selectedGenre !== ""
+                visible: guide.selectedGenre !== "" || guide.liveGuide
                 width: visible ? backLabel.implicitWidth + 12 : 0
                 height: 34
                 anchors.left: parent.left
@@ -385,6 +488,10 @@ Item {
                     anchors.fill: parent
                     hoverEnabled: true
                     onClicked: {
+                        if (guide.liveGuide) {
+                            guide.leaveLive();
+                            return;
+                        }
                         guide.selectedGenre = "";
                         guide.pendingId = "";
                     }
@@ -396,7 +503,7 @@ Item {
                 anchors.leftMargin: 8
                 anchors.right: headerButtons.left
                 anchors.verticalCenter: parent.verticalCenter
-                text: guide.selectedGenre === "" ? qsTr("TV") : guide.selectedGenre
+                text: guide.liveGuide ? qsTr("Live") : (guide.selectedGenre === "" ? qsTr("TV") : guide.selectedGenre)
                 color: "#eeeeee"
                 font.pixelSize: 13
                 font.bold: true
@@ -433,7 +540,7 @@ Item {
                     }
                 }
                 Item {
-                    visible: guide.selectedGenre === ""
+                    visible: guide.selectedGenre === "" && !guide.liveGuide
                     width: visible ? updateLabel.implicitWidth + 12 : 0
                     height: 34
                     Text {
@@ -493,6 +600,10 @@ Item {
             onHeightChanged: {
                 guide.categoryPage = guide.clampListPage(guide.categoryPage, guide.categories ? guide.categories.length : 0);
                 guide.channelPage = guide.clampListPage(guide.channelPage, guide.channels ? guide.channels.length : 0);
+                if (guide.liveGuide) {
+                    guide.livePage = guide.clampListPage(guide.livePage, guide.activeList() ? guide.activeList().length : 0);
+                    guide.refreshLiveTitles();
+                }
             }
 
             delegate: Item {
@@ -511,6 +622,7 @@ Item {
                     anchors.right: countText.left
                     anchors.rightMargin: 8
                     anchors.verticalCenter: parent.verticalCenter
+                    visible: !guide.liveGuide
                     text: guide.selectedGenre === "" || rowNumber <= 0 ? rowName : (rowNumber + "  " + rowName)
                     color: rowMouse.containsMouse ? "#00f5d4" : "#eeeeee"
                     font.pixelSize: 12
@@ -522,10 +634,73 @@ Item {
                     anchors.right: parent.right
                     anchors.rightMargin: 8
                     anchors.verticalCenter: parent.verticalCenter
-                    visible: guide.selectedGenre === ""
+                    visible: !guide.liveGuide && guide.selectedGenre === ""
                     text: modelData && modelData.count !== undefined ? String(modelData.count) : ""
                     color: "#8898a6"
                     font.pixelSize: 11
+                }
+                Item {
+                    anchors.fill: parent
+                    anchors.leftMargin: 6
+                    anchors.rightMargin: 6
+                    visible: guide.liveGuide
+                    readonly property var slot: {
+                        var id = modelData && modelData.id ? modelData.id : "";
+                        return id && guide.liveTitles[id] ? guide.liveTitles[id] : null;
+                    }
+                    function showText(title, start) {
+                        var when = guide.airTime(start);
+                        if (title && when)
+                            return when + "  " + title;
+                        if (title)
+                            return title;
+                        return when || qsTr("…");
+                    }
+
+                    Text {
+                        id: liveNumber
+                        width: 42
+                        anchors.left: parent.left
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: rowNumber > 0 ? String(rowNumber) : ""
+                        color: "#8898a6"
+                        font.pixelSize: 11
+                        elide: Text.ElideRight
+                    }
+                    Text {
+                        id: liveName
+                        width: Math.max(40, (parent.width - 48) * 0.26)
+                        anchors.left: liveNumber.right
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: rowName
+                        color: rowMouse.containsMouse ? "#00f5d4" : "#eeeeee"
+                        font.pixelSize: 12
+                        font.bold: true
+                        elide: Text.ElideRight
+                    }
+                    Text {
+                        id: liveNow
+                        width: Math.max(40, (parent.width - 48) * 0.38)
+                        anchors.left: liveName.right
+                        anchors.leftMargin: 6
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: parent.slot ? parent.showText(parent.slot.nowTitle, parent.slot.nowStart)
+                                          : qsTr("…")
+                        color: "#eeeeee"
+                        font.pixelSize: 11
+                        elide: Text.ElideRight
+                    }
+                    Text {
+                        anchors.left: liveNow.right
+                        anchors.leftMargin: 6
+                        anchors.right: parent.right
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: parent.slot ? parent.showText(parent.slot.nextTitle, parent.slot.nextStart)
+                                          : qsTr("…")
+                        color: "#8898a6"
+                        font.pixelSize: 11
+                        elide: Text.ElideRight
+                    }
                 }
                 MouseArea {
                     id: rowMouse
