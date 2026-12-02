@@ -235,6 +235,7 @@ bool QmlAVDemuxer::isRealTime(QUrl url) const
             || url.scheme() == "srtp"
             || url.scheme().startsWith("rtmp") // rtmp{, e, s, t, te, ts}
             || url.scheme() == "rtsp"
+            || url.scheme() == "rtsps"
             || url.scheme() == "udp") {
         return true;
     }
