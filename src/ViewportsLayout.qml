@@ -565,11 +565,16 @@ FocusScope {
                     return root.tvUrl !== "" ? root.tvUrl : "";
                 var vItem = root.model.get(index);
                 if (!vItem) return "";
+                // One-to-one already forces stream 1, so it has to use this camera's own address.
+                if (player.isOneToOne)
+                    return vItem.url;
                 var d2Failed = viewportItem.d2SecondaryUrlFailed;
                 if (vItem.streamMode === 1) {
                     return vItem.url;
                 } else if (vItem.streamMode === 2) {
                     return (String(vItem.secondaryUrl) !== "" && !d2Failed) ? vItem.secondaryUrl : vItem.url;
+                } else if (vItem.streamMode === 3) {
+                    return vItem.url;
                 } else { // Auto (0)
                     if ((root.size.width > 1 || root.size.height > 1) && !viewportItem.fullScreen && String(vItem.secondaryUrl) !== "" && !d2Failed) {
                         return vItem.secondaryUrl;
