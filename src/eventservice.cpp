@@ -49,6 +49,25 @@ QString quoted(const QString &s)
     r.replace(QLatin1Char('\\'), QStringLiteral("\\\\")).replace(QLatin1Char('"'), QStringLiteral("\\\""));
     return QLatin1Char('"') + r + QLatin1Char('"');
 }
+
+// The lock file still names the program that took it. A reused process
+// id belongs to whoever has it now, so the live executable has to match.
+bool processIsThisProgram(qint64 pid)
+{
+    const QString ours = QFileInfo(QCoreApplication::applicationFilePath()).fileName();
+    if (ours.isEmpty() || pid <= 0)
+        return false;
+    const QByteArray link = QFile::encodeName(QStringLiteral("/proc/%1/exe").arg(pid));
+    char buf[4096];
+    const ssize_t n = ::readlink(link.constData(), buf, sizeof(buf) - 1);
+    if (n <= 0)
+        return false;
+    QString path = QString::fromLocal8Bit(buf, int(n));
+    const QLatin1String deleted(" (deleted)");
+    if (path.endsWith(deleted))
+        path.chop(deleted.size());
+    return QFileInfo(path).fileName() == ours;
+}
 }
 
 namespace EventService {
@@ -75,7 +94,9 @@ bool uiIsRunning(const QString &configDir)
     QString host, app;
     if (!lock.getLockInfo(&pid, &host, &app) || pid <= 0)
         return false;
-    return QFileInfo::exists(QStringLiteral("/proc/%1").arg(pid));
+    if (!QFileInfo::exists(QStringLiteral("/proc/%1").arg(pid)))
+        return false;
+    return processIsThisProgram(pid);
 }
 
 QString setServiceEnabled(bool on, const QString &configPath)
