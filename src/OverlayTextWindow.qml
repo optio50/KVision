@@ -53,9 +53,10 @@ Window {
         topicField.text = s.topic || "";
         fieldField.text = s.field !== undefined ? s.field : "value";
         slotBox.currentIndex = Math.max(0, Math.min(3, (s.slot || 1) - 1));
-        templateField.text = s.template || "Outside {temp} {unit}";
-        unitBox.currentIndex = s.unit === "F" ? 1 : 0;
-        decimalsBox.currentIndex = Math.max(0, Math.min(2, s.decimals !== undefined ? s.decimals : 1));
+        // Same fallback the overlay already uses. A different one would rewrite the camera on an untouched save.
+        templateField.text = s.template || "{temp} {unit}";
+        unitBox.currentIndex = String(s.unit || "").toUpperCase() === "F" ? 1 : 0;
+        decimalsBox.currentIndex = Math.max(0, Math.min(2, s.decimals !== undefined ? s.decimals : 0));
         minutesBox.value = s.minutes > 0 ? s.minutes : 5;
         var found = -1;
         for (var i = 0; i < win.cameras.length; ++i)
