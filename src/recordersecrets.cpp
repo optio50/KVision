@@ -18,13 +18,35 @@ QString identityKey(const QString &ip, const QString &user, const QString &chann
     return ip + QLatin1Char('\n') + user + QLatin1Char('\n') + channel;
 }
 
-QJsonObject readSecrets(const QString &path)
+// A missing file is no secrets. A file that is present but is not a JSON object
+// must not be treated as empty, because a later seal would replace it.
+struct SecretsLoad {
+    QJsonObject object;
+    bool blocked = false;
+};
+
+SecretsLoad readSecrets(const QString &path)
 {
+    SecretsLoad loaded;
+    if (!QFile::exists(path))
+        return loaded;
     QFile file(path);
-    if (!file.open(QIODevice::ReadOnly))
-        return QJsonObject();
+    if (!file.open(QIODevice::ReadOnly)) {
+        loaded.blocked = true;
+        return loaded;
+    }
     const QJsonDocument doc = QJsonDocument::fromJson(file.readAll());
-    return doc.isObject() ? doc.object() : QJsonObject();
+    if (!doc.isObject()) {
+        loaded.blocked = true;
+        return loaded;
+    }
+    loaded.object = doc.object();
+    return loaded;
+}
+
+QJsonObject secretsObject(const QString &path)
+{
+    return readSecrets(path).object;
 }
 
 bool writeSecrets(const QString &path, const QJsonObject &secrets)
@@ -167,7 +189,7 @@ QString RecorderSecrets::passwordFor(const QString &configFile, const QString &i
     const QString host = ip.trimmed();
     if (configFile.isEmpty() || host.isEmpty())
         return QString();
-    const QJsonObject secrets = readSecrets(secretsFileFor(configFile));
+    const QJsonObject secrets = secretsObject(secretsFileFor(configFile));
     if (!user.isEmpty())
         return secrets.value(identityKey(host, user, QString())).toString();
     const QString prefix = host + QLatin1Char('\n');
@@ -222,7 +244,7 @@ QString RecorderSecrets::openRecorders(const QString &stored, const QString &con
     const QJsonDocument doc = QJsonDocument::fromJson(stored.toUtf8(), &err);
     if (err.error != QJsonParseError::NoError || !doc.isArray())
         return stored;
-    const QJsonObject secrets = readSecrets(secretsFileFor(configFile));
+    const QJsonObject secrets = secretsObject(secretsFileFor(configFile));
     QJsonArray list = doc.array();
     for (int i = 0; i < list.size(); ++i) {
         if (!list.at(i).isObject())
@@ -247,7 +269,10 @@ QString RecorderSecrets::sealRecorders(const QString &live, const QString &confi
     if (!lock.tryLock(2000))
         return QString();
 
-    const QJsonObject existing = readSecrets(path);
+    const SecretsLoad existingLoad = readSecrets(path);
+    if (existingLoad.blocked)
+        return QString();
+    const QJsonObject existing = existingLoad.object;
     QJsonObject secrets;
     QJsonArray list = doc.array();
     for (int i = 0; i < list.size(); ++i) {
@@ -378,7 +403,10 @@ bool RecorderSecrets::putCameraLogin(const QString &configFile, const QString &i
     lock.setStaleLockTime(30000);
     if (!lock.tryLock(2000))
         return false;
-    QJsonObject secrets = readSecrets(path);
+    const SecretsLoad loaded = readSecrets(path);
+    if (loaded.blocked)
+        return false;
+    QJsonObject secrets = loaded.object;
     const QString key = camLoginKey(host);
     if (user.isEmpty() && password.isEmpty())
         secrets.remove(key);
@@ -397,7 +425,7 @@ bool RecorderSecrets::takeCameraLogin(const QString &configFile, const QString &
     const QString host = ip.trimmed();
     if (configFile.isEmpty() || host.isEmpty())
         return false;
-    const QJsonObject secrets = readSecrets(secretsFileFor(configFile));
+    const QJsonObject secrets = secretsObject(secretsFileFor(configFile));
     const QJsonValue value = secrets.value(camLoginKey(host));
     if (!value.isObject())
         return false;
@@ -426,7 +454,10 @@ QString RecorderSecrets::sealOverlay(const QString &liveJson, const QString &con
     lock.setStaleLockTime(30000);
     if (!lock.tryLock(2000))
         return QString();
-    QJsonObject secrets = readSecrets(path);
+    const SecretsLoad loaded = readSecrets(path);
+    if (loaded.blocked)
+        return QString();
+    QJsonObject secrets = loaded.object;
     sealOverlayObject(&obj, &secrets);
     if (!writeSecrets(path, secrets))
         return QString();
@@ -440,7 +471,7 @@ QString RecorderSecrets::openOverlay(const QString &storedJson, const QString &c
     if (err.error != QJsonParseError::NoError || !doc.isObject())
         return storedJson;
     QJsonObject obj = doc.object();
-    const QJsonObject secrets = readSecrets(secretsFileFor(configFile));
+    const QJsonObject secrets = secretsObject(secretsFileFor(configFile));
     openOverlayObject(&obj, secrets);
     return QString::fromUtf8(QJsonDocument(obj).toJson(QJsonDocument::Compact));
 }
