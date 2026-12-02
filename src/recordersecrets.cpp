@@ -237,7 +237,8 @@ void RecorderSecrets::fillLogin(const QString &configFile, const QString &ip, QS
         return;
     if (user->isEmpty())
         *user = foundUser;
-    if (password->isEmpty())
+    // A typed username that is not this recorder must not receive its password.
+    if (password->isEmpty() && *user == foundUser)
         *password = foundPass;
 }
 
