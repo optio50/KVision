@@ -546,8 +546,9 @@ void NvrStatusWorker::run()
         QString name = recorder.value("name").toString();
         if (name.isEmpty()) name = ip;
         const int cameraCount = recorder.value(QStringLiteral("cameras")).toArray().size();
-        // One or two channels is a camera, including a two-lens camera. A larger list is a recorder.
-        const bool standaloneCamera = cameraCount > 0 && cameraCount <= 2;
+        // No list, an empty list, and one or two channels are a camera.
+        // A missing value is an empty array here. A larger list is a recorder.
+        const bool standaloneCamera = cameraCount <= 2;
 
         QVariantMap rec;
         rec["name"] = name;
