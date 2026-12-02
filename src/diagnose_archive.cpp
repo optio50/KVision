@@ -307,6 +307,12 @@ int main(int argc, char *argv[])
             std::cout << "[DIAGNOSE] Sukces: Otrzymano pakiety audio!" << std::endl;
             break;
         }
+        // Same test as the summary below. Decoded frames are audio even
+        // when the audio callback never fired.
+        if (g_decAudio8Count > 0 || g_decAudio16Count > 0) {
+            std::cout << "[DIAGNOSE] Sukces: Otrzymano klatki audio w DecCallBack!" << std::endl;
+            break;
+        }
         if (g_videoCallbackCount > 50 && i > 20) {
             std::cout << "[DIAGNOSE] Otrzymano klatki wideo (" << g_videoCallbackCount << "), ale brak audio po 2 sekundach. Przerywam." << std::endl;
             break;
