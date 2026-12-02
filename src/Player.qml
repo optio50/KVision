@@ -2099,12 +2099,12 @@ FocusScope {
             // Hikvision C++ Painted Player renders high-tech mock layout if fallback is disabled
             HikvisionPlayer {
                 id: hikPlayer
-                visible: root.isHikvision && !hikPlayerSettings.useRealStreams && root.visible && !root.isQuickPlayback
+                visible: root.isHikvision && !hikPlayerSettings.useRealStreams && root.visible && !root.isQuickPlayback && !root.liveSuspended && !root.recorderOffline
                 x: -root.zoomX * width
                 y: -root.zoomY * height
                 width: parent.width / Math.max(0.001, root.zoomWidth)
                 height: parent.height / Math.max(0.001, root.zoomHeight)
-                recorderIp: (root.visible && root.isHikvision && !hikPlayerSettings.useRealStreams && !root.isQuickPlayback) ? root.recorderIp : ""
+                recorderIp: (root.visible && root.isHikvision && !hikPlayerSettings.useRealStreams && !root.isQuickPlayback && !root.liveSuspended && !root.recorderOffline) ? root.recorderIp : ""
                 recorderPort: root.recorderPort
                 username: root.username
                 password: root.password
