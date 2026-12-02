@@ -36,7 +36,8 @@ bool writeSecrets(const QString &path, const QJsonObject &secrets)
     file.write(QJsonDocument(secrets).toJson(QJsonDocument::Compact));
     if (!file.commit())
         return false;
-    QFile::setPermissions(path, QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+    if (!QFile::setPermissions(path, QFileDevice::ReadOwner | QFileDevice::WriteOwner))
+        return false;
     return true;
 }
 
