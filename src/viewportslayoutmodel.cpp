@@ -252,14 +252,19 @@ void ViewportsLayoutModel::fromJSValue(const QVariantMap &model)
         }
         normalize();
         for (int i = 0; i < std::min(m_items.size(), items.size()); ++i) {
+            const QVariantMap item = items.at(i).toMap();
             QHashIterator<int, QByteArray> role(m_roleNames);
             while (role.hasNext()) {
                 role.next();
 
-                QByteArray roleName = role.value();
-                const char *name = roleName.constData();
-                QVariantMap item = items.at(i).toMap();
-                m_items.at(i)->setProperty(name, item.value(QString::fromUtf8(roleName)));
+                const QByteArray roleName = role.value();
+                const QString key = QString::fromUtf8(roleName);
+                // An omitted field must be left as it is. On Qt 5.15, setProperty of a
+                // missing value clears the property: the picture goes blank, the volume
+                // drops to 0, and the stream mode falls back to Auto.
+                if (!item.contains(key))
+                    continue;
+                m_items.at(i)->setProperty(roleName.constData(), item.value(key));
             }
         }
     }
