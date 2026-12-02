@@ -2120,13 +2120,9 @@ ApplicationWindow {
             stackLayout.currentIndex = stackLayout.currentIndex.clamp(0, layoutsCollectionModel.count - 1);
         }
         Component.onCompleted: {
-            // First-run pictures, only used when no layout has been saved yet. Both are public road cameras
-            // published for anyone to view: a Norwegian highway camera, and a Minnesota highway camera.
-            get(0).get(0).url = "https://kamera.vegvesen.no/public/1029002_1/manifest.m3u8";
-            get(0).get(1).url = "https://video.dot.state.mn.us/public/C30083.stream/playlist.m3u8";
-
             var initialModels = "";
             var needsUid = false;
+            var loadedSaved = false;
             rootWindow.isSyncing = true;
             try {
                 if (!layoutsCollectionSettings.models.isEmpty()) {
@@ -2157,11 +2153,18 @@ ApplicationWindow {
                     }
                     
                     fromJSValue(parsedModels);
+                    loadedSaved = true;
                 }
             } catch(err) {
                 Utils.log_error(qsTr("LNG_00219"));
             } finally {
                 rootWindow.isSyncing = false;
+            }
+            // First-run pictures only when nothing was saved. Both are public road cameras.
+            // A parse error must not replace the saved layouts with these.
+            if (!loadedSaved && initialModels === "") {
+                get(0).get(0).url = "https://kamera.vegvesen.no/public/1029002_1/manifest.m3u8";
+                get(0).get(1).url = "https://video.dot.state.mn.us/public/C30083.stream/playlist.m3u8";
             }
             if (!Context.isAuxiliary && rootWindow.clearAutoExcludes())
                 saveTimer.restart();
