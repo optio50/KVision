@@ -128,6 +128,7 @@ private:
 
     void cleanupPlayback();
     bool ensureLogin(const QString &ip, int port, const QString &user, const QString &pass);
+    void applySdkChannel();
     void startPlaybackAt(const QDateTime &dateTime);
     void submitFrame(const std::shared_ptr<ArchivePicture> &frame);
     void deliverFrame();
@@ -144,6 +145,10 @@ private:
     std::atomic<LONG> m_lPlayHandle{-1};
     std::atomic<LONG> m_nPort{-1};
     DWORD m_realSdkChannel = 1;
+    int m_analogCount = 0;
+    int m_ipCount = 0;
+    int m_analogStart = 1;
+    int m_digitalStart = 1;
 
     bool m_isPlaying = false;
     qint64 m_currentPlayheadMs = 0;

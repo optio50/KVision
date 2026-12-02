@@ -1,4 +1,17 @@
 #include "hikvisionarchiveplayer.h"
+
+namespace {
+int archiveSdkChannel(int logical, int analogCount, int ipCount, int analogStart, int digitalStart)
+{
+    if (analogCount == 0 && ipCount > 0)
+        return logical + digitalStart - 1;
+    if (analogCount > 0 && logical > analogCount)
+        return digitalStart + (logical - analogCount) - 1;
+    if (analogCount > 0 && logical <= analogCount)
+        return logical + analogStart - 1;
+    return logical;
+}
+}
 #ifdef __linux__
 #include <malloc.h>
 #endif
@@ -553,6 +566,12 @@ void HikvisionArchivePlayer::setPassword(const QString &pw) {
 qint64 HikvisionArchivePlayer::currentPlayheadMs() const { return m_currentPlayheadMs; }
 bool HikvisionArchivePlayer::isPlaying() const { return m_isPlaying; }
 
+void HikvisionArchivePlayer::applySdkChannel()
+{
+    m_realSdkChannel = static_cast<DWORD>(archiveSdkChannel(
+        m_channelId, m_analogCount, m_ipCount, m_analogStart, m_digitalStart));
+}
+
 bool HikvisionArchivePlayer::ensureLogin(const QString &ip, int port, const QString &user, const QString &pass)
 {
     static bool s_sdkInit = false;
@@ -561,7 +580,10 @@ bool HikvisionArchivePlayer::ensureLogin(const QString &ip, int port, const QStr
         s_sdkInit = true;
     }
 
-    if (m_lUserID >= 0) return true;
+    if (m_lUserID >= 0) {
+        applySdkChannel();
+        return true;
+    }
     if (ip.isEmpty()) {
         qWarning() << "[HikArchive] ensureLogin: recorderIp is EMPTY, cannot login";
         return false;
@@ -593,18 +615,12 @@ bool HikvisionArchivePlayer::ensureLogin(const QString &ip, int port, const QStr
         return false;
     }
     
-    // Compute real SDK channel ID from logical channel ID
-    m_realSdkChannel = m_channelId;
-    if (deviceInfo.struDeviceV30.byChanNum == 0 && deviceInfo.struDeviceV30.byIPChanNum > 0) {
-        // Pure NVR (only IP cameras)
-        m_realSdkChannel = m_channelId + deviceInfo.struDeviceV30.byStartDChan - 1;
-    } else if (deviceInfo.struDeviceV30.byChanNum > 0 && m_channelId > deviceInfo.struDeviceV30.byChanNum) {
-        // Hybrid DVR: IP camera requested (channel ID > analog channels)
-        m_realSdkChannel = deviceInfo.struDeviceV30.byStartDChan + (m_channelId - deviceInfo.struDeviceV30.byChanNum) - 1;
-    } else if (deviceInfo.struDeviceV30.byChanNum > 0 && m_channelId <= deviceInfo.struDeviceV30.byChanNum) {
-        // DVR: Analog camera requested
-        m_realSdkChannel = m_channelId + deviceInfo.struDeviceV30.byStartChan - 1;
-    }
+    // Remember how this recorder numbers its channels, then map the camera selected now.
+    m_analogCount = deviceInfo.struDeviceV30.byChanNum;
+    m_ipCount = deviceInfo.struDeviceV30.byIPChanNum;
+    m_analogStart = deviceInfo.struDeviceV30.byStartChan;
+    m_digitalStart = deviceInfo.struDeviceV30.byStartDChan;
+    applySdkChannel();
 
     qDebug() << "[HikArchive] Login SUCCESS. UserID:" << m_lUserID.load()
              << "StartChan:" << deviceInfo.struDeviceV30.byStartChan
@@ -694,7 +710,8 @@ void HikvisionArchivePlayer::startPlaybackAt(const QDateTime &dateTime)
             qWarning() << "[HikArchive] Retry login failed, aborting playback.";
             return;
         }
-        
+
+        vodPara.struIDInfo.dwChannel = m_realSdkChannel;
         qDebug() << "[HikArchive] Retry PlayBackByTime on new UserID:" << m_lUserID.load() << "and Channel:" << m_realSdkChannel;
         playHandle = NET_DVR_PlayBackByTime_V40(m_lUserID, &vodPara);
         if (playHandle < 0) {
