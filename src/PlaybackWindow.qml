@@ -888,7 +888,7 @@ Window {
 
             playbackWindow.isSearchingRecordings = isAnyCameraSearching();
 
-            // Clear pendingInitialSeek and trigger fallback playback if it was still pending
+            // An empty result leaves the one chance to place the marker for a later search.
             checkInitialSeek(recorderIp, channelId, []);
         }
         function onMonthAvailabilityFinished(recorderIp, channelId, year, month, daysWithRecords, success) {
@@ -1205,6 +1205,10 @@ Window {
     function checkInitialSeek(recorderIp, channelId, segments) {
         var seekKey = recorderIp + "_" + channelId;
         if (pendingInitialSeek[seekKey] === true) {
+            // A failed or empty search must not use up the one chance to place the marker.
+            if (!segments || segments.length === 0)
+                return;
+
             // Remove from pending initial seek
             var tempSeek = Object.assign({}, pendingInitialSeek);
             delete tempSeek[seekKey];
