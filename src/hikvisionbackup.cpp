@@ -1134,6 +1134,8 @@ HikvisionBackup::Result HikvisionBackup::backupOne(const Cam &cam, const QString
     QFile::setPermissions(finalPath, QFileDevice::ReadOwner | QFileDevice::WriteOwner);
 
     // 3. A small description next to it, so a backup can later be matched to the camera it came from.
+    // Saved only when that file is written and the camera reported a serial number.
+    bool descriptionWritten = false;
     QFile meta(dir + QLatin1Char('/') + stem + QStringLiteral(".json"));
     if (meta.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
         const QJsonObject o{{QStringLiteral("name"), cam.name}, {QStringLiteral("ip"), cam.ip}, {QStringLiteral("model"), model},
@@ -1144,6 +1146,13 @@ HikvisionBackup::Result HikvisionBackup::backupOne(const Cam &cam, const QString
         meta.write(QJsonDocument(o).toJson(QJsonDocument::Indented));
         meta.close();
         QFile::setPermissions(meta.fileName(), QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+        descriptionWritten = true;
+    }
+    if (!descriptionWritten || serial.isEmpty()) {
+        r.message = serial.isEmpty()
+            ? QStringLiteral("the camera did not report a serial number")
+            : QStringLiteral("could not write the description next to the backup");
+        return r;
     }
     r.kind = Result::Saved;
     r.message = QStringLiteral("saved %1 KB").arg(size / 1024);
