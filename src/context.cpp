@@ -600,6 +600,22 @@ bool replaceExportAfterSync(const QString &tempPath, const QString &dstPath)
     return true;
 }
 
+bool writeSafetyBackup(const QString &dstPath, const QString &bakPath)
+{
+    const QString part = bakPath + QStringLiteral(".part");
+    if (QFile::exists(part) && !QFile::remove(part))
+        return false;
+    if (!QFile::copy(dstPath, part))
+        return false;
+    if (QFile::exists(bakPath) && !QFile::remove(bakPath)) {
+        QFile::remove(part);
+        return false;
+    }
+    if (!QFile::rename(part, bakPath))
+        return false;
+    return true;
+}
+
 } // namespace
 
 bool Context::exportSettings(const QString &targetFilePath)
@@ -695,11 +711,10 @@ bool Context::importSettings(const QString &sourceFilePath)
     QFileInfo dstInfo(dstPath);
     QDir().mkpath(dstInfo.absolutePath());
 
-    // Create a safety backup of the current settings file before importing
+    // A failed safety copy must leave the current file and the old backup alone.
     if (QFile::exists(dstPath)) {
-        QString backupPath = dstPath + QStringLiteral(".bak");
-        QFile::remove(backupPath);
-        QFile::copy(dstPath, backupPath);
+        if (!writeSafetyBackup(dstPath, dstPath + QStringLiteral(".bak")))
+            return false;
     }
 
     QSettings dst(dstPath, QSettings::IniFormat);
