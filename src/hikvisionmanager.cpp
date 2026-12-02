@@ -83,6 +83,17 @@ HikvisionManager::~HikvisionManager()
     }
     m_sharedSessions.clear();
 
+    // A download login is not a playback login. Log it out before SDK cleanup.
+    // User id 0 is a real login. A negative id was never logged in.
+    {
+        std::lock_guard<std::mutex> tableLock(m_downloadSessionsMutex);
+        for (auto it = m_downloadSessions.begin(); it != m_downloadSessions.end(); ++it) {
+            if (it.value().lUserID >= 0)
+                NET_DVR_Logout(it.value().lUserID);
+        }
+        m_downloadSessions.clear();
+    }
+
     if (m_initialized) {
         NET_DVR_Cleanup();
         qDebug() << "[Hikvision] HCNetSDK Cleaned up.";
