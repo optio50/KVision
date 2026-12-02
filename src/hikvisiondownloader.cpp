@@ -709,7 +709,10 @@ void HikvisionDownloader::checkProgress()
             m_lastFileSize = finalSize;
         }
 
-        bool isSuccess = (finalSize > 0) && (pos == 100 || stalledButComplete || finalSize > 4096);
+        // Position 200 and a negative position are recorder errors. A large temp
+        // file must not turn those into a finished clip.
+        bool isSuccess = pos != 200 && pos >= 0
+            && (finalSize > 0) && (pos == 100 || stalledButComplete || finalSize > 4096);
 
         if (isSuccess) {
             m_progress = 100;
