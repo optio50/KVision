@@ -95,8 +95,9 @@ signals:
 
 protected:
     int dataIndex(int column, int row) const { return m_columns * row + column; }
-    int column(int index) const { return index % m_columns; }
-    int row(int index) const { return std::floor(index / m_columns); }
+    // A column count of 0 is not a layout and must not be used as a divisor.
+    int column(int index) const { return m_columns > 0 ? index % m_columns : 0; }
+    int row(int index) const { return m_columns > 0 ? std::floor(index / m_columns) : 0; }
 
 private:
     template<class T>

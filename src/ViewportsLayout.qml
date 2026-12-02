@@ -831,10 +831,14 @@ FocusScope {
         onSelectionIndex2Changed: if (!selectionRefreshHold) refreshSelection()
 
         function columnFromIndex(index) {
+            if (!(root.size.width > 0))
+                return 0;
             return index % root.size.width;
         }
 
         function rowFromIndex(index) {
+            if (!(root.size.width > 0))
+                return 0;
             return Math.floor(index / root.size.width);
         }
 
