@@ -106,6 +106,8 @@ void Context::init()
     }
     m_isFirstRun = firstRunDetected;
 
+    // A failed copy must not leave a new file. The next start tries the copy again.
+    bool migrationCopyFailed = false;
     if (m_commandLineParser.isSet(configOption)) {
         m_config = new Config(m_commandLineParser.value(configOption));
     } else {
@@ -134,16 +136,19 @@ void Context::init()
                     qInfo() << "Migrated" << thumbnails.size() << "camera thumbnails to new location.";
                 }
             } else {
+                QFile::remove(newConfigPath);
+                migrationCopyFailed = true;
                 qWarning() << "Failed to migrate configuration file from" << oldConfigPath << "to" << newConfigPath;
             }
         }
         m_config = new Config();
     }
 
-    // Ensure the config file exists so we can watch it
+    // Ensure the config file exists so we can watch it.
+    // Skip that when the old-file copy failed, or the empty file would make the next start skip the copy.
     QString configPath = m_config->fileName();
     QFile file(configPath);
-    if (!file.exists()) {
+    if (!migrationCopyFailed && !file.exists()) {
         QFileInfo fileInfo(configPath);
         QDir().mkpath(fileInfo.absolutePath());
         if (file.open(QIODevice::WriteOnly)) {
