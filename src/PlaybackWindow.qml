@@ -213,6 +213,8 @@ Window {
     
     // Cached segments for all active viewports (keyed by recorderIp_channelId_dateKey)
     property var activePlayersFetching: ({})
+    // A day search that failed. The cache is left empty so that day can be searched again.
+    property var daySearchFailed: ({})
     
     function screenWorkArea() {
         var geo = (typeof rootWindow !== "undefined" && rootWindow.screen) ? rootWindow.screen.availableGeometry : null;
@@ -814,6 +816,9 @@ Window {
             var tempSegments = Object.assign({}, rootWindow.playbackSegmentsCache);
             tempSegments[cacheKey] = adjustedSegments;
             rootWindow.playbackSegmentsCache = tempSegments;
+            var tempFailed = Object.assign({}, playbackWindow.daySearchFailed);
+            delete tempFailed[cacheKey];
+            playbackWindow.daySearchFailed = tempFailed;
 
             if (dateKey === getDateKey(currentDate)) {
                 timeline.requestPaint();
@@ -869,6 +874,10 @@ Window {
             var tempFetching = Object.assign({}, activePlayersFetching);
             delete tempFetching[fetchKey];
             activePlayersFetching = tempFetching;
+            // Leave Fetching, and do not file an empty day. An empty day would hide recordings.
+            var tempFailed = Object.assign({}, playbackWindow.daySearchFailed);
+            tempFailed[cacheKey] = true;
+            playbackWindow.daySearchFailed = tempFailed;
 
             if (dateKey === getDateKey(currentDate)) {
                 timeline.requestPaint();
@@ -1262,6 +1271,9 @@ Window {
         var tempFetching = Object.assign({}, activePlayersFetching);
         tempFetching[fetchKey] = true;
         activePlayersFetching = tempFetching;
+        var tempFailed = Object.assign({}, playbackWindow.daySearchFailed);
+        delete tempFailed[fetchKey];
+        playbackWindow.daySearchFailed = tempFailed;
         
         playbackWindow.isSearchingRecordings = isAnyCameraSearching();
         prefetchActiveCameras();
@@ -1397,6 +1409,9 @@ Window {
                 if (!haveSegments) {
                     tempFetching[fetchKey] = true;
                     changedFetching = true;
+                    var tempFailed = Object.assign({}, playbackWindow.daySearchFailed);
+                    delete tempFailed[fetchKey];
+                    playbackWindow.daySearchFailed = tempFailed;
                     HikvisionISAPI.searchRecordings(recorderInfoForCam, cam.channelId, start, end);
                 }
                 if (!haveEvents)
@@ -2478,10 +2493,13 @@ Window {
                                                   return qsTr("LNG_00161");
                                               }
                                               var cacheKey = recorderIp + "_" + channelId + "_" + getDateKey(currentDate);
-                                              if (rootWindow.playbackSegmentsCache[cacheKey] === undefined) {
+                                              var cached = rootWindow.playbackSegmentsCache[cacheKey];
+                                              var stillFetching = playbackWindow.activePlayersFetching[cacheKey] === true
+                                                  || (cached === undefined && playbackWindow.daySearchFailed[cacheKey] !== true);
+                                              if (stillFetching) {
                                                   return qsTr("LNG_00160");
                                               }
-                                              var segments = rootWindow.playbackSegmentsCache[cacheKey] || [];
+                                              var segments = cached || [];
                                               for (var i = 0; i < segments.length; i++) {
                                                   if (playheadTimeMs >= segments[i].startTime && playheadTimeMs <= segments[i].endTime) {
                                                       return qsTr("LNG_00159");
