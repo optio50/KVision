@@ -61,6 +61,7 @@ void ViewportsLayoutsCollectionModel::clear()
     }
     m_models.clear();
     endResetModel();
+    emit countChanged(m_models.size());
 }
 
 ViewportsLayoutModel *ViewportsLayoutsCollectionModel::insert(int index, ViewportsLayoutModel *p)
