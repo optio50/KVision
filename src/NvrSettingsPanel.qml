@@ -286,7 +286,12 @@ ColumnLayout {
                                     }
                                     vp.url = newUrl2;
                                     if (String(vp.secondaryUrl).indexOf("hikvision://") !== -1) {
-                                        vp.secondaryUrl = newUrl2;
+                                        var secStr = String(vp.secondaryUrl);
+                                        var secIdx = secStr.indexOf("hikvision://");
+                                        var secContent = secStr.substring(secIdx + 12);
+                                        var secParts = secContent.split("/");
+                                        var secChan = secParts.length > 1 ? secParts[1] : "1";
+                                        vp.secondaryUrl = "hikvision://" + newRecorder.ip + "/" + secChan;
                                     }
                                 }
                             }
