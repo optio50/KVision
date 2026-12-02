@@ -85,7 +85,10 @@ void sealOne(QJsonObject *obj, QJsonObject *secrets, const QJsonObject &existing
         const QString pass = obj->value(QStringLiteral("password")).toString();
         if (pass.isEmpty()) {
             obj->remove(QStringLiteral("password"));
-        } else if (!ip.isEmpty()) {
+        } else if (ip.isEmpty()) {
+            // No address: drop it from the list and do not store it.
+            obj->remove(QStringLiteral("password"));
+        } else {
             secrets->insert(key, pass);
             obj->remove(QStringLiteral("password"));
         }
