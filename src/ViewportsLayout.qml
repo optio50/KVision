@@ -1038,8 +1038,9 @@ FocusScope {
 
                 Layout.fillHeight: false
                 Layout.fillWidth: false
-                Layout.preferredWidth: (layout.width / root.size.width) * Math.max(model.columnSpan, 1)
-                Layout.preferredHeight: (layout.height / root.size.height) * Math.max(model.rowSpan, 1)
+                // A zero axis is not a layout. It must not be used as a divisor.
+                Layout.preferredWidth: root.size.width > 0 ? (layout.width / root.size.width) * Math.max(model.columnSpan, 1) : 0
+                Layout.preferredHeight: root.size.height > 0 ? (layout.height / root.size.height) * Math.max(model.rowSpan, 1) : 0
                 Layout.minimumWidth: Layout.preferredWidth
                 Layout.minimumHeight: Layout.preferredHeight
                 Layout.maximumWidth: Layout.preferredWidth
@@ -1054,8 +1055,8 @@ FocusScope {
                     // container.children[0]. This reference still finds it.
                     property var viewportItem: viewport
 
-                    implicitWidth: (layout.width / root.size.width) * Math.max(viewport.columnSpan, 0)
-                    implicitHeight: (layout.height / root.size.height) * Math.max(viewport.rowSpan, 0)
+                    implicitWidth: root.size.width > 0 ? (layout.width / root.size.width) * Math.max(viewport.columnSpan, 0) : 0
+                    implicitHeight: root.size.height > 0 ? (layout.height / root.size.height) * Math.max(viewport.rowSpan, 0) : 0
 
                     function maximizeCell() {
                         viewport.forceActiveFocus();
