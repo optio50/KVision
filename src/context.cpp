@@ -582,6 +582,26 @@ QString Context::selectImportConfigFile(const QString &title, const QString &ini
     return QDir::fromNativeSeparators(selected);
 }
 
+namespace {
+
+bool replaceExportAfterSync(const QString &tempPath, const QString &dstPath)
+{
+    if (!QFile::exists(dstPath))
+        return QFile::rename(tempPath, dstPath);
+    const QString hold = dstPath + QStringLiteral(".hold");
+    QFile::remove(hold);
+    if (!QFile::rename(dstPath, hold))
+        return false;
+    if (!QFile::rename(tempPath, dstPath)) {
+        QFile::rename(hold, dstPath);
+        return false;
+    }
+    QFile::remove(hold);
+    return true;
+}
+
+} // namespace
+
 bool Context::exportSettings(const QString &targetFilePath)
 {
     QString dstPath = urlToLocalFile(targetFilePath);
@@ -620,35 +640,40 @@ bool Context::exportSettings(const QString &targetFilePath)
         sealedRecorders = RecorderSecrets::sealRecorders(RecorderSecrets::openRecorders(stored, srcPath), srcPath);
         if (sealedRecorders.isEmpty())
             return false;
-        if (sealedRecorders != stored)
-            src.setValue(recordersKey, sealedRecorders);
     }
 
-    if (QFile::exists(dstPath))
-        QFile::remove(dstPath);
-
-    QSettings dst(dstPath, QSettings::IniFormat);
-    dst.clear();
-
-    for (const QString &key : keys) {
-        if (key == recordersKey) {
-            dst.setValue(key, sealedRecorders);
-            continue;
+    // The previous export stays in place until the new file has synced.
+    const QString tempPath = dstPath + QStringLiteral(".exporting");
+    QFile::remove(tempPath);
+    bool wrote = false;
+    {
+        QSettings dst(tempPath, QSettings::IniFormat);
+        dst.clear();
+        for (const QString &key : keys) {
+            if (key == recordersKey) {
+                dst.setValue(key, sealedRecorders);
+                continue;
+            }
+            if (key.startsWith(QStringLiteral("CameraLogins")))
+                continue;
+            if (key == QLatin1String("overlayText")) {
+                const QString sealed = RecorderSecrets::sealOverlay(src.value(key).toString(), srcPath);
+                dst.setValue(key, sealed.isEmpty() ? src.value(key) : sealed);
+                continue;
+            }
+            dst.setValue(key, src.value(key));
         }
-        if (key.startsWith(QStringLiteral("CameraLogins")))
-            continue;
-        if (key == QLatin1String("overlayText")) {
-            const QString sealed = RecorderSecrets::sealOverlay(src.value(key).toString(), srcPath);
-            dst.setValue(key, sealed.isEmpty() ? src.value(key) : sealed);
-            continue;
-        }
-        dst.setValue(key, src.value(key));
+        dst.sync();
+        wrote = dst.status() == QSettings::NoError;
     }
-    src.sync();
-    dst.sync();
+    if (!wrote) {
+        QFile::remove(tempPath);
+        return false;
+    }
+    if (!replaceExportAfterSync(tempPath, dstPath))
+        return false;
     restrictConfigFile(dstPath);
-
-    return (dst.status() == QSettings::NoError) && QFileInfo::exists(dstPath);
+    return QFileInfo::exists(dstPath);
 }
 
 bool Context::importSettings(const QString &sourceFilePath)
