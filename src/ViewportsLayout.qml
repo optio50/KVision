@@ -2996,8 +2996,10 @@ FocusScope {
                                 }
                             }
 
-                            // Viewport swap
+                            // Viewport swap. A pointer drag already checks this. A dropped tile must too.
                             if (drop.hasFormat("application/x-cctv-viewport-index")) {
+                                if (!generalSettings.allowSwappingViewports)
+                                    return;
                                 var sourceIndex = parseInt(drop.getDataAsString("application/x-cctv-viewport-index"));
                                 if (d.swapViewportItems(sourceIndex, model.index))
                                     drop.accept(Qt.MoveAction);
