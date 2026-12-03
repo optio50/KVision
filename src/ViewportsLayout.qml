@@ -2809,7 +2809,7 @@ FocusScope {
                                 radius: 4
                             }
                             
-                            onTriggered: root.pickTileStream(model.index, 0)
+                            onTriggered: root.finishStreamPick(contextMenu, streamSubMenu, model.index, 0)
                         }
                         
                         MenuItem {
@@ -2853,7 +2853,7 @@ FocusScope {
                                 radius: 4
                             }
                             
-                            onTriggered: root.pickTileStream(model.index, 1)
+                            onTriggered: root.finishStreamPick(contextMenu, streamSubMenu, model.index, 1)
                         }
                         
                         MenuItem {
@@ -2897,7 +2897,7 @@ FocusScope {
                                 radius: 4
                             }
                             
-                            onTriggered: root.pickTileStream(model.index, 2)
+                            onTriggered: root.finishStreamPick(contextMenu, streamSubMenu, model.index, 2)
                         }
 
                         MenuItem {
@@ -2943,7 +2943,7 @@ FocusScope {
                                 radius: 4
                             }
 
-                            onTriggered: root.pickTileStream(model.index, 3)
+                            onTriggered: root.finishStreamPick(contextMenu, streamSubMenu, model.index, 3)
                         }
                     }
 
@@ -3057,6 +3057,15 @@ FocusScope {
 
     // Right-click > stream: save it on this tile. Auto is the default, so it clears Exclude.
     // Main, Sub, and Third are exceptions, so this layout is left out of the camera-wide choice.
+    // Stream choices live in a separate menu, so choosing one does not close the right-click menu.
+    // Clear the flag first: a click on "Stream Select" sets it, and the parent would then leave the submenu up.
+    function finishStreamPick(menu, sub, index, mode) {
+        menu.keepSubMenuOpen = false;
+        sub.close();
+        menu.close();
+        root.pickTileStream(index, mode);
+    }
+
     function pickTileStream(index, mode) {
         var item = root.model.get(index);
         if (!item)
