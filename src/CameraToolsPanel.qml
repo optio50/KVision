@@ -954,8 +954,15 @@ ColumnLayout {
             w.run();
         }
     }
-    readonly property int bitrateKind: bitrateKindCombo.currentIndex === 0 ? 2 : 1   // the first choice is the sub-stream
-    readonly property string bitrateKindText: bitrateKindCombo.currentIndex === 0 ? "sub-stream" : "main stream"
+    // 2 sub-stream, 1 main stream, 3 third stream. The camera list is read before a write, so a camera with no third stream is reported and left alone.
+    readonly property int bitrateKind: bitrateKindCombo.currentIndex === 2 ? 3 : (bitrateKindCombo.currentIndex === 1 ? 1 : 2)
+    function bitrateKindName(kind) {
+        if (kind === 1)
+            return "main stream";
+        if (kind === 3)
+            return "third stream";
+        return "sub-stream";
+    }
     readonly property int bitrateValue: parseInt(bitrateField.text)
 
     ConfirmDialog {
@@ -966,7 +973,7 @@ ColumnLayout {
         property string camName: ""
         property int kind: 2
         property int kbps: 0
-        message: "Set the " + (kind === 1 ? "main stream" : "sub-stream") + " max bitrate of " + camName + " (" + camIp + ") to " + kbps + " kbps?"
+        message: "Set the " + rootPanel.bitrateKindName(kind) + " max bitrate of " + camName + " (" + camIp + ") to " + kbps + " kbps?"
                  + "\n\nThis changes the camera's own video setting, on every stream of that kind it has (a two-lens camera has one per lens). "
                  + "The camera is read back to confirm, and nothing else in the stream is changed. A value the stream does not accept is skipped."
         onAccepted: HikvisionBackup.streamBitrate(camIp, kind, kbps)
@@ -978,7 +985,7 @@ ColumnLayout {
         iconSource: "qrc:/images/icon-warning.svg"
         property int kind: 2
         property int kbps: 0
-        message: "Set the " + (kind === 1 ? "main stream" : "sub-stream") + " max bitrate of EVERY camera in the list to " + kbps + " kbps?"
+        message: "Set the " + rootPanel.bitrateKindName(kind) + " max bitrate of EVERY camera in the list to " + kbps + " kbps?"
                  + "\n\n" + rootPanel.backupCameraModel.length + " camera(s) will be asked, one after the other, each on its own address. "
                  + "This changes each camera's own video setting. Each is read back to confirm and nothing else in the stream is changed. "
                  + "A camera that does not accept the value, or has no such stream, is left as it is and reported. What was changed is written to logs/BitrateChanges.log."
@@ -1080,7 +1087,7 @@ ColumnLayout {
                     id: bitrateKindCombo
                     Layout.preferredWidth: 150
                     enabled: !HikvisionBackup.ruleBusy
-                    model: ["Sub-stream", "Main stream"]
+                    model: ["Sub-stream", "Main stream", "Third stream"]
                     onCurrentIndexChanged: rootPanel.bitrateCard = ({})
                     background: Rectangle {
                         implicitHeight: 34
@@ -1282,7 +1289,7 @@ ColumnLayout {
             }
 
             Text {
-                text: "Sets the max bitrate (the web page's Video > Max. Bitrate) of every stream of the chosen kind: sub-stream or main stream. A two-lens camera has "
+                text: "Sets the max bitrate (the web page's Video > Max. Bitrate) of every stream of the chosen kind: sub-stream, main stream, or third stream. A camera with no third stream says so and is left as it is. A two-lens camera has "
                       + "one of each per lens and both are set. Each stream has its own limit (8192 or 16384 kbps on the cameras checked): a value outside it is skipped and "
                       + "reported, never changed. The number is the cap of a variable-rate stream and the rate of a constant-rate one; both are written. The whole stream "
                       + "setting is read first and written back with only those numbers changed, then read again to confirm. Read and Read all only look. Setting asks first, "

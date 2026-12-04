@@ -836,7 +836,7 @@ HealthAnswer bitrateOne(const HikvisionBackup::Cam &cam, int kind, int kbps, con
             ids << id;
     }
     if (ids.isEmpty())
-        return bail(QStringLiteral("note"), QStringLiteral("this camera has no %1").arg(heading.toLower()), QStringLiteral("No %1").arg(heading.toLower()));
+        return bail(QStringLiteral("warning"), QStringLiteral("this camera has no %1").arg(heading.toLower()), QStringLiteral("No %1").arg(heading.toLower()));
 
     QVariantList items;
     QStringList shorts, plain;

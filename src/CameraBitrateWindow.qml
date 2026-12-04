@@ -6,7 +6,7 @@ import CCTV_Viewer.Core 1.0
 import CCTV_Viewer.Hikvision 1.0
 
 // The result of "Max bitrate > Read all / Set on all cameras": one card per camera, added as each camera answers. The cards are the
-// ones the detection setup check shows (SetupCheckList). kind is 1 main stream or 2 sub-stream; kbps 0 only reads, above 0 writes the
+// ones the detection setup check shows (SetupCheckList). kind is 1 main stream, 2 sub-stream, or 3 third stream; kbps 0 only reads, above 0 writes the
 // max bitrate to every stream of that kind that accepts it (each camera is read back and checked). Opened by the Camera Tools box,
 // which has asked first when it writes.
 Window {
@@ -19,7 +19,7 @@ Window {
     color: "#0f151b"
     property int kind: 2
     property int kbps: 0
-    title: (kind === 1 ? qsTr("Main stream") : qsTr("Sub-stream")) + " - " + (kbps > 0 ? qsTr("set max bitrate to %1 kbps").arg(kbps) : qsTr("max bitrate"))
+    title: (kind === 1 ? qsTr("Main stream") : (kind === 3 ? qsTr("Third stream") : qsTr("Sub-stream"))) + " - " + (kbps > 0 ? qsTr("set max bitrate to %1 kbps").arg(kbps) : qsTr("max bitrate"))
     flags: Qt.Window | Qt.WindowStaysOnTopHint
 
     property var results: []
