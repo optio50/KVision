@@ -3304,7 +3304,6 @@ ApplicationWindow {
             property int y: -1
             property int width: -1
             property int height: -1
-            property bool visible: false
         }
 
         Component.onCompleted: {
@@ -3317,17 +3316,14 @@ ApplicationWindow {
             sidebarWindow.height = (sidebarWindowSettings.height > 0 && sidebarWindowSettings.height !== 750) ? sidebarWindowSettings.height : defaultHeight;
             sidebarWindow.x = (sidebarWindowSettings.x >= 0 && sidebarWindowSettings.x !== 100) ? sidebarWindowSettings.x : defaultX;
             sidebarWindow.y = (sidebarWindowSettings.y >= 0 && sidebarWindowSettings.y !== 100) ? sidebarWindowSettings.y : defaultY;
+            // The panel starts closed. Its size and position are kept for the next time it is opened.
+            sidebarWindow.visible = false;
 
-            if (Context.isAuxiliary) {
-                sidebarWindow.visible = false;
-            } else {
-                sidebarWindow.visible = sidebarWindowSettings.visible;
-
+            if (!Context.isAuxiliary) {
                 sidebarWindow.xChanged.connect(saveGeometry);
                 sidebarWindow.yChanged.connect(saveGeometry);
                 sidebarWindow.widthChanged.connect(saveGeometry);
                 sidebarWindow.heightChanged.connect(saveGeometry);
-                sidebarWindow.visibleChanged.connect(saveGeometry);
             }
         }
 
@@ -3338,7 +3334,6 @@ ApplicationWindow {
             sidebarWindowSettings.y = sidebarWindow.y;
             sidebarWindowSettings.width = sidebarWindow.width;
             sidebarWindowSettings.height = sidebarWindow.height;
-            sidebarWindowSettings.visible = sidebarWindow.visible;
         }
 
         Loader {
