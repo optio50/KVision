@@ -1,6 +1,7 @@
 #ifndef HWDECODE_DECISION_H
 #define HWDECODE_DECISION_H
 
+#include <QSet>
 #include <QString>
 #include <QVariantMap>
 
@@ -50,6 +51,39 @@ inline bool graphicsRowWiderThanPicture(int pictureWidth, int rowBytes, int byte
         return false;
     return rowBytes > pictureWidth * bytesPerPixel;
 }
+
+// One line the first time this camera is seen. A later stream, reconnect, or
+// layout that shows the same camera again returns empty. The key is the camera,
+// not the stream and not the tile.
+inline QString graphicsRowCameraLine(const QString &name, int width, int height)
+{
+    const QString who = name.trimmed();
+    const QString size = QString::number(width) + QLatin1Char('x') + QString::number(height);
+    if (who.isEmpty()) {
+        return QStringLiteral("%1. A picture whose graphics row is wider than the picture stayed on the processor.")
+            .arg(size);
+    }
+    return QStringLiteral("%1, %2. A picture whose graphics row is wider than the picture stayed on the processor.")
+        .arg(who, size);
+}
+
+inline QString takeGraphicsRowAnnouncement(QSet<QString> *seen, const QString &cameraKey, const QString &name, int width, int height)
+{
+    if (!seen)
+        return QString();
+    QString key = cameraKey.trimmed();
+    if (key.isEmpty())
+        key = name.trimmed();
+    if (key.isEmpty())
+        return QString();
+    if (seen->contains(key))
+        return QString();
+    seen->insert(key);
+    return graphicsRowCameraLine(name, width, height);
+}
+
+// Prints that line once per camera. Safe to call from the player thread.
+void announceGraphicsRowOnce(const QString &cameraKey, const QString &name, int width, int height);
 
 // One slot. push() returns true only for the first frame of a batch, so the
 // caller posts a single flush. take() returns the newest value stored since

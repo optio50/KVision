@@ -58,6 +58,19 @@ TEST(HwDecodeOptions, TransientHandoffTriesAgainOnTheNextOpen)
     EXPECT_FALSE(hardwareRejectedForOpen(false, true));
 }
 
+TEST(HwDecodeOptions, GraphicsRowNamesEachCameraOnce)
+{
+    QSet<QString> seen;
+    const QString first = takeGraphicsRowAnnouncement(&seen, QStringLiteral("192.0.0.51:1"), QStringLiteral("Side Yard 2"), 352, 240);
+    EXPECT_EQ(first, QStringLiteral("Side Yard 2, 352x240. A picture whose graphics row is wider than the picture stayed on the processor."));
+    EXPECT_TRUE(takeGraphicsRowAnnouncement(&seen, QStringLiteral("192.0.0.51:1"), QStringLiteral("Side Yard 2"), 2560, 1440).isEmpty());
+    const QString second = takeGraphicsRowAnnouncement(&seen, QStringLiteral("192.0.0.22:3"), QStringLiteral("Driveway"), 640, 480);
+    EXPECT_TRUE(second.startsWith(QStringLiteral("Driveway, 640x480. ")));
+    const QString unnamed = takeGraphicsRowAnnouncement(&seen, QStringLiteral("cam"), QString(), 704, 480);
+    EXPECT_EQ(unnamed, QStringLiteral("704x480. A picture whose graphics row is wider than the picture stayed on the processor."));
+    EXPECT_TRUE(takeGraphicsRowAnnouncement(&seen, QString(), QString(), 352, 240).isEmpty());
+}
+
 TEST(HwDecodeOptions, WiderGraphicsRowStaysOnTheProcessor)
 {
     EXPECT_TRUE(graphicsRowWiderThanPicture(352, 384, 1));

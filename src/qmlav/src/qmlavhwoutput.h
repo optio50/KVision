@@ -27,6 +27,10 @@ public:
     virtual QVariant handle(const AVFramePtr &avFrame) = 0;
     // True after the output could not turn a frame into a texture. Stays set.
     virtual bool handleFailed() const { return false; }
+    // The picture stayed on the processor because its graphics row is wider.
+    virtual bool graphicsRowWider() const { return false; }
+    virtual int graphicsPictureWidth() const { return 0; }
+    virtual int graphicsPictureHeight() const { return 0; }
 };
 
 #if defined(__linux__) && !defined(__ANDROID__)
@@ -44,6 +48,9 @@ public:
     QAbstractVideoBuffer::HandleType handleType() const override { return QAbstractVideoBuffer::GLTextureHandle; }
     QVariant handle(const AVFramePtr &avFrame) override;
     bool handleFailed() const override { return m_handleFailed; }
+    bool graphicsRowWider() const override { return m_rowWider; }
+    int graphicsPictureWidth() const override { return m_rowW; }
+    int graphicsPictureHeight() const override { return m_rowH; }
 
 private:
     void releasePixmap();

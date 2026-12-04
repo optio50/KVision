@@ -223,9 +223,11 @@ void QmlAVPlayer::frameHandler(const std::shared_ptr<QmlAVFrame> frame)
 
                 if (m_videoSurface->isActive()) {
                     const bool presented = m_videoSurface->present(qvf);
+                    std::shared_ptr<QmlAVHWOutput> hw;
+                    if (vf->videoDecoder())
+                        hw = vf->videoDecoder()->hwOutput();
                     const bool glRejected = qvf.handleType() == QAbstractVideoBuffer::GLTextureHandle
-                            && (!presented || (vf->videoDecoder() && vf->videoDecoder()->hwOutput()
-                                               && vf->videoDecoder()->hwOutput()->handleFailed()));
+                            && (!presented || (hw && hw->handleFailed()));
                     if (presented && !glRejected) {
                         m_fpsCounter++;
                         noteFramePresented();
@@ -235,6 +237,10 @@ void QmlAVPlayer::frameHandler(const std::shared_ptr<QmlAVFrame> frame)
                     } else {
                         if (glRejected && !m_hardwareRejectSent) {
                             m_hardwareRejectSent = true;
+                            if (hw && hw->graphicsRowWider()) {
+                                announceGraphicsRowOnce(m_graphicsRowCameraKey, m_graphicsRowCameraName,
+                                                        hw->graphicsPictureWidth(), hw->graphicsPictureHeight());
+                            }
                             rejectHardware();
                         } else if (!presented) {
                             m_videoSurface->stop();

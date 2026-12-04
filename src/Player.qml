@@ -174,6 +174,36 @@ FocusScope {
     property int activePlayerIndex: 1
     property string activeCameraId: ""
     property string activeStreamUrl: ""
+
+    function streamWithoutLogin(url) {
+        var s = String(url || "");
+        var scheme = s.indexOf("://");
+        if (scheme < 0)
+            return s;
+        var rest = s.substring(scheme + 3);
+        var slash = rest.indexOf("/");
+        var host = slash < 0 ? rest : rest.substring(0, slash);
+        var path = slash < 0 ? "" : rest.substring(slash);
+        var at = host.lastIndexOf("@");
+        if (at >= 0)
+            host = host.substring(at + 1);
+        return s.substring(0, scheme + 3) + host + path;
+    }
+
+    // One camera, not one stream and not one tile. The address is never printed.
+    readonly property string graphicsRowCameraKey: {
+        if (isHikvision && recorderIp)
+            return recorderIp + ":" + channelId;
+        var tv = tvChannelKey(activeStreamUrl || source);
+        if (tv)
+            return "tv:" + tv;
+        var addr = streamWithoutLogin(activeStreamUrl || source);
+        if (addr)
+            return addr;
+        if (tileLabel)
+            return "label:" + tileLabel;
+        return "";
+    }
     
     readonly property var playbackState: activePlayerIndex === 1 ? qmlAvPlayer1.playbackState : qmlAvPlayer2.playbackState
     readonly property var status: activePlayerIndex === 1 ? qmlAvPlayer1.status : qmlAvPlayer2.status
@@ -539,6 +569,7 @@ FocusScope {
     }
 
     readonly property string badgeText: (tileLabel !== "" && !isHikvision) ? tileLabel : (isHikvision ? cameraNameInfo : "")
+    readonly property string graphicsRowCameraName: badgeText || tileLabel || cameraNameInfo || ""
 
     onSourceChanged: {
         Qt.callLater(updateSource);
@@ -2378,6 +2409,8 @@ FocusScope {
             id: qmlAvPlayer1
 
             autoLoad: false
+            graphicsRowCameraKey: root.graphicsRowCameraKey
+            graphicsRowCameraName: root.graphicsRowCameraName
             property bool isSubStreamOfPlayer: false
             decodeAudio: root.volume > 0 && !(typeof generalSettings !== "undefined" && generalSettings.disableAudio)
 
@@ -2434,6 +2467,8 @@ FocusScope {
             id: qmlAvPlayer2
 
             autoLoad: false
+            graphicsRowCameraKey: root.graphicsRowCameraKey
+            graphicsRowCameraName: root.graphicsRowCameraName
             property bool isSubStreamOfPlayer: false
             decodeAudio: root.volume > 0 && !(typeof generalSettings !== "undefined" && generalSettings.disableAudio)
 

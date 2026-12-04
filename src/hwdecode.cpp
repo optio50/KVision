@@ -3,6 +3,9 @@
 #include "qmlavdecoder.h"
 
 #include <QGuiApplication>
+#include <QMutex>
+#include <QMutexLocker>
+#include <QSet>
 
 #include <cstdio>
 
@@ -26,6 +29,21 @@ extern "C" {
 HwDecode::HwDecode(QObject *parent)
     : QObject(parent)
 {
+}
+
+void announceGraphicsRowOnce(const QString &cameraKey, const QString &name, int width, int height)
+{
+    static QMutex mutex;
+    static QSet<QString> seen;
+    QString line;
+    {
+        QMutexLocker lock(&mutex);
+        line = takeGraphicsRowAnnouncement(&seen, cameraKey, name, width, height);
+    }
+    if (line.isEmpty())
+        return;
+    fprintf(stderr, "%s\n", qPrintable(line));
+    fflush(stderr);
 }
 
 QVariantMap HwDecode::optionsFor(const QString &setting, const QVariantMap &userOptions)

@@ -200,10 +200,7 @@ QVariant QmlAVHWOutput_VAAPI_GLX::handle(const AVFramePtr &avFrame)
     // Measured before the copy, so a wider row never reaches the window.
     if (graphicsRowIsWider(vaDisplay, vaSurface, avFrame->width, avFrame->height,
                            &m_rowW, &m_rowH, &m_rowWider)) {
-        static std::atomic<bool> widerAnnounced{false};
-        if (!widerAnnounced.exchange(true)) {
-            std::fprintf(stderr, "A picture whose graphics row is wider than the picture stayed on the processor.\n");
-        }
+        // The player names the camera and prints that once.
         m_handleFailed = true;
         return {};
     }

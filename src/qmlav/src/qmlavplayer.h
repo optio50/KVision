@@ -49,6 +49,14 @@ class QmlAVPlayer : public QObject, public QQmlParserStatus
 public:
     Q_INVOKABLE double bytesRead() const;
 
+    // The tile names the camera. A wide graphics row is reported once for that camera.
+    Q_PROPERTY(QString graphicsRowCameraKey READ graphicsRowCameraKey WRITE setGraphicsRowCameraKey)
+    Q_PROPERTY(QString graphicsRowCameraName READ graphicsRowCameraName WRITE setGraphicsRowCameraName)
+    QString graphicsRowCameraKey() const { return m_graphicsRowCameraKey; }
+    void setGraphicsRowCameraKey(const QString &key) { m_graphicsRowCameraKey = key; }
+    QString graphicsRowCameraName() const { return m_graphicsRowCameraName; }
+    void setGraphicsRowCameraName(const QString &name) { m_graphicsRowCameraName = name; }
+
     QmlAVPlayer(QObject *parent = nullptr);
     ~QmlAVPlayer() override;
 
@@ -104,6 +112,8 @@ private:
     qint64 m_lastFpsTime = 0;
     qint64 m_lastFrameAtMs = 0;
     bool m_hardwareRejectSent = false;
+    QString m_graphicsRowCameraKey;
+    QString m_graphicsRowCameraName;
     QMutex m_liveVideoMutex;
     LatestHold<std::shared_ptr<QmlAVFrame>> m_liveVideo;
 };
