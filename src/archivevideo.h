@@ -19,6 +19,7 @@ struct ArchivePicture {
     int height = 0;
     qint64 stampMs = -1;
     uint64_t session = 0;
+    uint64_t clockEpoch = 0; // the seek this frame was decoded under
 };
 
 QImage archiveYuvToRgb(const QByteArray &yv12, int width, int height);

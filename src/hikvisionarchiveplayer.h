@@ -165,6 +165,10 @@ private:
     mutable std::mutex m_frameMutex;
     std::mutex m_poolMutex;
     qint64 m_shownStampMs = -1;
+    // Bumped when a seek is requested. A frame decoded under an older seek does
+    // not publish its clock, so the picture from before the seek cannot move the line.
+    std::atomic<uint64_t> m_clockEpoch{0};
+    std::atomic<uint64_t> m_displayedClockEpoch{0};
     std::atomic<bool> m_presentQueued{false};
     ArchiveStatusItem *m_status = nullptr;
 

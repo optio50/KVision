@@ -1046,11 +1046,13 @@ Window {
         repeat: true
         onTriggered: {
             var lead = mouseArea.isDraggingPlayhead ? null : leadPlayback()
-            // The picture from before the seek stays up for a few frames. Its clock
-            // is close to the target and must not move the playhead or the other tiles.
-            if (lead && lead.ms > 0 && PlayheadHold.reached(lead.ms, playheadHoldMs)) {
-                notePlayhead(lead.ms)
-                alignTilesToPlayhead(lead.ms, lead.index)
+            var frameMs = lead && lead.ms > 0 ? lead.ms : -1
+            // A time from this seek is the playhead, including when an event camera
+            // started at the next recording instead of a gap. The player does not
+            // report the picture that was already on screen.
+            if (PlayheadHold.follow(frameMs, playheadHoldMs, frameMs > 0)) {
+                notePlayhead(frameMs)
+                alignTilesToPlayhead(frameMs, lead.index)
             } else if (!mouseArea.isDraggingPlayhead && !(playheadHoldMs > 0)) {
                 if (playbackSpeed > 0)
                     playheadTimeMs += (1000 * playbackSpeed)
@@ -1466,8 +1468,6 @@ Window {
 
     function notePlayhead(ms) {
         if (!(ms > 0))
-            return
-        if (!PlayheadHold.reached(ms, playheadHoldMs))
             return
         playheadHoldMs = 0
         var frameDay = new Date(ms)

@@ -61,6 +61,23 @@ TEST(PlayheadHold, KeepsTheTargetUntilTheFrameArrives)
     EXPECT_FALSE(frameReachesPlayheadHold(-1, target));
 }
 
+TEST(PlayheadHold, APictureFromThisSeekMovesTheLine)
+{
+    const qint64 target = 1700000000000LL;
+    // The camera started at the next recording, well after the gap that was requested.
+    EXPECT_EQ(playheadTick(target + 87000, target, true), PlayheadTick::Follow);
+    // The picture from before the seek is not from this seek, and it is not close.
+    EXPECT_EQ(playheadTick(target - 87000, target, false), PlayheadTick::Stay);
+    EXPECT_EQ(playheadTick(target - 2000, target, false), PlayheadTick::Stay);
+    // Close enough that the old window still accepts it.
+    EXPECT_EQ(playheadTick(target + 500, target, false), PlayheadTick::Follow);
+    // Waiting on the seek. The line does not coast.
+    EXPECT_EQ(playheadTick(-1, target, false), PlayheadTick::Stay);
+    EXPECT_EQ(playheadTick(0, target, false), PlayheadTick::Stay);
+    // Nothing is held and no frame clock is in, so the line steps on its own.
+    EXPECT_EQ(playheadTick(-1, 0, false), PlayheadTick::Coast);
+}
+
 TEST(StallWatch, OneTileDoesNotChangeAnother)
 {
     const qint64 now = 200000;

@@ -633,6 +633,9 @@ bool HikvisionArchivePlayer::ensureLogin(const QString &ip, int port, const QStr
 
 void HikvisionArchivePlayer::playAtTime(const QDateTime &dateTime)
 {
+    // Drop the clock of the picture that is still on screen before the worker
+    // opens the new stream. The next decoded frame publishes its own clock.
+    m_clockEpoch.fetch_add(1);
     qDebug() << "[HikArchive] playAtTime called with:" << dateTime
              << "recorderIp=" << m_recorderIp
              << "logical channelId=" << m_channelId
@@ -1211,6 +1214,7 @@ void HikvisionArchivePlayer::DecCallBack(long nPort, char *pBuf, long nSize, FRA
     }
 
     uint64_t activeSessionId = player->m_playbackSessionId.load();
+    const uint64_t clockEpoch = player->m_clockEpoch.load();
 
     if (info->nType == T_YV12) {
 
@@ -1238,6 +1242,7 @@ void HikvisionArchivePlayer::DecCallBack(long nPort, char *pBuf, long nSize, FRA
         frame->height = height;
         frame->stampMs = info->nStamp;
         frame->session = activeSessionId;
+        frame->clockEpoch = clockEpoch;
         player->submitFrame(frame);
     }
     else if (info->nType == T_AUDIO16) {
@@ -1388,6 +1393,8 @@ void HikvisionArchivePlayer::deliverFrame()
         sizeChanged = !m_current || m_current->width != frame->width || m_current->height != frame->height;
         m_current = frame;
         m_shownStampMs = frame->stampMs;
+        if (frame->clockEpoch == m_clockEpoch.load())
+            m_displayedClockEpoch.store(frame->clockEpoch);
     }
     if (m_status)
         m_status->setVisible(false);
@@ -1554,6 +1561,10 @@ bool HikvisionArchivePlayer::saveCurrentFrame(const QString &path) const
 
 qint64 HikvisionArchivePlayer::currentFrameTimeMs() const
 {
+    // No picture from the seek that is in progress yet. The decoder may still
+    // be showing the previous one, and that time is not the playhead.
+    if (m_displayedClockEpoch.load() != m_clockEpoch.load())
+        return -1;
     LONG port = m_nPort.load();
     if (port < 0) {
         return -1;
