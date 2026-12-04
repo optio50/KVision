@@ -1086,9 +1086,10 @@ ApplicationWindow {
     }
 
 
+    // Stays up for 2 seconds after the pointer leaves the bar, then slides away.
     Timer {
         id: keepVisibleTimer
-        interval: 350
+        interval: 2000
         repeat: false
     }
 
