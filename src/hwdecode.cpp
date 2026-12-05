@@ -3,9 +3,6 @@
 #include "qmlavdecoder.h"
 
 #include <QGuiApplication>
-#include <QMutex>
-#include <QMutexLocker>
-#include <QSet>
 
 #include <cstdio>
 
