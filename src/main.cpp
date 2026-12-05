@@ -13,6 +13,7 @@
 #include "youtubechannels.h"
 #include "youtuberesolve.h"
 #include <QSettings>
+#include <QSslSocket>
 #include <unistd.h>
 #include <sys/types.h>
 #include <climits>
@@ -429,6 +430,10 @@ int main(int argc, char *argv[])
     registerQmlTypes();
 
     QApplication app(argc, argv);
+    // The camera SDK loads OpenSSL 1.1. Qt was built with OpenSSL 3 and, once
+    // both are in the process, may bind the older one. That choice is then
+    // stuck, and every guide request fails. Bind Qt's OpenSSL before the SDK starts.
+    QSslSocket::supportsSsl();
     // A menu row learns the pointer is on it only while hover effects are on.
     // MATE's Qt theme turns them off, so a submenu stayed closed until the row
     // was clicked. This program is used with a mouse.
