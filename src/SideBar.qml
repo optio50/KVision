@@ -2246,7 +2246,7 @@ FocusScope {
                     x: 24
                     width: page4ScrollView.width - 48
                     spacing: 20
-                    property int section: 0 // the shown settings section: Detection, NVR, Cameras and display, Audio, General, Camera Tools, Public lists
+                    property int section: 0 // the shown settings section: Detection, NVR, Cameras and display, Audio, General, Camera Tools
 
                     Text {
                         text: qsTr("LNG_00274")
@@ -2261,7 +2261,7 @@ FocusScope {
                         spacing: 6
                         Layout.fillWidth: true
                         Repeater {
-                            model: [qsTr("Detection"), qsTr("NVR"), qsTr("Cameras and display"), qsTr("Audio"), qsTr("General"), qsTr("Camera Tools"), qsTr("Public lists")]
+                            model: [qsTr("Detection"), qsTr("NVR"), qsTr("Cameras and display"), qsTr("Audio"), qsTr("General"), qsTr("Camera Tools")]
                             delegate: Rectangle {
                                 readonly property bool selected: page4Layout.section === index
                                 width: tabLabel.implicitWidth + 32
@@ -3907,18 +3907,6 @@ FocusScope {
 
                                 }
                             }
-                        }
-                    }
-
-                    ColumnLayout {
-                        id: page4Section6
-                        Layout.fillWidth: true
-                        Layout.maximumWidth: 980
-                        spacing: 20
-                        visible: page4Layout.section === 6
-
-                        PublicListsPanel {
-                            Layout.fillWidth: true
                         }
                     }
 

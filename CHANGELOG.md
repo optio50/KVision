@@ -33,6 +33,7 @@ All notable changes to this project will be documented in this file.
 * **A refused public stream no longer locks the window.** Nine cameras starting together, and a web address that answered 403 being opened again every second, held the display. The wall shows four cameras, one after another. A refused web address stays stopped.
 
 ### Removed
+* **Public lists.** Settings no longer reads a catalog of highway cameras or pages them onto a layout. Add one RTSP, HTTP, or HTTPS stream and put it on a layout. A layout already named Public list is left as it is, with the streams that were on it.
 * **Unstick event detection.** Camera Tools no longer has the control that switched a camera's Surveillance Center notification off and back on.
 
 ## [3.10.0] - 28 Nov 2026

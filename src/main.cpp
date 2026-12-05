@@ -9,7 +9,6 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
-#include "publiclistcatalog.h"
 #include "tvguidecatalog.h"
 #include <QSettings>
 #include <unistd.h>
@@ -592,8 +591,6 @@ int main(int argc, char *argv[])
                                      new LayoutBackups(QFileInfo(cfgFile).absolutePath()));
     }
 
-    qmlRegisterSingletonInstance("CCTV_Viewer.Hikvision", 1, 0, "PublicListCatalog",
-                                 new PublicListCatalog());
     qmlRegisterSingletonInstance("CCTV_Viewer.Hikvision", 1, 0, "TvGuideCatalog",
                                  new TvGuideCatalog());
 
