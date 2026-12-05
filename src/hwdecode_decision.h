@@ -1,10 +1,13 @@
 #ifndef HWDECODE_DECISION_H
 #define HWDECODE_DECISION_H
 
+#include <QMutex>
+#include <QMutexLocker>
 #include <QSet>
 #include <QString>
 #include <QVariantMap>
 
+#include <cstdio>
 #include <optional>
 #include <utility>
 
@@ -83,7 +86,21 @@ inline QString takeGraphicsRowAnnouncement(QSet<QString> *seen, const QString &c
 }
 
 // Prints that line once per camera. Safe to call from the player thread.
-void announceGraphicsRowOnce(const QString &cameraKey, const QString &name, int width, int height);
+// The body stays in this header so the player tests link without the probe.
+inline void announceGraphicsRowOnce(const QString &cameraKey, const QString &name, int width, int height)
+{
+    static QMutex mutex;
+    static QSet<QString> seen;
+    QString line;
+    {
+        QMutexLocker lock(&mutex);
+        line = takeGraphicsRowAnnouncement(&seen, cameraKey, name, width, height);
+    }
+    if (line.isEmpty())
+        return;
+    fprintf(stderr, "%s\n", qPrintable(line));
+    fflush(stderr);
+}
 
 // One slot. push() returns true only for the first frame of a batch, so the
 // caller posts a single flush. take() returns the newest value stored since
