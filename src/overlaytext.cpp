@@ -1,6 +1,9 @@
 #include "overlaytext.h"
 
+#include "context.h"
+#include "hikvisionmanager.h"
 #include "overlayentry.h"
+#include "overlaylogin.h"
 #include "recordersecrets.h"
 #include "settingsseal.h"
 
@@ -13,9 +16,95 @@
 #include <QSettings>
 #include <QTimer>
 
+namespace {
+
+QString recorderOwningCamera(const QString &camera)
+{
+    HikvisionManager *manager = HikvisionManager::instance();
+    if (!manager)
+        return QString();
+    return manager->recorderForCamera(camera);
+}
+
+}
+
 OverlayText::OverlayText(QObject *parent)
     : QObject(parent)
 {
+    // A recorder's camera list can arrive after the first update. Fill the entry again when it does.
+    if (HikvisionManager *manager = HikvisionManager::instance()) {
+        connect(manager, &HikvisionManager::proxyChannelsReady, this, [this](const QString &, bool ok) {
+            if (!ok || !m_waitingForRecorder || m_refreshing || m_lastJson.isNull())
+                return;
+            m_refreshing = true;
+            apply(m_lastJson);
+            m_refreshing = false;
+        });
+    }
+}
+
+void OverlayText::setConfigFile(const QString &path)
+{
+    m_configFile = path;
+}
+
+QString OverlayText::activeConfig() const
+{
+    if (!m_configFile.isEmpty())
+        return m_configFile;
+    return Context::config() ? Context::config()->fileName() : QString();
+}
+
+QString OverlayText::prepare(const QString &json)
+{
+    const QString config = activeConfig();
+    const QString migrated = migrate(json);
+    const QString opened = config.isEmpty() ? migrated : RecorderSecrets::openOverlay(migrated, config);
+    const QString ready = overlayWithLogins(opened, config, recorderOwningCamera);
+    rememberNewOverlayLogins(opened, ready, config);
+    return ready;
+}
+
+QVariantMap OverlayText::loginFor(const QVariantMap &entry) const
+{
+    if (!entry.value(QStringLiteral("camPass")).toString().isEmpty())
+        return entry;
+    const QString camera = entry.value(QStringLiteral("camera")).toString();
+    const QString pass = overlayLoginPassword(activeConfig(), camera,
+                                              entry.value(QStringLiteral("camUser")).toString(),
+                                              recorderOwningCamera(camera.section(QLatin1Char(':'), 0, 0).trimmed()));
+    if (pass.isEmpty())
+        return entry;
+    QVariantMap out = entry;
+    out.insert(QStringLiteral("camPass"), pass);
+    return out;
+}
+
+void OverlayText::prefetchRecorders() const
+{
+    HikvisionManager *manager = HikvisionManager::instance();
+    const QString config = activeConfig();
+    if (!manager || config.isEmpty())
+        return;
+    QSettings settings(config, QSettings::IniFormat);
+    settings.beginGroup(QStringLiteral("Hikvision"));
+    const QString stored = settings.value(QStringLiteral("recordersJson"), QStringLiteral("[]")).toString();
+    settings.endGroup();
+    const QJsonArray list = QJsonDocument::fromJson(RecorderSecrets::openRecorders(stored, config).toUtf8()).array();
+    for (const QJsonValue &value : list) {
+        const QJsonObject recorder = value.toObject();
+        const int listed = recorder.value(QStringLiteral("cameras")).toArray().size();
+        const int count = recorder.value(QStringLiteral("cameraCount")).toInt();
+        if (qMax(listed, count) <= 2)
+            continue;
+        const QString ip = recorder.value(QStringLiteral("ip")).toString().section(QLatin1Char(':'), 0, 0).trimmed();
+        const QString user = recorder.value(QStringLiteral("username")).toString();
+        const QString pass = recorder.value(QStringLiteral("password")).toString();
+        if (ip.isEmpty() || user.isEmpty() || pass.isEmpty() || manager->proxyListKnown(ip))
+            continue;
+        const int http = recorder.value(QStringLiteral("httpPort")).toInt();
+        manager->prefetchProxyChannels(ip, http > 0 ? http : 80, user, pass);
+    }
 }
 
 QString OverlayText::formatText(double celsius, const QString &templ, const QString &unit, int decimals)
@@ -123,13 +212,18 @@ void OverlayText::entryStatus(const QString &key, const QString &status)
 
 void OverlayText::apply(const QString &json)
 {
-    const QVariantList list = entriesOf(json);
+    m_lastJson = json;
+    const QVariantList list = entriesOf(prepare(json));
     QSet<QString> wanted;
     int started = 0;
+    bool missing = false;
     for (const QVariant &v : list) {
         const QVariantMap e = v.toMap();
         if (!e.value(QStringLiteral("enabled")).toBool())
             continue;
+        if (e.value(QStringLiteral("camPass")).toString().isEmpty()
+            && !e.value(QStringLiteral("camera")).toString().trimmed().isEmpty())
+            missing = true;
         const QString key = entryKey(e);
         if (wanted.contains(key))
             continue; // the same camera and slot twice: the first one wins
@@ -154,6 +248,9 @@ void OverlayText::apply(const QString &json)
         m_statuses.remove(it.key());
         it = m_entries.erase(it);
     }
+    m_waitingForRecorder = missing;
+    if (missing)
+        prefetchRecorders();
     emit statusesChanged();
 }
 
@@ -164,7 +261,8 @@ void OverlayText::stop()
 
 void OverlayText::clearSlot(const QVariantMap &entry)
 {
-    const QString key = entryKey(entry);
+    const QVariantMap ready = loginFor(entry);
+    const QString key = entryKey(ready);
     // The updates of this entry stop first, so nothing writes the text back.
     if (OverlayEntry *run = m_entries.take(key)) {
         run->apply(QVariantMap());
@@ -177,14 +275,14 @@ void OverlayText::clearSlot(const QVariantMap &entry)
         emit clearDone(key, ok, message);
         e->deleteLater();
     });
-    e->clearSlot(entry);
+    e->clearSlot(ready);
 }
 
 void OverlayText::clearAll(const QString &json)
 {
     stop();
     QSet<QString> done;
-    for (const QVariant &v : entriesOf(json)) {
+    for (const QVariant &v : entriesOf(prepare(json))) {
         const QVariantMap e = v.toMap();
         if (!e.value(QStringLiteral("enabled")).toBool() || done.contains(entryKey(e)))
             continue;
@@ -197,7 +295,7 @@ void OverlayText::staleAll(const QString &json)
 {
     stop();
     QSet<QString> done;
-    for (const QVariant &v : entriesOf(json)) {
+    for (const QVariant &v : entriesOf(prepare(json))) {
         const QVariantMap e = v.toMap();
         if (!e.value(QStringLiteral("enabled")).toBool() || done.contains(entryKey(e)))
             continue;
@@ -213,10 +311,11 @@ void OverlayText::staleAll(const QString &json)
 
 void OverlayText::test(const QVariantMap &entry)
 {
+    const QVariantMap ready = loginFor(entry);
     auto *e = new OverlayEntry(this);
     connect(e, &OverlayEntry::testDone, this, [this, e](bool ok, const QString &text, const QString &message) {
         emit testDone(ok, text, message);
         e->deleteLater();
     });
-    e->test(entry);
+    e->test(ready);
 }

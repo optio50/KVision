@@ -35,8 +35,12 @@ public:
     // Which camera and text overlay an entry is for. Two entries with the same key would overwrite each other.
     Q_INVOKABLE static QString entryKey(const QVariantMap &entry);
 
+    // The background logger has no Context yet. The window uses Context's config file.
+    void setConfigFile(const QString &path);
+
     // Makes the running entries match the list: new ones start, changed ones restart, unchanged ones are left alone (their
     // timers keep running), ones no longer in the list stop. Only entries that are switched on run.
+    // A camera password kept beside the settings is put back before an entry starts.
     Q_INVOKABLE void apply(const QString &json);
     // Stops every entry.
     Q_INVOKABLE void stop();
@@ -61,12 +65,21 @@ signals:
 
 private:
     static QVariantList entriesOf(const QString &json);
+    QString activeConfig() const;
+    // The list with camera passwords put back. A password learned from a recorder is saved for the next start.
+    QString prepare(const QString &json);
+    QVariantMap loginFor(const QVariantMap &entry) const;
+    void prefetchRecorders() const;
     OverlayEntry *makeEntry(const QString &key);
     void entryStatus(const QString &key, const QString &status);
 
     QHash<QString, OverlayEntry *> m_entries; // the running ones
     QVariantMap m_statuses;
     QList<OverlayEntry *> m_transient;        // for clearing and marking stale: they finish and delete themselves
+    QString m_configFile;
+    QString m_lastJson;
+    bool m_waitingForRecorder = false;
+    bool m_refreshing = false;
 };
 
 #endif // OVERLAYTEXT_H

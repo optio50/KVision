@@ -76,6 +76,8 @@ public:
     Q_INVOKABLE bool proxyFetchPending(const QString &nvrIp) const;
     // True when the address is one of the cameras behind a recorder whose camera list is remembered (so it is already reachable through that recorder).
     Q_INVOKABLE bool isBehindKnownRecorder(const QString &cameraIp) const;
+    // The recorder whose remembered camera list contains this address. Empty when that list has not been read yet.
+    QString recorderForCamera(const QString &cameraIp) const;
     // Reads a recorder's camera list on a background thread (so the window never waits for an unreachable recorder) and
     // remembers it; proxyChannelsReady() follows. Does nothing when the list is already known or being read, and not more
     // often than every 15 seconds after a failure, so it can simply be called again until the recorder answers.

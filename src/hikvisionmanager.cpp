@@ -249,16 +249,21 @@ QVariantMap HikvisionManager::proxyCameraIfCached(const QString &nvrIp, int chan
 
 bool HikvisionManager::isBehindKnownRecorder(const QString &cameraIp) const
 {
+    return !recorderForCamera(cameraIp).isEmpty();
+}
+
+QString HikvisionManager::recorderForCamera(const QString &cameraIp) const
+{
     const QString ip = cameraIp.trimmed();
     if (ip.isEmpty())
-        return false;
+        return QString();
     for (auto rec = m_proxyCache.constBegin(); rec != m_proxyCache.constEnd(); ++rec) {
         for (auto ch = rec.value().constBegin(); ch != rec.value().constEnd(); ++ch) {
             if (ch.value().value(QStringLiteral("ip")).toString() == ip)
-                return true;
+                return rec.key();
         }
     }
-    return false;
+    return QString();
 }
 
 void HikvisionManager::prefetchProxyChannels(const QString &nvrIp, int httpPort, const QString &username, const QString &password)

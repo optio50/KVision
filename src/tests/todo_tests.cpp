@@ -6,6 +6,7 @@
 #include "downloadlogin.h"
 #include "facebuffer.h"
 #include "loginguard.h"
+#include "overlaylogin.h"
 #include "recordersecrets.h"
 #include "settingsseal.h"
 #include "smartsearch.h"
@@ -31,6 +32,11 @@ bool ownerOnly(const QString &path)
     return (p & QFileDevice::ReadOwner) && (p & QFileDevice::WriteOwner)
         && !(p & QFileDevice::ReadGroup) && !(p & QFileDevice::ReadOther)
         && !(p & QFileDevice::WriteGroup) && !(p & QFileDevice::WriteOther);
+}
+
+QString overlayTestRecorder(const QString &camera)
+{
+    return camera == QLatin1String("10.0.0.4") ? QStringLiteral("10.0.0.99") : QString();
 }
 
 QString readAll(const QString &path)
@@ -435,6 +441,60 @@ TEST(OverlayText, OpenPutsCamPassBack)
     const QString again = RecorderSecrets::sealOverlay(sealed, conf);
     EXPECT_FALSE(again.contains(QStringLiteral("camPass")));
     EXPECT_TRUE(RecorderSecrets::openOverlay(again, conf).contains(QStringLiteral("unit-overlay-secret")));
+}
+
+TEST(OverlayLogin, SealedListGetsItsCameraPasswordBack)
+{
+    QTemporaryDir dir;
+    ASSERT_TRUE(dir.isValid());
+    const QString conf = dir.filePath(QStringLiteral("KVision.conf"));
+    const QString live = QStringLiteral("{\"version\":2,\"pass\":\"broker-left-alone\",\"entries\":[{\"camera\":\"10.0.0.8\",\"camChannel\":1,\"slot\":1,\"camUser\":\"admin\",\"camPass\":\"unit-overlay-secret\",\"enabled\":true}]}");
+    const QString sealed = RecorderSecrets::sealOverlay(live, conf);
+    ASSERT_FALSE(sealed.contains(QStringLiteral("camPass")));
+    const QString ready = overlayWithLogins(sealed, conf);
+    EXPECT_TRUE(ready.contains(QStringLiteral("unit-overlay-secret")));
+    EXPECT_TRUE(ready.contains(QStringLiteral("broker-left-alone")));
+    EXPECT_FALSE(ready.contains(QStringLiteral("\"camPass\":\"\"")));
+}
+
+TEST(OverlayLogin, RecorderPasswordFillsABlankEntry)
+{
+    QTemporaryDir dir;
+    ASSERT_TRUE(dir.isValid());
+    const QString conf = dir.filePath(QStringLiteral("KVision.conf"));
+    ASSERT_FALSE(RecorderSecrets::sealRecorders(
+        QStringLiteral("[{\"ip\":\"10.0.0.8\",\"username\":\"admin\",\"password\":\"unit-rec-secret\"}]"), conf).isEmpty());
+    const QString overlay = QStringLiteral("{\"version\":2,\"entries\":[{\"camera\":\"10.0.0.8\",\"camChannel\":1,\"slot\":1,\"camUser\":\"admin\",\"enabled\":true},{\"camera\":\"10.0.0.7\",\"camChannel\":1,\"slot\":1,\"camUser\":\"admin\",\"camPass\":\"keep-me\",\"enabled\":true}]}");
+    const QString opened = RecorderSecrets::openOverlay(overlay, conf);
+    const QString ready = overlayWithLogins(opened, conf);
+    const QJsonArray filled = QJsonDocument::fromJson(ready.toUtf8()).object().value(QStringLiteral("entries")).toArray();
+    ASSERT_EQ(filled.size(), 2);
+    EXPECT_EQ(filled.at(0).toObject().value(QStringLiteral("camPass")).toString(), QStringLiteral("unit-rec-secret"));
+    EXPECT_EQ(filled.at(1).toObject().value(QStringLiteral("camPass")).toString(), QStringLiteral("keep-me"));
+    rememberNewOverlayLogins(opened, ready, conf);
+    const QString stored = QStringLiteral("{\"version\":2,\"entries\":[{\"camera\":\"10.0.0.8\",\"camChannel\":1,\"slot\":1,\"camUser\":\"admin\",\"enabled\":true}]}");
+    EXPECT_TRUE(RecorderSecrets::openOverlay(stored, conf).contains(QStringLiteral("unit-rec-secret")));
+    EXPECT_EQ(RecorderSecrets::passwordFor(conf, QStringLiteral("10.0.0.8"), QStringLiteral("admin")), QStringLiteral("unit-rec-secret"));
+}
+
+TEST(OverlayLogin, ChannelCameraUsesItsRecorder)
+{
+    QTemporaryDir dir;
+    ASSERT_TRUE(dir.isValid());
+    const QString conf = dir.filePath(QStringLiteral("KVision.conf"));
+    ASSERT_FALSE(RecorderSecrets::sealRecorders(
+        QStringLiteral("[{\"ip\":\"10.0.0.99\",\"username\":\"admin\",\"password\":\"unit-nvr-secret\"}]"), conf).isEmpty());
+    const QString overlay = QStringLiteral("{\"version\":2,\"entries\":[{\"camera\":\"10.0.0.4\",\"camChannel\":1,\"slot\":1,\"camUser\":\"admin\",\"enabled\":true},{\"camera\":\"10.0.0.5\",\"camChannel\":1,\"slot\":1,\"camUser\":\"admin\",\"enabled\":true}]}");
+    const QString opened = RecorderSecrets::openOverlay(overlay, conf);
+    const QString ready = overlayWithLogins(opened, conf, overlayTestRecorder);
+    const QJsonArray filled = QJsonDocument::fromJson(ready.toUtf8()).object().value(QStringLiteral("entries")).toArray();
+    ASSERT_EQ(filled.size(), 2);
+    EXPECT_EQ(filled.at(0).toObject().value(QStringLiteral("camPass")).toString(), QStringLiteral("unit-nvr-secret"));
+    EXPECT_TRUE(filled.at(1).toObject().value(QStringLiteral("camPass")).toString().isEmpty());
+    const QString unanswered = overlayWithLogins(opened, conf, nullptr);
+    const QJsonArray plain = QJsonDocument::fromJson(unanswered.toUtf8()).object().value(QStringLiteral("entries")).toArray();
+    ASSERT_EQ(plain.size(), 2);
+    EXPECT_TRUE(plain.at(0).toObject().value(QStringLiteral("camPass")).toString().isEmpty());
 }
 
 TEST(RecorderSecrets, SealingRecordersKeepsCameraLogins)

@@ -144,6 +144,7 @@ int runHeadlessEvents(int argc, char *argv[])
     // The MQTT overlay text while no window is open. The window itself runs it when it is open, so the service stops it then.
     // "whenClosed" in the overlay settings says what to do: keep updating (default), remove the text, or show a "--" marker.
     OverlayText overlay;
+    overlay.setConfigFile(configPath);
     QString overlayActive;      // the settings the service is currently updating with (keep), empty when it is not
     QString overlayClosedDone;  // the settings a remove or stale action was already done for, so it happens once per close
 
