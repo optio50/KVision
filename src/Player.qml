@@ -806,6 +806,11 @@ FocusScope {
             var held = youtubeMpv.paused && !youtubeMpv.ended;
             if (finished || held)
                 return;
+            // yt-dlp and the live open take longer than the stall's first wait.
+            // Restarting at that wait clears the picture as it arrives.
+            if (youtubeMpv.lastFrameAtMs <= 0 && streamAssignedAtMs > 0
+                    && Date.now() - streamAssignedAtMs < 30000)
+                return;
             if (stallLastAttemptMs > 0 && youtubeMpv.lastFrameAtMs > stallLastAttemptMs) {
                 stallBackoffMs = 0;
                 stallLastAttemptMs = 0;

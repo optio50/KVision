@@ -381,6 +381,9 @@ void YoutubeMpvItem::loadPage(const QString &page, int quality, double resumeMs)
     setEnded(false);
     setStatus(QMediaPlayer::LoadingMedia);
     beginPick();
+    // The item may have been hidden until this page. Ask for a draw so the
+    // picture target exists before yt-dlp returns.
+    update();
 }
 
 void YoutubeMpvItem::beginPick()
@@ -595,6 +598,10 @@ void YoutubeMpvItem::dispatch()
                 if (height > 0 && height != m_loggedHeight) {
                     m_loggedHeight = height;
                     qInfo() << "[Player] YouTube picture size" << height;
+                    // The size is the first sign a picture exists. The redraw
+                    // notice also fires when the target is created, with no picture.
+                    markFrame();
+                    update();
                 }
             } else if (qstrcmp(prop->name, "hwdec-current") == 0
                        && prop->format == MPV_FORMAT_STRING && prop->data) {
@@ -649,7 +656,10 @@ void YoutubeMpvItem::onRenderUpdate()
 {
     if (!m_alive.load())
         return;
-    markFrame();
+    // This also runs once when the picture target is created, before a frame.
+    // A frame is counted only after the picture size is known.
+    if (m_loggedHeight > 0)
+        markFrame();
     update();
 }
 
