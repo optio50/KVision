@@ -2582,7 +2582,7 @@ FocusScope {
                                 spacing: 8
 
                                 SelectableLabel {
-                                    text: qsTr("A face report brings no photo of its own. With this on, KVision takes a still as soon as a face is reported, then another 1 second later and another 3 seconds later, only while the camera is still reporting that face. After 10 seconds with no face, the next report starts a new set. The detection log still has one line for the visit, and the log viewer shows the stills with that line.")
+                                    text: qsTr("A face report that brings no photo is logged as one line for the visit. With the box below on, KVision takes a still as soon as that report arrives, then another 1 second later and another 3 seconds later, only while the camera is still reporting that face. After 10 seconds with no face, the next report starts a new set. The log viewer shows those stills with the line.")
                                     textColor: "#6f7f8c"
                                     font.pixelSize: 10
                                     wrapMode: TextEdit.Wrap
@@ -2590,13 +2590,13 @@ FocusScope {
                                 }
 
                                 CheckBox {
-                                    text: qsTr("Save stills when a face is reported")
+                                    text: qsTr("Save stills for a face report that has no photo")
                                     checked: generalSettings.pictureFaceDetection
                                     onToggled: generalSettings.pictureFaceDetection = checked
                                 }
 
                                 SelectableLabel {
-                                    text: qsTr("These stills are kept to a smaller number than line and intrusion pictures, so a busy face camera cannot push those out. The Face detection tick above only changes the tile label. It does not save a picture. Use the camera as the detection source so the still comes from that camera.")
+                                    text: qsTr("A report that already includes its own pictures, a wide shot and a face or full-body shot, saves those pictures with the log line on its own. Face pictures are kept to a smaller number than line and intrusion pictures, so a busy face camera cannot push those out. The Face detection tick in the tile list higher up changes only the label drawn on the camera. For a camera that reports the face itself, leave the detection source on that camera so the still comes from it.")
                                     textColor: "#6f7f8c"
                                     font.pixelSize: 10
                                     wrapMode: TextEdit.Wrap
