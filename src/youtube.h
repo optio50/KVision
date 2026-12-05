@@ -1,9 +1,12 @@
 #ifndef YOUTUBE_H
 #define YOUTUBE_H
 
+#include <QDir>
+#include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QStandardPaths>
 #include <QString>
 #include <QStringList>
 #include <QUrl>
@@ -204,6 +207,29 @@ inline QString youtubeMpvRawOptions(const QString &spec)
     if (!spec.isEmpty())
         raw += QStringLiteral(",format=") + spec;
     return raw;
+}
+
+// A copy in ~/.local/bin is the user's program and wins.
+// The copy install.sh stores is next. The package on PATH is often too old
+// to read a current YouTube page, so it is only the fallback.
+inline QString youtubeYtdlProgram(const QString &userCopy, bool userCopyExists,
+                                  const QString &installedCopy, bool installedCopyExists,
+                                  const QString &onPath)
+{
+    if (userCopyExists && !userCopy.isEmpty())
+        return userCopy;
+    if (installedCopyExists && !installedCopy.isEmpty())
+        return installedCopy;
+    return onPath;
+}
+
+inline QString youtubeYtdlProgramPath()
+{
+    const QString home = QDir::homePath() + QStringLiteral("/.local/bin/yt-dlp");
+    const QString share = QDir::homePath() + QStringLiteral("/.local/share/kvision/yt-dlp");
+    return youtubeYtdlProgram(home, QFileInfo::exists(home),
+                              share, QFileInfo::exists(share),
+                              QStandardPaths::findExecutable(QStringLiteral("yt-dlp")));
 }
 
 // One row from yt-dlp's format list. The address is a picture, a sound, or both.

@@ -3,7 +3,6 @@
 #include "youtube.h"
 
 #include <QProcess>
-#include <QStandardPaths>
 #include <QTimer>
 #include <QVariantMap>
 
@@ -45,7 +44,7 @@ bool YouTubeResolve::installed() const
 
 void YouTubeResolve::refreshInstalled()
 {
-    const bool found = !QStandardPaths::findExecutable(QStringLiteral("yt-dlp")).isEmpty();
+    const bool found = !youtubeYtdlProgramPath().isEmpty();
     if (found == m_installed)
         return;
     m_installed = found;
@@ -64,7 +63,7 @@ void YouTubeResolve::resolve(const QString &pageUrl, int maxHeight)
         emit failed(pageUrl, QStringLiteral("Pick a video from that channel."));
         return;
     }
-    const QString bin = QStandardPaths::findExecutable(QStringLiteral("yt-dlp"));
+    const QString bin = youtubeYtdlProgramPath();
     if (bin.isEmpty()) {
         emit failed(pageUrl, QStringLiteral("yt-dlp is not installed."));
         return;
@@ -109,7 +108,7 @@ void YouTubeResolve::list(const QString &pageUrl, int pageStart)
     }
     if (pageStart < 1)
         pageStart = 1;
-    const QString bin = QStandardPaths::findExecutable(QStringLiteral("yt-dlp"));
+    const QString bin = youtubeYtdlProgramPath();
     if (bin.isEmpty()) {
         emit listFailed(page, pageStart, QStringLiteral("yt-dlp is not installed."));
         return;

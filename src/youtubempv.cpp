@@ -4,8 +4,6 @@
 
 #include <QByteArray>
 #include <QDateTime>
-#include <QDir>
-#include <QFileInfo>
 #include <QGuiApplication>
 #include <QMutex>
 #include <QMutexLocker>
@@ -15,7 +13,6 @@
 #include <QOpenGLFramebufferObject>
 #include <QOpenGLFramebufferObjectFormat>
 #include <QQuickWindow>
-#include <QStandardPaths>
 #include <QTimer>
 
 #include <atomic>
@@ -184,16 +181,7 @@ QQuickFramebufferObject::Renderer *YoutubeMpvItem::createRenderer() const
 
 QString YoutubeMpvItem::ytdlProgram()
 {
-    const QString home = QDir::homePath() + QStringLiteral("/.local/bin/yt-dlp");
-    if (QFileInfo::exists(home))
-        return home;
-    const QString found = QStandardPaths::findExecutable(QStringLiteral("yt-dlp"));
-    if (!found.isEmpty())
-        return found;
-    const QString share = QDir::homePath() + QStringLiteral("/.local/share/kvision/yt-dlp");
-    if (QFileInfo::exists(share))
-        return share;
-    return QString();
+    return youtubeYtdlProgramPath();
 }
 
 bool YoutubeMpvItem::ensureCore()

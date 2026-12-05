@@ -27,9 +27,8 @@ for arg in "$@"; do
     fi
 done
 
-# Watch TV looks up yt-dlp on PATH. The applications menu often does not include
-# ~/.local/bin, so the copy install.sh stores is added at the end. A yt-dlp
-# already on PATH stays the one that runs.
+# The player uses ~/.local/bin/yt-dlp, then the copy install.sh stores, then PATH.
+# This directory stays on PATH for a machine that has neither copy.
 ytdlp_dir=${XDG_DATA_HOME:-${HOME:-}/.local/share}/kvision
 if [ -x "$ytdlp_dir/yt-dlp" ]; then
     PATH=$PATH:$ytdlp_dir

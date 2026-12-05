@@ -243,3 +243,14 @@ TEST(YouTube, PictureSizeChoosesACombinedStream)
     EXPECT_EQ(liveMed.audioId, QStringLiteral("234"));
     EXPECT_EQ(youtubeStreamSpec(liveMed.videoId, liveMed.audioId), QStringLiteral("231+234"));
 }
+
+TEST(YouTube, InstalledYtDlpBeatsThePackageOnPath)
+{
+    const QString user = QStringLiteral("/home/user/.local/bin/yt-dlp");
+    const QString installed = QStringLiteral("/home/user/.local/share/kvision/yt-dlp");
+    const QString package = QStringLiteral("/usr/bin/yt-dlp");
+    EXPECT_EQ(youtubeYtdlProgram(user, true, installed, true, package), user);
+    EXPECT_EQ(youtubeYtdlProgram(user, false, installed, true, package), installed);
+    EXPECT_EQ(youtubeYtdlProgram(user, false, installed, false, package), package);
+    EXPECT_TRUE(youtubeYtdlProgram(QString(), false, QString(), false, QString()).isEmpty());
+}
