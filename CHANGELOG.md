@@ -29,6 +29,7 @@ All notable changes to this project will be documented in this file.
 * **Backup all cameras lists one camera per line.** When the batch finishes, the backup panel lists every camera on its own line: its name, its address, then whether it was successful. A camera that did not save is shown in red, with a short reason in place of that note.
 
 ### Fixed
+* **An update installs a package the new version needs.** The running installer kept its old package list after the download, so a computer without libmpv-dev stopped during the build. The update now starts the new installer before it installs packages.
 * **YouTube list controls sit on their own row.** Previous page and Load More fetch another 25 videos. Previous and Next move through the videos already loaded when the tile cannot show them all. Hide stays at the right.
 * **The YouTube list can be closed while a video is playing.** Hide puts the list away and leaves the video that is already playing. The picture stays if you had opened another channel in that list.
 * **A YouTube channel shows its picture.** The address yt-dlp returns is opened on the tile the same way a Xumo channel is. While that address is being fetched, the tile says it is starting.

@@ -250,6 +250,14 @@ do_update() {
     fi
     say "Fetching the latest version"
     git -C "$ROOT" pull --ff-only || fail "Could not update. Check your internet connection."
+    # This process still has the package list from before the pull. A new
+    # dependency is named in the script that just arrived. Run that script
+    # for the install and the build.
+    if [ "${KVISION_UPDATE_REEXEC:-}" != 1 ]; then
+        local again=()
+        [ "$NO_YOUTUBE" -eq 1 ] && again+=(--no-youtube)
+        KVISION_UPDATE_REEXEC=1 exec "$ROOT/install.sh" "${again[@]}" --update
+    fi
     install_dependencies
     build
     ensure_ytdlp update
