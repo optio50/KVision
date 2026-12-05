@@ -35,6 +35,25 @@ if [ -x "$ytdlp_dir/yt-dlp" ]; then
     export PATH
 fi
 
+# Qt looks up libssl.so by the plain name, then searches every folder of a
+# library already loaded. The camera SDK folder holds OpenSSL 1.1, and that
+# search is not the same on every start. These two names point at OpenSSL 3
+# so the plain lookup succeeds. The SDK still opens libssl.so.1.1 by name.
+qt_openssl_dir=$ytdlp_dir/qt-openssl
+mkdir -p "$qt_openssl_dir" 2>/dev/null || true
+if command -v ldconfig >/dev/null 2>&1; then
+    for soname in libssl.so.3 libcrypto.so.3; do
+        target=$(ldconfig -p 2>/dev/null | awk -v name="$soname" '$1 == name { print $NF; exit }')
+        if [ -n "$target" ] && [ -e "$target" ]; then
+            ln -sfn "$target" "$qt_openssl_dir/${soname%.3}"
+        fi
+    done
+fi
+if [ -e "$qt_openssl_dir/libssl.so" ] && [ -e "$qt_openssl_dir/libcrypto.so" ]; then
+    LD_LIBRARY_PATH="$qt_openssl_dir${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+    export LD_LIBRARY_PATH
+fi
+
 if [ "$verbose" -eq 1 ]; then
     exec "$binary" "$@"
 fi

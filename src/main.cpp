@@ -430,9 +430,9 @@ int main(int argc, char *argv[])
     registerQmlTypes();
 
     QApplication app(argc, argv);
-    // The camera SDK loads OpenSSL 1.1. Qt was built with OpenSSL 3 and, once
-    // both are in the process, may bind the older one. That choice is then
-    // stuck, and every guide request fails. Bind Qt's OpenSSL before the SDK starts.
+    // The launch script points the plain libssl.so name at OpenSSL 3. Without
+    // that, Qt searches the camera SDK folder and on some starts binds OpenSSL
+    // 1.1 for the rest of the run. This call is that search, so it stays first.
     QSslSocket::supportsSsl();
     // A menu row learns the pointer is on it only while hover effects are on.
     // MATE's Qt theme turns them off, so a submenu stayed closed until the row
