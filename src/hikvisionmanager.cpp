@@ -661,12 +661,13 @@ void HikvisionManager::withSdkLock(const std::function<void()> &fn)
     fn();
 }
 
-LONG HikvisionManager::getSession(const QString &ip, int port, const QString &username, const QString &password)
+LONG HikvisionManager::getSession(const QString &ip, int port, const QString &username, const QString &password, bool userRetry)
 {
     const QString host = cleanHost(ip);
     if (host.isEmpty() || username.isEmpty() || password.isEmpty())
         return -1;
-    if (LoginGuard::instance().isRefused(host, username, password)) {
+    const bool refused = LoginGuard::instance().isRefused(host, username, password);
+    if (!statusMayLogin(userRetry, refused)) {
         static QSet<QString> logged;
         static std::mutex loggedMutex;
         bool first = false;
@@ -680,6 +681,13 @@ LONG HikvisionManager::getSession(const QString &ip, int port, const QString &us
             qWarning() << "[Hikvision] getSession skipped, login already refused for" << host;
         return -1;
     }
+    // Check now asked for this try. A login that opens drops the old refusal,
+    // so the five-minute check can use it. A rejected try records the refusal again below.
+    auto accepted = [&](LONG id) {
+        if (userRetry && id >= 0)
+            LoginGuard::instance().forget(host, username);
+        return id;
+    };
 
     std::lock_guard<std::recursive_mutex> sdkLock(m_sdkMutex);
 
@@ -693,12 +701,12 @@ LONG HikvisionManager::getSession(const QString &ip, int port, const QString &us
         if (m_sessions.contains(host)) {
             const SessionInfo session = m_sessions.value(host);
             if (session.port == port && session.username == username && session.password == password)
-                return session.lUserID;
+                return accepted(session.lUserID);
             stale = m_sessions.take(host).lUserID;
         } else if (m_sharedSessions.contains(host)) {
             const SharedSession session = m_sharedSessions.value(host);
             if (session.port == port && session.username == username && session.password == password)
-                return session.lUserID;
+                return accepted(session.lUserID);
             // The saved password changed. Drop the old login, including one playback is holding,
             // so the next call uses the new password.
             stale = m_sharedSessions.take(host).lUserID;
@@ -750,18 +758,24 @@ LONG HikvisionManager::getSession(const QString &ip, int port, const QString &us
     qDebug() << "[Hikvision] getSession login SUCCESS for IP:" << host << "UserID:" << lUserID;
     if (wasLogged != isLoggedNow)
         emit sessionStatusChanged(host, isLoggedNow);
-    return lUserID;
+    return accepted(lUserID);
 }
 
-LONG HikvisionManager::openStatusRetryLogin(const QString &ip, int port, const QString &username, const QString &password, LONG failedUserId)
+LONG HikvisionManager::openStatusRetryLogin(const QString &ip, int port, const QString &username, const QString &password, LONG failedUserId, bool userRetry)
 {
     const QString host = cleanHost(ip);
     if (host.isEmpty() || username.isEmpty() || password.isEmpty())
         return -1;
-    if (LoginGuard::instance().isRefused(host, username, password)) {
+    const bool refused = LoginGuard::instance().isRefused(host, username, password);
+    if (!statusMayLogin(userRetry, refused)) {
         qWarning() << "[Hikvision] status retry skipped, login already refused for" << host;
         return -1;
     }
+    auto accepted = [&](LONG id) {
+        if (userRetry && id >= 0)
+            LoginGuard::instance().forget(host, username);
+        return id;
+    };
 
     std::lock_guard<std::recursive_mutex> sdkLock(m_sdkMutex);
 
@@ -857,7 +871,7 @@ LONG HikvisionManager::openStatusRetryLogin(const QString &ip, int port, const Q
     qDebug() << "[Hikvision] status retry login SUCCESS for IP:" << host << "UserID:" << lUserID;
     if (wasLogged != isLoggedNow)
         emit sessionStatusChanged(host, isLoggedNow);
-    return lUserID;
+    return accepted(lUserID);
 }
 
 qint64 HikvisionManager::cachedDeviceTimeMs(const QString &ip)

@@ -95,7 +95,7 @@ private slots:
     void onCheckFinished(const QVariantList &errors, const QVariantList &checkedRecorders);
 
 private:
-    void startCheck();
+    void startCheck(bool userRetry = false);
     void loadSettings();
     void saveSettings();
     void applyMuting();

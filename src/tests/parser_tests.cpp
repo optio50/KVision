@@ -365,6 +365,30 @@ TEST(TalkAuth, DoesNotSendARefusedPasswordAgain)
     EXPECT_FALSE(LoginGuard::isHttpAuthRefusal(403));
 }
 
+TEST(LoginGuard, ForgetDropsOneRecorder)
+{
+    LoginGuard &guard = LoginGuard::instance();
+    guard.clear();
+    guard.refuse(QStringLiteral("192.0.0.99"), QStringLiteral("admin"), QStringLiteral("secret"));
+    guard.noteSdkLoginError(47, QStringLiteral("192.168.20.22"), QStringLiteral("admin"), QStringLiteral("secret"));
+    guard.forget(QStringLiteral("192.0.0.99"), QStringLiteral("admin"));
+    EXPECT_FALSE(guard.isRefused(QStringLiteral("192.0.0.99"), QStringLiteral("admin"), QStringLiteral("secret")));
+    EXPECT_TRUE(guard.isRefused(QStringLiteral("192.168.20.22"), QStringLiteral("admin"), QStringLiteral("other")));
+    guard.forget(QStringLiteral("192.168.20.22"), QStringLiteral("admin"));
+    EXPECT_FALSE(guard.isRefused(QStringLiteral("192.168.20.22"), QStringLiteral("admin"), QStringLiteral("other")));
+    guard.forget(QString(), QStringLiteral("admin"));
+    guard.forget(QStringLiteral("192.0.0.99"), QString());
+    guard.clear();
+}
+
+TEST(StatusLogin, CheckNowTriesARefusedLoginOnce)
+{
+    EXPECT_FALSE(statusMayLogin(false, true));
+    EXPECT_TRUE(statusMayLogin(true, true));
+    EXPECT_TRUE(statusMayLogin(false, false));
+    EXPECT_TRUE(statusMayLogin(true, false));
+}
+
 TEST(LoginGuard, SdkAuthFailures)
 {
     EXPECT_TRUE(LoginGuard::isSdkAuthFailure(1));

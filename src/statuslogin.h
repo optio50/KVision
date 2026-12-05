@@ -22,6 +22,13 @@ inline StatusLoginRetry statusLoginRetry(bool failedIsPrivate, bool failedIsShar
     return retry;
 }
 
+// The five-minute check does not send a password this process already saw refused.
+// Check now is one more try. A successful try drops the refusal. A rejected try records it again.
+inline bool statusMayLogin(bool userAsked, bool alreadyRefused)
+{
+    return userAsked || !alreadyRefused;
+}
+
 // Offline is decided from the read after the retry. A successful new login
 // does not mark a multi-channel recorder offline. A one- or two-channel
 // camera, and a device that does not support the read, stay off that alarm.

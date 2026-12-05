@@ -103,6 +103,16 @@ bool LoginGuard::isSdkAuthFailure(unsigned long error)
     return error == 1 || error == 26 || error == 153 || error == 2193;
 }
 
+void LoginGuard::forget(const QString &host, const QString &user)
+{
+    if (hostKey(host).isEmpty() || user.trimmed().isEmpty())
+        return;
+    std::lock_guard<std::mutex> lock(store().mutex);
+    const QString key = mapKey(host, user);
+    store().refusedPassword.remove(key);
+    store().refusedUsers.remove(key);
+}
+
 void LoginGuard::clear()
 {
     std::lock_guard<std::mutex> lock(store().mutex);

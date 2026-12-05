@@ -30,6 +30,9 @@ public:
     // Records a missing username, or a rejected password. Other errors do nothing.
     void noteSdkLoginError(unsigned long error, const QString &host, const QString &user, const QString &password);
 
+    // Drops the refusal for this host and user. Other recorders stay refused.
+    void forget(const QString &host, const QString &user);
+
     // HTTP 401 is a rejected password. HTTP 403 is not.
     static bool isHttpAuthRefusal(int status);
 

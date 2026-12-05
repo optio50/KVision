@@ -21,7 +21,7 @@ NvrStatusManager::NvrStatusManager(QObject *parent)
     // Start 5-minute periodic check timer
     m_timer = new QTimer(this);
     m_timer->setInterval(300000); // 5 minutes (300,000 ms)
-    connect(m_timer, &QTimer::timeout, this, &NvrStatusManager::startCheck);
+    connect(m_timer, &QTimer::timeout, this, [this]() { startCheck(false); });
 
     if (m_monitoringEnabled && hasConfiguredRecorders()) {
         m_timer->start();
@@ -132,7 +132,7 @@ void NvrStatusManager::setCheckFull(bool val)
 
 void NvrStatusManager::checkNow()
 {
-    startCheck();
+    startCheck(true);
 }
 
 void NvrStatusManager::onRecordersChanged()
@@ -162,7 +162,7 @@ void NvrStatusManager::onRecordersChanged()
     }
 }
 
-void NvrStatusManager::startCheck()
+void NvrStatusManager::startCheck(bool userRetry)
 {
     if (m_isChecking) return;
     if (!m_monitoringEnabled || !hasConfiguredRecorders()) {
@@ -200,6 +200,7 @@ void NvrStatusManager::startCheck()
     configs["checkUnformatted"] = m_checkUnformatted;
     configs["checkFull"] = m_checkFull;
     configs["offline"] = QStringList(m_mutedRecorders.begin(), m_mutedRecorders.end());
+    configs["userRetry"] = userRetry;
 
     QThread *thread = new QThread();
     NvrStatusWorker *worker = new NvrStatusWorker(recorders, configs);
@@ -527,6 +528,7 @@ void NvrStatusWorker::run()
     }
 
     bool checkOffline = m_configs.value("checkOffline", true).toBool();
+    const bool userRetry = m_configs.value(QStringLiteral("userRetry")).toBool();
     bool checkCpu = m_configs.value("checkCpu", true).toBool();
     bool checkHw = m_configs.value("checkHw", true).toBool();
     bool checkHdd = m_configs.value("checkHdd", true).toBool();
@@ -576,7 +578,7 @@ void NvrStatusWorker::run()
         bool gotWorkState = false;
         HikvisionManager::instance()->withSdkLock([&]() {
             auto readWork = [&]() {
-                lUserID = HikvisionManager::instance()->getSession(ip, port, username, password);
+                lUserID = HikvisionManager::instance()->getSession(ip, port, username, password, userRetry);
                 gotWorkState = false;
                 workStateError = 0;
                 if (lUserID < 0)
@@ -597,7 +599,7 @@ void NvrStatusWorker::run()
                 else
                     qWarning() << "[NvrStatus]" << ip << "status read failed, SDK error" << workStateError << ", trying a new login";
                 const LONG failedId = lUserID;
-                lUserID = HikvisionManager::instance()->openStatusRetryLogin(ip, port, username, password, failedId);
+                lUserID = HikvisionManager::instance()->openStatusRetryLogin(ip, port, username, password, failedId, userRetry);
                 gotWorkState = false;
                 workStateError = 0;
                 if (lUserID >= 0) {
