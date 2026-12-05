@@ -22,10 +22,15 @@ public:
         delete videoDecoder;
         delete audioDecoder;
 
+        // After the decoders, so a sound packet still queued can release its buffer first.
+        if (sideAudio)
+            avformat_close_input(&sideAudio);
         avformat_close_input(&avFormatCtx);
     }
-    
+
     AVFormatContext *avFormatCtx = nullptr;
+    // YouTube only. Empty for a camera and for a picture file that already has sound.
+    AVFormatContext *sideAudio = nullptr;
     QmlAVDecoder::Clock clock;
 
     // NOTE: Be careful! Life time is not controlled.

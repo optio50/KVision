@@ -90,13 +90,61 @@ void QmlAVPlayer::play()
 
     if (load()) {
         m_demuxer->start();
+        if (m_paused)
+            m_demuxer->setPaused(true);
     }
+}
+
+void QmlAVPlayer::setPaused(bool paused)
+{
+    if (m_paused == paused)
+        return;
+    m_paused = paused;
+    if (m_demuxer)
+        m_demuxer->setPaused(paused);
+    if (paused)
+        m_audioIODevice.clear();
+    emit pausedChanged();
+}
+
+void QmlAVPlayer::seekMs(qint64 positionMs)
+{
+    if (!m_demuxer)
+        return;
+    const qint64 duration = durationMs();
+    if (duration <= 0)
+        return;
+    if (positionMs < 0)
+        positionMs = 0;
+    if (positionMs > duration)
+        positionMs = duration;
+    m_demuxer->requestSeek(positionMs * 1000);
+    m_audioIODevice.clear();
+}
+
+qint64 QmlAVPlayer::positionMs() const
+{
+    if (!m_demuxer)
+        return 0;
+    return m_demuxer->positionUs() / 1000;
+}
+
+qint64 QmlAVPlayer::durationMs() const
+{
+    if (!m_demuxer)
+        return 0;
+    return m_demuxer->durationUs() / 1000;
 }
 
 void QmlAVPlayer::stop()
 {
     if (m_stopping.exchange(true)) {
         return;
+    }
+
+    if (m_paused) {
+        m_paused = false;
+        emit pausedChanged();
     }
 
     setStatus(QMediaPlayer::NoMedia);
@@ -350,14 +398,30 @@ void QmlAVPlayer::setAutoPlay(QmlAVPropertyType<bool> autoPlay)
     emit autoPlayChanged(autoPlay);
 }
 
+void QmlAVPlayer::setAudioSource(const QUrl &source)
+{
+    const QUrl next = source.isValid() ? source : QUrl();
+    if (m_audioSource == next && m_audioArmed)
+        return;
+    m_audioSource = next;
+    m_audioArmed = true;
+    emit audioSourceChanged();
+}
+
 void QmlAVPlayer::setSource(QmlAVPropertyType<QUrl> source)
 {
     if (m_source == source) {
         m_holdLastFrame = false;
+        m_audioArmed = false;
         return;
     }
 
     logDebug() << QString("setSource(source=%1)").arg(source.toDisplayString());
+
+    // A camera open does not arm a sound file. An empty source drops one that was armed.
+    if (!m_audioArmed || source.isEmpty())
+        m_audioSource = QUrl();
+    m_audioArmed = false;
 
     m_source = source;
     if (m_lastFrameAtMs != 0) {
@@ -508,6 +572,7 @@ bool QmlAVPlayer::load()
         connect(m_demuxer, &QmlAVDemuxer::playbackStateChanged, this, &QmlAVPlayer::setPlaybackState, Qt::QueuedConnection);
         connect(m_demuxer, &QmlAVDemuxer::mediaStatusChanged, this, &QmlAVPlayer::setStatus, Qt::QueuedConnection);
 
+        m_demuxer->setSeparateAudioUrl(m_audioSource);
         m_demuxer->load(m_source, m_avOptions);
 
         return true;

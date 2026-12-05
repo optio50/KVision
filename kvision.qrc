@@ -52,6 +52,8 @@
         <file>src/NvrSettingsPanel.qml</file>
         <file>src/CameraToolsPanel.qml</file>
         <file>src/TvGuide.qml</file>
+        <file>src/YoutubeGuide.qml</file>
+        <file>src/YoutubeChannelsPanel.qml</file>
         <file>src/CameraAddressWindow.qml</file>
         <file>src/NvrCamerasWindow.qml</file>
         <file>src/DetectionLogWindow.qml</file>

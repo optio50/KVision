@@ -1,11 +1,14 @@
 #!/usr/bin/env bash
 # KVision installer for Debian, Ubuntu and Linux Mint.
 #
-#   ./install.sh              install dependencies, build, add an application-menu entry
-#   ./install.sh --update     pull the latest version, rebuild, refresh the menu entry, restart the background logger
-#   ./install.sh --uninstall  remove the menu entry and the build (keeps this folder and your settings)
+#   ./install.sh              install dependencies, build, add yt-dlp for YouTube, add a menu entry
+#   ./install.sh --update     pull the latest version, rebuild, update KVision's yt-dlp, refresh the menu entry, restart the background logger
+#   ./install.sh --uninstall  remove the menu entry, KVision's yt-dlp, and the build (keeps this folder and your settings)
+#   ./install.sh --no-youtube skip the yt-dlp download (can be combined with --update)
 #
 # Only the dependency step uses sudo. KVision itself is installed for the current user.
+# A yt-dlp you already have is left alone. The download is the official standalone
+# binary in ~/.local/share/kvision/. If that download fails, KVision still installs.
 set -euo pipefail
 
 ROOT=$(CDPATH= cd -- "$(dirname -- "$(readlink -f "$0")")" && pwd)
@@ -13,6 +16,11 @@ DATA_HOME=${XDG_DATA_HOME:-$HOME/.local/share}
 DESKTOP_FILE=$DATA_HOME/applications/kvision.desktop
 ICON_FILE=$DATA_HOME/icons/hicolor/256x256/apps/kvision.png
 LOG=$ROOT/install.log
+# YouTube Watch TV needs yt-dlp. The apt package is often too old to update itself,
+# so this copy is the official standalone binary and the only one --update refreshes.
+YTDLP_DIR=$DATA_HOME/kvision
+YTDLP_BIN=$YTDLP_DIR/yt-dlp
+NO_YOUTUBE=0
 
 PACKAGES=(
     build-essential cmake git pkg-config
@@ -24,14 +32,14 @@ PACKAGES=(
     qml-module-qt-labs-folderlistmodel qml-module-qtmultimedia
     qml-module-qtgraphicaleffects libqt5multimedia5-plugins qtwayland5
     ffmpeg libavcodec-dev libavformat-dev libavutil-dev libswscale-dev
-    libswresample-dev libavdevice-dev libva-dev libgl-dev libglx-dev libx11-dev
+    libswresample-dev libavdevice-dev libva-dev libgl-dev libglx-dev libx11-dev libmpv-dev
 )
 
 say()  { printf '\n\033[1;36m==> %s\033[0m\n' "$*"; }
 fail() { printf '\n\033[1;31mError:\033[0m %s\n' "$*" >&2; exit 1; }
 
 usage() {
-    sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//'
+    awk 'NR == 1 { next } /^#/ { sub(/^# ?/, ""); print; next } { exit }' "$0"
 }
 
 check_system() {
@@ -88,6 +96,117 @@ EOF
     command -v gtk-update-icon-cache >/dev/null 2>&1 && gtk-update-icon-cache -q -t "$DATA_HOME/icons/hicolor" 2>/dev/null || true
 }
 
+# Official release names. armv7l publishes a zip only, so it is left for the user to install.
+ytdlp_asset_name() {
+    case "$(uname -m)" in
+        x86_64) printf '%s\n' yt-dlp_linux ;;
+        aarch64|arm64) printf '%s\n' yt-dlp_linux_aarch64 ;;
+        *) return 1 ;;
+    esac
+}
+
+fetch_url() {
+    local url=$1 dest=$2
+    if command -v curl >/dev/null 2>&1; then
+        curl -fL --retry 3 --retry-delay 2 --connect-timeout 20 -o "$dest" "$url"
+    else
+        wget -q -O "$dest" "$url"
+    fi
+}
+
+# Download into a temp file, check it against the release's SHA-256 list, then
+# move it into place. A failed check never leaves a half-written program behind.
+download_ytdlp() {
+    local asset tmp url expected actual
+    if ! asset=$(ytdlp_asset_name); then
+        echo "This processor ($(uname -m)) has no standalone yt-dlp build KVision can install."
+        return 1
+    fi
+    if ! command -v curl >/dev/null 2>&1 && ! command -v wget >/dev/null 2>&1; then
+        echo "curl or wget is needed to download yt-dlp."
+        return 1
+    fi
+    if ! command -v sha256sum >/dev/null 2>&1; then
+        echo "sha256sum is needed to check yt-dlp before it is installed."
+        return 1
+    fi
+    tmp=$(mktemp -d) || return 1
+    url="https://github.com/yt-dlp/yt-dlp/releases/latest/download"
+    if ! fetch_url "$url/$asset" "$tmp/$asset"; then
+        rm -rf "$tmp"
+        echo "Could not download yt-dlp."
+        return 1
+    fi
+    if ! fetch_url "$url/SHA2-256SUMS" "$tmp/SHA2-256SUMS"; then
+        rm -rf "$tmp"
+        echo "Could not download the yt-dlp checksum list."
+        return 1
+    fi
+    if ! expected=$(awk -v name="$asset" '$2 == name { print $1; found = 1; exit } END { if (!found) exit 1 }' "$tmp/SHA2-256SUMS"); then
+        rm -rf "$tmp"
+        echo "The checksum list has no entry for $asset."
+        return 1
+    fi
+    actual=$(sha256sum "$tmp/$asset" | awk '{ print $1 }')
+    if [ -z "$actual" ] || [ "$expected" != "$actual" ]; then
+        rm -rf "$tmp"
+        echo "The yt-dlp download did not match its checksum."
+        return 1
+    fi
+    if ! mkdir -p "$YTDLP_DIR"; then
+        rm -rf "$tmp"
+        echo "Could not create $YTDLP_DIR."
+        return 1
+    fi
+    if ! install -m 755 "$tmp/$asset" "$YTDLP_BIN"; then
+        rm -rf "$tmp"
+        echo "Could not save yt-dlp to $YTDLP_BIN."
+        return 1
+    fi
+    rm -rf "$tmp"
+    if ! "$YTDLP_BIN" --version >/dev/null 2>&1; then
+        rm -f "$YTDLP_BIN"
+        echo "The downloaded yt-dlp did not run."
+        return 1
+    fi
+}
+
+# mode is "install" or "update". Update runs yt-dlp -U on this copy only.
+# A link at that path is someone else's program and is not replaced.
+ensure_ytdlp() {
+    local mode=$1
+    if [ "$NO_YOUTUBE" -eq 1 ]; then
+        return 0
+    fi
+    if [ -L "$YTDLP_BIN" ]; then
+        echo "Leaving the yt-dlp link at $YTDLP_BIN alone."
+        return 0
+    fi
+    if [ -x "$YTDLP_BIN" ]; then
+        if [ "$mode" = update ]; then
+            say "Updating yt-dlp"
+            if ! "$YTDLP_BIN" -U; then
+                echo "Could not update yt-dlp. The copy already installed was left in place."
+            fi
+        else
+            say "yt-dlp is already installed for KVision"
+        fi
+        return 0
+    fi
+    say "Installing yt-dlp for YouTube"
+    if ! download_ytdlp; then
+        echo "YouTube stays out of Watch TV until yt-dlp is available. Cameras are unaffected."
+    fi
+}
+
+remove_owned_ytdlp() {
+    if [ -f "$YTDLP_BIN" ] && [ ! -L "$YTDLP_BIN" ]; then
+        rm -f "$YTDLP_BIN"
+        rmdir "$YTDLP_DIR" 2>/dev/null || true
+        echo "KVision's copy of yt-dlp was removed."
+    fi
+}
+
 # The background detection logger (a systemd user service, set up from KVision's General settings) keeps running the old
 # build until it is restarted, so restart it after an update. Nothing happens when it is not installed or not running.
 restart_background_logger() {
@@ -100,7 +219,7 @@ restart_background_logger() {
 }
 
 finish() {
-    local version
+    local version yver
     version=$("$ROOT/build/kvision" --version 2>/dev/null | head -n1 || true)
     say "Done${version:+: $version}"
     echo "Open KVision from your applications menu (search for \"KVision\"), or run:"
@@ -108,6 +227,12 @@ finish() {
     echo
     echo "Tip: when you add a Hikvision recorder, set RTSP Transport to TCP if video stutters or fails."
     echo "Keep this folder where it is; the menu entry points to it."
+    if [ "$NO_YOUTUBE" -eq 1 ]; then
+        echo "yt-dlp was not downloaded (--no-youtube)."
+    elif [ -x "$YTDLP_BIN" ] && [ ! -L "$YTDLP_BIN" ]; then
+        yver=$("$YTDLP_BIN" --version 2>/dev/null | head -n 1 || true)
+        echo "YouTube uses $YTDLP_BIN${yver:+ ($yver)}."
+    fi
 }
 
 do_update() {
@@ -127,6 +252,7 @@ do_update() {
     git -C "$ROOT" pull --ff-only || fail "Could not update. Check your internet connection."
     install_dependencies
     build
+    ensure_ytdlp update
     add_menu_entry
     restart_background_logger
     finish
@@ -135,16 +261,28 @@ do_update() {
 do_uninstall() {
     say "Removing the menu entry and build files"
     rm -f "$DESKTOP_FILE" "$ICON_FILE"
+    remove_owned_ytdlp
     rm -rf "$ROOT/build" "$LOG"
     command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "$(dirname "$DESKTOP_FILE")" 2>/dev/null || true
     echo "Removed. This folder and your settings (~/.config/KVision) were left alone."
     echo "To remove KVision completely, delete this folder too."
 }
 
-case "${1:-}" in
-    "")          check_system; install_dependencies; build; add_menu_entry; finish ;;
+action=
+for arg in "$@"; do
+    case "$arg" in
+        --no-youtube) NO_YOUTUBE=1 ;;
+        --update|--uninstall|-h|--help)
+            [ -z "$action" ] || { usage; exit 2; }
+            action=$arg
+            ;;
+        *) usage; exit 2 ;;
+    esac
+done
+
+case "$action" in
+    "")          check_system; install_dependencies; build; ensure_ytdlp install; add_menu_entry; finish ;;
     --update)    do_update ;;
     --uninstall) do_uninstall ;;
     -h|--help)   usage ;;
-    *)           usage; exit 2 ;;
 esac

@@ -130,6 +130,8 @@ pkg_check_modules(LIBAV REQUIRED
     libswresample
     libavdevice
 )
+pkg_check_modules(MPV REQUIRED IMPORTED_TARGET mpv)
+pkg_check_modules(X11LIB REQUIRED IMPORTED_TARGET x11)
 include_directories(${LIBAV_INCLUDE_DIRS})
 
 find_package(QT NAMES Qt5 COMPONENTS ${QT_LINK_DEPENDENCIES} QuickCompiler LinguistTools REQUIRED)
@@ -158,6 +160,9 @@ endif()
 set(PROJ_FILES
     src/main.cpp
     src/tvguidecatalog.cpp src/tvguidecatalog.h
+    src/youtubechannels.cpp src/youtubechannels.h
+    src/youtuberesolve.cpp src/youtuberesolve.h
+    src/youtubempv.cpp src/youtubempv.h
     src/clipboard.h
     src/singleapplication.h
     src/singleinstance.h
@@ -235,7 +240,7 @@ target_compile_definitions(kvision
 foreach (ITEM ${QT_LINK_DEPENDENCIES})
     target_link_libraries(kvision PRIVATE Qt${QT_VERSION_MAJOR}::${ITEM})
 endforeach()
-target_link_libraries(kvision PRIVATE ${QMLAV_LINK_DEPENDENCIES})
+target_link_libraries(kvision PRIVATE ${QMLAV_LINK_DEPENDENCIES} PkgConfig::MPV PkgConfig::X11LIB)
 target_include_directories(kvision PRIVATE "${CMAKE_SOURCE_DIR}/src/hikvision_sdk/inc")
 target_link_directories(kvision PRIVATE "${CMAKE_SOURCE_DIR}/src/hikvision_sdk/lib")
 target_link_libraries(kvision PRIVATE hcnetsdk PlayCtrl)
@@ -320,6 +325,7 @@ if(NOT ANDROID)
             src/rtspaudiocompat.cpp src/rtspaudiocompat.h
             src/tests/rtspaudiocompat_tests.cpp
             src/tests/tvguide_tests.cpp
+            src/tests/youtube_tests.cpp
         )
         target_compile_definitions(kvision_tests PRIVATE
             KVISION_PLAYCTRL_SO="${CMAKE_SOURCE_DIR}/src/hikvision_sdk/lib/libPlayCtrl.so")

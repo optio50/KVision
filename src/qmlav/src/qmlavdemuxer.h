@@ -79,10 +79,17 @@ public:
     virtual ~QmlAVDemuxer();
 
     void load(const QUrl &url, const QmlAVOptions &avOptions);
+    // Picture and sound are different files. Empty leaves the picture file's own sound.
+    void setSeparateAudioUrl(const QUrl &url);
     void start();
     // The tile's volume. False discards audio packets and leaves a decoder that
     // is already running unfed. The picture stays open either way.
     void setDecodeAudio(bool decodeAudio);
+    // YouTube file playback. Cameras do not call these.
+    void setPaused(bool paused);
+    void requestSeek(int64_t targetUs);
+    int64_t durationUs() const { return m_durationUs.load(std::memory_order_relaxed); }
+    int64_t positionUs() const { return m_positionUs.load(std::memory_order_relaxed); }
 
     const auto &clock() const { return m_context->clock; }
     int64_t startTime() const;
@@ -108,6 +115,15 @@ protected:
     void openAudioDecoder();
 
     void frameHandler(const std::shared_ptr<QmlAVFrame> frame);
+    void applyPendingSeek();
+    void performSeek(int64_t targetUs);
+    void deliverPacket(const AVPacketPtr &avPacket);
+    void deliverSeparateAudio(const AVPacketPtr &avPacket);
+    void wakeDecoders();
+    void openSeparateAudio(const QString &audioUrl, const QmlAVOptions &avOptions);
+    void dropHeldPackets();
+    // False at the end of both files, or when the read was interrupted.
+    bool takeJoinedPacket(AVPacketPtr *packet, bool *fromAudio, int *error);
     
 private:
     QmlAVInterruptCallback m_interruptCallback;
@@ -120,9 +136,25 @@ private:
     std::atomic<int> m_audioStreamIndex{-1};
     std::atomic<bool> m_audioOpenAttempted{false};
     QmlAVOptions m_audioOptions;
+    std::atomic<bool> m_paused{false};
+    std::atomic<int64_t> m_pauseBeganUs{0};
+    std::atomic<int64_t> m_durationUs{0};
+    std::atomic<int64_t> m_positionUs{0};
+    std::atomic<int64_t> m_mediaStartUs{0};
+    std::atomic<uint32_t> m_seekSerial{0};
+    std::atomic<int64_t> m_seekTargetUs{0};
+    uint32_t m_seekApplied = 0;
+    bool m_audioWanted = true;
     std::atomic<bool> m_closing{false};
     std::atomic<bool> m_streamsCounted{false}; // pairs with the dtor: a counted demuxer is uncounted exactly once
     std::shared_ptr<QmlAVMediaContextHolder> m_context;
+    QString m_separateAudioUrl;
+    AVPacketPtr m_heldVideo;
+    AVPacketPtr m_heldAudio;
+    bool m_haveVideo = false;
+    bool m_haveAudio = false;
+    bool m_videoEof = false;
+    bool m_audioEof = false;
 
     friend class QmlAVDecoder;
 };

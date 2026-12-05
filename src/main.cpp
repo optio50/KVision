@@ -10,6 +10,8 @@
 #include <QFile>
 #include <QFileInfo>
 #include "tvguidecatalog.h"
+#include "youtubechannels.h"
+#include "youtuberesolve.h"
 #include <QSettings>
 #include <unistd.h>
 #include <sys/types.h>
@@ -30,6 +32,7 @@ extern "C" {
 }
 
 #include "qmlavplayer.h"
+#include "youtubempv.h"
 #include "thumbnailprovider.h"
 #include "context.h"
 #include "stallwatch.h"
@@ -290,6 +293,7 @@ void registerQmlTypes()
     });
 
     qmlRegisterType<QmlAVPlayer>("CCTV_Viewer.Multimedia", 1, 0, "QmlAVPlayer");
+    qmlRegisterType<YoutubeMpvItem>("CCTV_Viewer.Multimedia", 1, 0, "YoutubeMpv");
     qmlRegisterType<ViewportsLayoutItem>("CCTV_Viewer.Models", 1, 0, "ViewportsLayoutItem");
     qmlRegisterType<ViewportsLayoutModel>("CCTV_Viewer.Models", 1, 0, "ViewportsLayoutModel");
     qmlRegisterType<ViewportsLayoutsCollectionModel>("CCTV_Viewer.Models", 1, 0, "ViewportsLayoutsCollectionModel");
@@ -589,7 +593,12 @@ int main(int argc, char *argv[])
         const QString cfgFile = Context::config() ? Context::config()->fileName() : QSettings().fileName();
         qmlRegisterSingletonInstance("CCTV_Viewer.Hikvision", 1, 0, "LayoutBackups",
                                      new LayoutBackups(QFileInfo(cfgFile).absolutePath()));
+        qmlRegisterSingletonInstance("CCTV_Viewer.Hikvision", 1, 0, "YouTubeChannels",
+                                     new YouTubeChannels(cfgFile));
     }
+
+    qmlRegisterSingletonInstance("CCTV_Viewer.Hikvision", 1, 0, "YouTubeResolve",
+                                 new YouTubeResolve());
 
     qmlRegisterSingletonInstance("CCTV_Viewer.Hikvision", 1, 0, "TvGuideCatalog",
                                  new TvGuideCatalog());

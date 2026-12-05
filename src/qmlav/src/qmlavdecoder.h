@@ -5,6 +5,8 @@ extern "C" {
 #include <libavutil/time.h>
 }
 
+#include <atomic>
+
 #include <QVideoSurfaceFormat>
 #include <QAudioOutput>
 #include <QMutex>
@@ -29,6 +31,12 @@ public:
         QmlAVReleaseAcquireAtomic<int64_t> startTime = 0;
         QmlAVRelaxedAtomic<bool> realTime = true;
         QmlAVReleaseAcquireAtomic<int64_t> leftPts = 0; // PTS of the last destructed frame
+        // YouTube skip only. Cameras and Xumo leave both false, so their pacing
+        // stays startTime + pts - startPts.
+        std::atomic<bool> useOrigin{false};
+        std::atomic<int64_t> originPts{0};
+        std::atomic<bool> discarding{false};
+        std::atomic<bool> rebaseNextVideo{false};
 
         static int64_t now() { return av_gettime_relative(); }
     };
@@ -73,6 +81,10 @@ public:
     bool decodeAVPacket(const AVPacketPtr &avPacket);
 
     void requestInterrupt(bool wait = false) { m_thread.requestInterrupt(wait); }
+    // Leaves a file-pacing sleep early. Does not stop the decoder thread.
+    void wake() { m_thread.skipSleep(); }
+    // The decoder thread calls avcodec_flush_buffers. Other threads must not.
+    void requestFlush() { m_flushRequested.store(true, std::memory_order_release); }
     void waitForEmptyPacketQueue() { m_threadTask.argsQueue()->waitForEmpty(); }
 
     int packetQueueLength() const { return m_threadTask.argsQueue()->length(); }
@@ -114,6 +126,7 @@ private:
     QmlAVThreadLiveController<QmlAVLoopController> m_thread;
 
     Counters m_counters;
+    std::atomic<bool> m_flushRequested{false};
 };
 
 class QmlAVVideoDecoder final : public QmlAVDecoder

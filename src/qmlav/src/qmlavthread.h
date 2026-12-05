@@ -1,6 +1,7 @@
 #ifndef QMLAVTHREAD_H
 #define QMLAVTHREAD_H
 
+#include <atomic>
 #include <thread>
 
 #include "qmlavwaitingqueue.h"
@@ -219,6 +220,8 @@ public:
         return m_running;
     }
     void requestInterrupt();
+    // The next pacing sleep returns. The thread keeps running.
+    void skipSleep() { m_skipSleep.store(true, std::memory_order_release); }
 
     void *results() {
         if (m_worker) {
@@ -246,6 +249,7 @@ private:
 
     bool m_running;
     std::atomic<bool> m_loopInterruptRequested;
+    std::atomic<bool> m_skipSleep{false};
 
     std::unique_ptr<QmlAVAbstractWorker> m_worker;
 };
@@ -280,6 +284,10 @@ public:
                 m_thread->wait();
             }
         }
+    }
+    void skipSleep() {
+        if (m_thread)
+            m_thread->skipSleep();
     }
     bool isRunning() const {
         if (m_thread) {

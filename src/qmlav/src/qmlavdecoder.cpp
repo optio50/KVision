@@ -139,6 +139,14 @@ QmlAVLoopController QmlAVDecoder::worker(const AVPacketPtr &avPacket)
 
     assert(m_avCodecCtx);
 
+    if (m_flushRequested.exchange(false, std::memory_order_acq_rel)) {
+        if (avcodec_is_open(m_avCodecCtx))
+            avcodec_flush_buffers(m_avCodecCtx);
+    }
+    // A skip drops packets that were already queued. They are not shown.
+    if (m_context->clock.discarding.load(std::memory_order_acquire))
+        return QmlAVLoopController::Continue;
+
     // Get available frame from the decoder
     int ret = avcodec_receive_frame(m_avCodecCtx, avFrame);
     if (ret < 0) {
@@ -170,13 +178,26 @@ QmlAVLoopController QmlAVDecoder::worker(const AVPacketPtr &avPacket)
 
             auto f = makeFrame(avFrame, m_context->shared_from_this());
             if (f && f->isValid()) {
+                if (m_context->clock.discarding.load(std::memory_order_acquire)) {
+                    m_counters.framesDiscarded++;
+                    return QmlAVLoopController::Continue;
+                }
                 m_counters.framesDecoded++;
                 m_context->demuxer->frameHandler(f);
 
                 if (!m_context->clock.realTime) {
+                    // The first picture after a skip rebases the clock. Until that
+                    // picture lands, show what is already decoded instead of waiting
+                    // out the old timestamp.
+                    if (m_context->clock.rebaseNextVideo.load(std::memory_order_acquire))
+                        return QmlAVLoopController(QmlAVLoopController::Retry, 0);
                     // Pace from the stream start. Resetting that origin on every
                     // timestamp jump plays the picture in bursts.
-                    auto presentTime = m_context->demuxer->startTime() + f->pts() - f->startPts();
+                    int64_t presentTime;
+                    if (m_context->clock.useOrigin.load(std::memory_order_acquire))
+                        presentTime = m_context->demuxer->startTime() + f->pts() - m_context->clock.originPts.load(std::memory_order_acquire);
+                    else
+                        presentTime = m_context->demuxer->startTime() + f->pts() - f->startPts();
                     return QmlAVLoopController(QmlAVLoopController::Retry, presentTime - Clock::now());
                 }
             }

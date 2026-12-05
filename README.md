@@ -29,8 +29,9 @@ cd KVision
 The installer asks for your password once (to install the packages KVision needs), builds the program, and adds **KVision** to your applications menu. The first build takes a few minutes. When it says "Done", open KVision from the menu.
 
 - **Keep the KVision folder where it is.** The menu entry points to it.
-- **Update:** `cd KVision && ./install.sh --update`. A new release shows as a green notice in the settings window. It also restarts the background detection logger if that is running. Close and reopen KVision afterwards.
-- **Remove:** `./install.sh --uninstall` removes the menu entry and the build. Your settings in `~/.config/KVision` are kept. Delete the folder to remove everything.
+- **Update:** `cd KVision && ./install.sh --update`. A new release shows as a green notice in the settings window. It also restarts the background detection logger if that is running, and it updates the yt-dlp copy KVision installed. Close and reopen KVision afterwards.
+- **Remove:** `./install.sh --uninstall` removes the menu entry, KVision's yt-dlp, and the build. Your settings in `~/.config/KVision` are kept, and so is a yt-dlp program you installed yourself. Delete the folder to remove everything.
+- **YouTube:** the installer downloads the official yt-dlp program into `~/.local/share/kvision/` when that copy is missing. `./kvision` adds that folder at the end of PATH, so a yt-dlp you already have is used first. `./install.sh --no-youtube` skips the download. If the download fails, KVision still installs and YouTube stays off.
 - **Do not run it as root.** Run it as your normal user.
 - Tested on Linux Mint 22.3. Other Debian-family systems with Qt 5 should work. On other distributions, see the manual steps below.
 
@@ -53,7 +54,7 @@ cd KVision
 ./kvision
 ```
 
-The first run configures and builds the application in `build/`, then launches it. Later runs start the already built program immediately. Do not run KVision as root.
+The first run configures and builds the application in `build/`, then launches it. Later runs start the already built program immediately. Do not run KVision as root. YouTube needs yt-dlp on PATH. `./install.sh` downloads a copy into `~/.local/share/kvision/`, and `./kvision` finds it.
 
 ## What this fork adds to upstream KVision
 
@@ -90,9 +91,8 @@ Starting point: [Arkanista/KVision](https://github.com/Arkanista/KVision) releas
 - Merged cells for Panovision cameras work, including resizing and swapping them (they did not work in upstream).
 - Per-tile fullscreen badge, channel resolution badge, info badges that hide when idle, and grids up to 18x18.
 
-**Public lists and Watch TV**
+**Watch TV**
 
-- **Public lists** (Settings) shows a JSON list of public cameras on a 2 by 2 layout named Public list, four at a time. Maryland, California, and Texas highways are already in the menu. Those cameras are not added to Recorders.
 - **Watch TV** on one tile: right-click a tile and choose Watch TV. That tile lists free-TV groups, and a channel plays there only. The other tiles stay on their cameras. The entry stays out of the menu without an internet connection.
 
 **Recorders**
@@ -101,7 +101,7 @@ Starting point: [Arkanista/KVision](https://github.com/Arkanista/KVision) releas
 
 **Install and build**
 
-- One-command `./install.sh` for Debian, Ubuntu and Linux Mint (install, `--update`, `--uninstall`), and a clone-and-run `./kvision` launcher.
+- One-command `./install.sh` for Debian, Ubuntu and Linux Mint (install, `--update`, `--uninstall`), including yt-dlp for YouTube, and a clone-and-run `./kvision` launcher.
 - Builds on Debian 10 (GCC 9, Qt 5.11).
 
 **Removed from upstream:** Windows support (Linux only), the Debian, Arch and Snap packaging recipes, and every translation except English.
@@ -184,10 +184,9 @@ The same changes as the list above, in more detail. The original application alr
 - **Temporary grids:** the 1x1, 2x2 and similar buttons on the top bar open a temporary grid to look at a few cameras. It is never saved and is not in your layout list. Click one of your saved layouts to leave it, and it goes away. Click the same grid button again, or another size, to reuse it.
 - **Audio:** per-camera mute and volume controls are restored.
 
-### Public lists and Watch TV
+### Watch TV
 
-- **Public lists:** Settings has a Public lists tab. A new install already has Maryland highways, California highways, and Texas highways. Pick one, then **Read list** or **Show on the wall**. The cameras fill a 2 by 2 layout named Public list, four at a time, with Previous, Next, and a page list. Choosing another list starts on page 1. The cameras stay on that layout and are not added to Recorders. A list that has been read is kept on this computer; **Update from the website** reads it again. You can paste another public JSON address. An address may include a username and password. A camera or recorder on this network is not part of these lists. California is read from the highway department's camera pages. Texas skips still pictures, and each video needs a short ticket that expires; showing the page again starts it.
-- **Watch TV on a tile:** right-click a tile and choose **Watch TV**. That tile lists the usual free-TV groups, such as News, Sports, and Movies. **Live**, at the top, fills the layout with every channel and what is on now and next. Picking a channel plays it and returns the tile to the size it was. Pick a channel from a group and it plays on that tile. The other tiles stay on their cameras. **Camera** or **Close TV** puts the tile back. The channel address is read when you pick the channel and is not saved with the layout. The channel can include its commercials. The tile asks for one lighter picture instead of every size the channel offers. The TV has its own volume, starting at half; the cameras keep the volume saved on the layout. The volume bar hides after a few seconds and comes back when the pointer is over the picture. Without a public internet connection the Watch TV entry is not in the menu. A VPN that leaves the United States can keep the guide from loading.
+- **Watch TV on a tile:** right-click a tile and choose **Watch TV**. That tile lists the usual free-TV groups, such as News, Sports, and Movies. **Live**, at the top, fills the layout with every channel and what is on now and next. Picking a channel plays it and returns the tile to the size it was. Pick a channel from a group and it plays on that tile. The other tiles stay on their cameras. **Camera** or **Close TV** puts the tile back. The channel address is read when you pick the channel and is not saved with the layout. The channel can include its commercials. The tile asks for one lighter picture instead of every size the channel offers. The TV has its own volume, starting at half; the cameras keep the volume saved on the layout. The volume bar hides after a few seconds and comes back when the pointer is over the picture. Without a public internet connection the Watch TV entry is not in the menu. A VPN that leaves the United States can keep the guide from loading. Watch TV also offers YouTube. Settings, under Watch TV, lists news channels such as Sky News, and a tick chooses which of them appear on the tile. The tile uses yt-dlp to open the picture. A channel's /videos link opens that channel's videos, twenty-five at a time. Load More fetches the next twenty-five. `./install.sh` downloads that program when KVision does not already have a copy. That address is not saved. On a video, the bar can pause, jump ten seconds, and move to a point on the line. Low, Med, and High ask for a picture near 360p, 480p, and 720p, starting at Med. The tile plays that page with mpv, so the picture and the sound stay together. A live channel can be paused and the picture size changed. Cameras stay on the camera player.
 
 ### Playback
 

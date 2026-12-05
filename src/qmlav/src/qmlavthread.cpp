@@ -23,11 +23,14 @@ void QmlAVWorkerThread::run()
         // Sleep in short pieces so a stop request is noticed. One long sleep
         // keeps the window waiting until that sleep ends.
         for (int64_t left = ctrl.sleepUs();
-             left > 0 && !m_loopInterruptRequested.load(std::memory_order_acquire);) {
+             left > 0
+             && !m_loopInterruptRequested.load(std::memory_order_acquire)
+             && !m_skipSleep.load(std::memory_order_acquire);) {
             const int64_t step = left > 50000 ? int64_t(50000) : left;
             std::this_thread::sleep_for(std::chrono::microseconds(step));
             left -= step;
         }
+        m_skipSleep.store(false, std::memory_order_release);
     }
 
     setRunning(false);

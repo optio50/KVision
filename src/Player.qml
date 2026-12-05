@@ -174,6 +174,90 @@ FocusScope {
     property int activePlayerIndex: 1
     property string activeCameraId: ""
     property string activeStreamUrl: ""
+    // The YouTube page this tile asked for. The picture address is not logged.
+    property string youtubePage: ""
+    property bool youtubeAsked: false
+    property bool youtubePending: false
+    property int youtubeQuality: 480
+    property int youtubeResumeMs: -1
+    // The combined picture that is actually open. Low, Med, and High aim at 360, 480, and 720.
+    property int youtubeOpenedHeight: 0
+    property bool youtubeQualitySwitch: false
+    // Sound file for a silent picture. Empty when the picture file already has sound.
+    property string youtubeAudioUrl: ""
+
+    function setYouTubePage(page) {
+        var next = page || "";
+        if (next !== youtubePage) {
+            youtubeQuality = 480;
+            youtubeResumeMs = -1;
+            youtubeOpenedHeight = 0;
+            youtubeQualitySwitch = false;
+            youtubeAudioUrl = "";
+            if (next === "")
+                youtubeMpv.stop();
+        }
+        youtubePage = next;
+    }
+
+    function youtubeDurationMs() {
+        return youtubePage !== "" ? youtubeMpv.durationMs() : 0;
+    }
+
+    function youtubePositionMs() {
+        return youtubePage !== "" ? youtubeMpv.positionMs() : 0;
+    }
+
+    function youtubePaused() {
+        return youtubePage !== "" ? youtubeMpv.paused : false;
+    }
+
+    function youtubeTogglePause() {
+        if (youtubePage === "")
+            return;
+        youtubeMpv.setPaused(!youtubeMpv.paused);
+    }
+
+    function youtubeSeekBy(deltaMs) {
+        if (youtubePage === "")
+            return;
+        var dur = youtubeMpv.durationMs();
+        if (dur <= 0)
+            return;
+        var next = youtubeMpv.positionMs() + deltaMs;
+        if (next < 0)
+            next = 0;
+        if (next > dur)
+            next = dur;
+        youtubeMpv.seekMs(next);
+    }
+
+    function youtubeSeekTo(ms) {
+        if (youtubePage === "")
+            return;
+        if (youtubeMpv.durationMs() <= 0)
+            return;
+        youtubeMpv.seekMs(ms);
+    }
+
+    function youtubeSetQuality(height) {
+        if (youtubePage === "")
+            return;
+        if (height !== 360 && height !== 480 && height !== 720)
+            return;
+        if (height === youtubeQuality)
+            return;
+        var resume = -1;
+        if (youtubeMpv.durationMs() > 0)
+            resume = youtubeMpv.positionMs();
+        youtubeQuality = height;
+        youtubePending = true;
+        youtubeResumeMs = -1;
+        streamAssignedAtMs = Date.now();
+        stallBackoffMs = 0;
+        stallLastAttemptMs = 0;
+        youtubeMpv.loadPage(youtubePage, height, resume);
+    }
 
     function streamWithoutLogin(url) {
         var s = String(url || "");
@@ -211,7 +295,7 @@ FocusScope {
     property string source: ""
     
     readonly property bool isHikvision: String(source).indexOf("hikvision://") !== -1
-    // Set for a public-list tile. A recorder camera leaves it empty.
+    // Name drawn on a stream tile. A recorder camera leaves it empty.
     property string tileLabel: ""
     property string recorderIp: ""
     property int recorderPort: 8000
@@ -349,6 +433,18 @@ FocusScope {
                     oldPlayer.isSubStreamOfPlayer = false;
                 }
             });
+        }
+    }
+
+    Connections {
+        target: youtubeMpv
+        onFramePresentedChanged: {
+            if (youtubeMpv.framePresented)
+                root.youtubePending = false;
+        }
+        onStatusChanged: {
+            if (youtubeMpv.status === MediaPlayer.InvalidMedia || youtubeMpv.status === MediaPlayer.EndOfMedia)
+                root.youtubePending = false;
         }
     }
 
@@ -705,6 +801,29 @@ FocusScope {
     }
 
     function checkStall() {
+        if (root.youtubePage !== "") {
+            var finished = youtubeMpv.durationMs() > 0 && youtubeMpv.ended;
+            var held = youtubeMpv.paused && !youtubeMpv.ended;
+            if (finished || held)
+                return;
+            if (stallLastAttemptMs > 0 && youtubeMpv.lastFrameAtMs > stallLastAttemptMs) {
+                stallBackoffMs = 0;
+                stallLastAttemptMs = 0;
+            }
+            var tvEnabled = root.visible && !root.isQuickPlayback && !root.recorderOffline && !root.liveSuspended;
+            var tvBackoff = StallWatch.evaluate(tvEnabled, youtubeMpv.status, youtubeMpv.lastFrameAtMs, streamAssignedAtMs,
+                                                 Date.now(), stallBackoffMs, stallLastAttemptMs);
+            if (tvBackoff <= 0)
+                return;
+            stallBackoffMs = tvBackoff;
+            stallLastAttemptMs = Date.now();
+            console.log("[Player] YouTube picture stopped. Asking again.");
+            youtubePending = true;
+            youtubeResumeMs = -1;
+            streamAssignedAtMs = Date.now();
+            youtubeMpv.loadPage(youtubePage, youtubeQuality, -1);
+            return;
+        }
         var player = activePlayerIndex === 1 ? qmlAvPlayer1 : qmlAvPlayer2;
         if (!player)
             return;
@@ -737,6 +856,8 @@ FocusScope {
         var s = String(url);
         if (s.indexOf("xumo_channelId") !== -1 || s.indexOf("ads.xumo_") !== -1)
             return "a TV channel";
+        if (s.indexOf("youtube.com") !== -1 || s.indexOf("youtu.be") !== -1 || s.indexOf("googlevideo.com") !== -1)
+            return "a YouTube channel";
         return s;
     }
 
@@ -777,6 +898,9 @@ FocusScope {
             qmlAvPlayer2.isSubStreamOfPlayer = false;
             activeStreamUrl = "";
             activeCameraId = "";
+            setYouTubePage("");
+            youtubeAsked = false;
+            youtubePending = false;
             return;
         }
 
@@ -828,8 +952,39 @@ FocusScope {
             qmlAvPlayer2.isSubStreamOfPlayer = false;
             activeStreamUrl = "";
             activeCameraId = "";
+            setYouTubePage("");
+            youtubeAsked = false;
+            youtubePending = false;
             seamlessSwitchTimer.stop();
             return;
+        }
+
+        if (YouTubeChannels.isPage(newUrl)) {
+            if (youtubePage === newUrl && activeStreamUrl === newUrl)
+                return;
+            setYouTubePage(newUrl);
+            youtubeAsked = true;
+            youtubePending = true;
+            activeCameraId = "youtube_" + root.index;
+            seamlessSwitchTimer.stop();
+            qmlAvPlayer1.audioSource = "";
+            qmlAvPlayer1.source = "";
+            qmlAvPlayer1.isSubStreamOfPlayer = false;
+            qmlAvPlayer2.audioSource = "";
+            qmlAvPlayer2.source = "";
+            qmlAvPlayer2.isSubStreamOfPlayer = false;
+            activeStreamUrl = newUrl;
+            streamAssignedAtMs = Date.now();
+            stallBackoffMs = 0;
+            stallLastAttemptMs = 0;
+            console.log("[Player] YouTube channel");
+            youtubeMpv.loadPage(newUrl, youtubeQuality, -1);
+            return;
+        }
+        if (youtubePage !== "") {
+            setYouTubePage("");
+            youtubeAsked = false;
+            youtubePending = false;
         }
 
         var activePlayer = activePlayerIndex === 1 ? qmlAvPlayer1 : qmlAvPlayer2;
@@ -1029,6 +1184,9 @@ FocusScope {
             qmlAvPlayer2.isSubStreamOfPlayer = false;
             activeStreamUrl = "";
             activeCameraId = "";
+            setYouTubePage("");
+            youtubeAsked = false;
+            youtubePending = false;
         }
     }
     Component.onCompleted: {
@@ -2089,7 +2247,7 @@ FocusScope {
                 width: root.isOneToOne ? (sourceRect.width > 0 ? sourceRect.width : parent.width) : (root.fittedVideoRect().width / Math.max(0.001, root.zoomWidth))
                 height: root.isOneToOne ? (sourceRect.height > 0 ? sourceRect.height : parent.height) : (root.fittedVideoRect().height / Math.max(0.001, root.zoomHeight))
                 fillMode: VideoOutput.Stretch
-                visible: (!root.isHikvision || hikPlayerSettings.useRealStreams)
+                visible: root.youtubePage === "" && (!root.isHikvision || hikPlayerSettings.useRealStreams)
                 opacity: activePlayerIndex === 1 ? 1.0 : 0.0
                 z: activePlayerIndex === 1 ? 2 : 1
 
@@ -2112,7 +2270,7 @@ FocusScope {
                 width: root.isOneToOne ? (sourceRect.width > 0 ? sourceRect.width : parent.width) : (root.fittedVideoRect().width / Math.max(0.001, root.zoomWidth))
                 height: root.isOneToOne ? (sourceRect.height > 0 ? sourceRect.height : parent.height) : (root.fittedVideoRect().height / Math.max(0.001, root.zoomHeight))
                 fillMode: VideoOutput.Stretch
-                visible: (!root.isHikvision || hikPlayerSettings.useRealStreams)
+                visible: root.youtubePage === "" && (!root.isHikvision || hikPlayerSettings.useRealStreams)
                 opacity: activePlayerIndex === 2 ? 1.0 : 0.0
                 z: activePlayerIndex === 2 ? 2 : 1
 
@@ -2125,6 +2283,15 @@ FocusScope {
                         checkSeamlessSwitch(2);
                     }
                 }
+            }
+
+            YoutubeMpv {
+                id: youtubeMpv
+                anchors.fill: parent
+                visible: root.youtubePage !== ""
+                z: 4
+                volume: root.volume
+                muted: root.muted
             }
 
             // Hikvision C++ Painted Player renders high-tech mock layout if fallback is disabled
@@ -2194,16 +2361,20 @@ FocusScope {
         Rectangle {
             id: messageContainer
             
-            property int activeStatus: activePlayerIndex === 1 ? qmlAvPlayer1.status : qmlAvPlayer2.status
-            property bool activeFramePresented: activePlayerIndex === 1 ? qmlAvPlayer1.framePresented : qmlAvPlayer2.framePresented
-            property bool activeHasVideo: activePlayerIndex === 1 ? qmlAvPlayer1.hasVideo : qmlAvPlayer2.hasVideo
+            property int activeStatus: root.youtubePage !== "" ? youtubeMpv.status : (activePlayerIndex === 1 ? qmlAvPlayer1.status : qmlAvPlayer2.status)
+            property bool activeFramePresented: root.youtubePage !== "" ? youtubeMpv.framePresented : (activePlayerIndex === 1 ? qmlAvPlayer1.framePresented : qmlAvPlayer2.framePresented)
+            property bool activeHasVideo: root.youtubePage !== "" ? youtubeMpv.framePresented : (activePlayerIndex === 1 ? qmlAvPlayer1.hasVideo : qmlAvPlayer2.hasVideo)
             // No picture yet is normal while a stream is opening. The red sign is a failed open or a stream that ended.
-            property bool isError: activeStatus === MediaPlayer.InvalidMedia || activeStatus === MediaPlayer.EndOfMedia
+            property bool isError: activeStatus === MediaPlayer.InvalidMedia || (root.youtubePage === "" && activeStatus === MediaPlayer.EndOfMedia)
             // Buffered is not a picture. The decoder holds mid-GOP frames until a keyframe, and the badge stays up for that wait.
-            property bool pictureReady: activeFramePresented && (activeStatus === MediaPlayer.Buffered || activeStatus === MediaPlayer.LoadedMedia || (root.streamIndex === 3 && activeHasVideo))
+            property bool pictureReady: root.youtubePage !== ""
+                    ? youtubeMpv.framePresented
+                    : (activeFramePresented && (activeStatus === MediaPlayer.Buffered || activeStatus === MediaPlayer.LoadedMedia || (root.streamIndex === 3 && activeHasVideo)))
             property string themeColor: isError ? "#e74c3c" : "#00f5d4"
             property string themeIcon: isError ? "\u26A0" : "\u21BB"
             property string statusText: {
+                if (root.youtubePage !== "" && !youtubeMpv.framePresented)
+                    return qsTr("Starting the channel...");
                 if (!isError && !activeFramePresented)
                     return qsTr("LNG_00199");
                 var progress = activePlayerIndex === 1 ? qmlAvPlayer1.bufferProgress : qmlAvPlayer2.bufferProgress;
@@ -2232,7 +2403,7 @@ FocusScope {
             border.color: themeColor
             border.width: 1
             radius: 8
-            visible: root.activeStreamUrl !== "" && !root.isQuickPlayback && (!root.isHikvision || hikPlayerSettings.useRealStreams) && !pictureReady
+            visible: (root.activeStreamUrl !== "" || root.youtubePending) && !root.isQuickPlayback && (!root.isHikvision || hikPlayerSettings.useRealStreams) && !pictureReady
             z: 3
 
             Row {

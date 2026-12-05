@@ -19,6 +19,11 @@ FocusScope {
     // onto the layout, because it only lasts for the current show.
     property int tvIndex: -1
     property string tvUrl: ""
+    // A YouTube channel is the page address. The picture address is fetched when it is played.
+    // It stays in memory for this showing and is not written onto the layout.
+    property string tvPageUrl: ""
+    property string tvMediaUrl: ""
+    property string tvKind: ""
     property string tvChannelName: ""
     property bool tvGuideOpen: false
     property string tvStatus: ""
@@ -116,35 +121,74 @@ FocusScope {
             player.updateSource();
     }
 
-    function openTv(index) {
+    function tileOnTv(index) {
+        return tvIndex === index && (tvUrl !== "" || tvPageUrl !== "");
+    }
+
+    function tvPlayer() {
+        if (tvIndex < 0)
+            return null;
+        var player = playerPool.activePlayersMap[tvIndex];
+        return player || null;
+    }
+
+    function openWatch(index, kind) {
         if (!TvGuideCatalog.wanUp)
+            return;
+        if (kind === "youtube" && !YouTubeResolve.installed)
             return;
         if (tvIndex !== index) {
             if (tvIndex >= 0) {
                 restoreTileAfterGuide();
                 tvUrl = "";
+                tvPageUrl = "";
+                tvMediaUrl = "";
                 stopTileDecode(tvIndex);
                 restoreTvOptions();
             }
             tvUrl = "";
+            tvPageUrl = "";
+            tvMediaUrl = "";
             tvChannelName = "";
             tvStatus = "";
+            // The guide file is chosen from the kind, so set that before the tile.
+            tvKind = kind;
             tvIndex = index;
             // Stop the camera before the longer probe is installed, so that probe
             // is not spent opening the camera behind the guide.
             stopTileDecode(index);
             installTvOptions(index);
+        } else if (tvKind !== kind) {
+            tvUrl = "";
+            tvPageUrl = "";
+            tvMediaUrl = "";
+            tvChannelName = "";
+            tvStatus = "";
+            tvKind = kind;
+            stopTileDecode(index);
         }
+        tvKind = kind;
         tvGuideOpen = true;
+    }
+
+    function openTv(index) {
+        openWatch(index, "xumo");
+    }
+
+    function openYouTube(index) {
+        openWatch(index, "youtube");
     }
 
     function closeTv() {
         restoreTileAfterGuide();
         var index = tvIndex;
         tvUrl = "";
+        tvPageUrl = "";
+        tvMediaUrl = "";
         tvChannelName = "";
         tvStatus = "";
         tvGuideOpen = false;
+        tvKind = "";
         if (index >= 0)
             stopTileDecode(index);
         restoreTvOptions();
@@ -156,8 +200,22 @@ FocusScope {
     Connections {
         target: TvGuideCatalog
         onWanUpChanged: {
-            if (!TvGuideCatalog.wanUp && root.tvUrl === "")
+            if (!TvGuideCatalog.wanUp && root.tvUrl === "" && root.tvPageUrl === "")
                 root.closeTv();
+        }
+    }
+
+    Connections {
+        target: YouTubeResolve
+        onFailed: {
+            if (root.tvKind !== "youtube" || root.tvIndex < 0)
+                return;
+            if (root.tvPageUrl !== "" && pageUrl !== root.tvPageUrl)
+                return;
+            root.tvStatus = message || qsTr("That channel did not start.");
+            root.tvMediaUrl = "";
+            root.tvPageUrl = "";
+            root.tvGuideOpen = true;
         }
     }
 
@@ -166,7 +224,24 @@ FocusScope {
             return;
         tvChannelName = name || "";
         tvStatus = "";
+        tvPageUrl = "";
+        tvMediaUrl = "";
+        tvKind = "xumo";
         tvUrl = url;
+        tvGuideOpen = false;
+    }
+
+    function showYouTube(page, name) {
+        if (tvIndex < 0 || !page)
+            return;
+        tvChannelName = name || "";
+        tvStatus = qsTr("Starting the channel...");
+        tvUrl = "";
+        tvKind = "youtube";
+        // The page has to be current before the old picture address is dropped,
+        // or the tile would open that old address once more.
+        tvPageUrl = page;
+        tvMediaUrl = "";
         tvGuideOpen = false;
     }
 
@@ -526,13 +601,13 @@ FocusScope {
             player.index = index;
             player.color = Qt.binding(function() { return root.color; });
             player.volume = Qt.binding(function() {
-                if (root.tvIndex === index && root.tvUrl !== "")
+                if (root.tileOnTv(index))
                     return root.tvVolume;
                 var vItem = root.model.get(index);
                 return vItem ? vItem.volume : 0.0;
             });
             player.hideTileControls = Qt.binding(function() {
-                return root.tvIndex === index && root.tvUrl !== "";
+                return root.tileOnTv(index);
             });
             player.muted = Qt.binding(function() {
                 if (typeof generalSettings !== "undefined" && generalSettings.disableAudio) {
@@ -561,8 +636,15 @@ FocusScope {
             });
 
             player.source = Qt.binding(function() {
-                if (root.tvIndex === index)
+                if (root.tvIndex === index) {
+                    if (root.tvKind === "youtube" && root.tvPageUrl !== "")
+                        return root.tvPageUrl;
+                    if (root.tvMediaUrl !== "")
+                        return root.tvMediaUrl;
+                    if (root.tvPageUrl !== "")
+                        return root.tvPageUrl;
                     return root.tvUrl !== "" ? root.tvUrl : "";
+                }
                 var vItem = root.model.get(index);
                 if (!vItem) return "";
                 // One-to-one already forces stream 1, so it has to use this camera's own address.
@@ -619,7 +701,7 @@ FocusScope {
             // A web address that is refused stays stopped. Opening it again every second
             // waited on this window and the display locked. A recorder stream still retries.
             player.loops = Qt.binding(function() {
-                if (root.tvIndex === index && root.tvUrl !== "")
+                if (root.tileOnTv(index))
                     return 1;
                 var vItem = root.model.get(index);
                 var url = vItem ? String(vItem.url || "") : "";
@@ -732,6 +814,8 @@ FocusScope {
             var held = tvIndex;
             restoreTileAfterGuide();
             tvUrl = "";
+            tvPageUrl = "";
+            tvMediaUrl = "";
             if (held >= 0)
                 stopTileDecode(held);
             restoreTvOptions();
@@ -739,6 +823,7 @@ FocusScope {
             tvChannelName = "";
             tvStatus = "";
             tvGuideOpen = false;
+            tvKind = "";
             tvIndex = -1;
         }
     }
@@ -1086,7 +1171,7 @@ FocusScope {
                     property alias d2SecondaryUrlFailed: d2.secondaryUrlFailed
                     property string cellUrl: model && model.url ? model.url : ""
                     property bool cellReady: false
-                    property bool tvWanted: root.tvIndex === model.index && root.tvUrl !== ""
+                    property bool tvWanted: root.tileOnTv(model.index)
 
                     function ensurePlayer() {
                         if (!cellReady)
@@ -1463,7 +1548,7 @@ FocusScope {
                         color: "transparent"
                         border.width: 1
                         border.color: "#182026"
-                        visible: model.url === "" && !(root.tvIndex === model.index && root.tvUrl !== "")
+                        visible: model.url === "" && !root.tileOnTv(model.index)
                     }
 
                     Rectangle {
@@ -1585,7 +1670,7 @@ FocusScope {
                             }
                             // This picture covers the layout. A drag on it must not swap in another camera.
                             // A channel on this tile is the same: the drag would swap the camera away.
-                            if (viewport.fullScreen || (root.tvIndex === model.index && root.tvUrl !== "")) {
+                            if (viewport.fullScreen || root.tileOnTv(model.index)) {
                                 d.dragSourceIndex = -1;
                                 d.dragSelects = false;
                                 d.isDragging = false;
@@ -1780,6 +1865,7 @@ FocusScope {
                         onClosed: {
                             if (!keepSubMenuOpen) {
                                 streamSubMenu.close();
+                                watchTvSubMenu.close();
                                 quickToolsSubMenu.close();
                                 vcaSubMenu.close();
                             }
@@ -1827,6 +1913,7 @@ FocusScope {
                             onHoveredChanged: {
                                 if (hovered) {
                                     streamSubMenu.close();
+                                    watchTvSubMenu.close();
                                     quickToolsSubMenu.close();
                                     vcaSubMenu.close();
                                 }
@@ -1842,21 +1929,37 @@ FocusScope {
                         MenuItem {
                             id: watchTvMenuItem
                             text: root.tvIndex === model.index ? qsTr("Close TV") : qsTr("Watch TV")
-                            // tvGuideMenuVisible: the public internet, or this tile is already showing a channel.
+                            // The public internet, or this tile is already showing a channel.
                             visible: TvGuideCatalog.wanUp || root.tvIndex === model.index
                             height: visible ? implicitHeight : 0
                             enabled: visible
                             leftPadding: 12
 
-                            contentItem: Text {
-                                text: watchTvMenuItem.text
-                                font {
-                                    pixelSize: 11
-                                    bold: true
+                            contentItem: RowLayout {
+                                spacing: 8
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: watchTvMenuItem.text
+                                    font {
+                                        pixelSize: 11
+                                        bold: true
+                                    }
+                                    color: watchTvMenuItem.hovered ? "#00f5d4" : "#eeeeee"
+                                    horizontalAlignment: Text.AlignLeft
+                                    verticalAlignment: Text.AlignVCenter
                                 }
-                                color: watchTvMenuItem.hovered ? "#00f5d4" : "#eeeeee"
-                                horizontalAlignment: Text.AlignLeft
-                                verticalAlignment: Text.AlignVCenter
+                                Text {
+                                    text: "▶"
+                                    visible: root.tvIndex !== model.index
+                                    font {
+                                        pixelSize: 9
+                                        bold: true
+                                    }
+                                    color: watchTvMenuItem.hovered ? "#00f5d4" : "#eeeeee"
+                                    horizontalAlignment: Text.AlignRight
+                                    verticalAlignment: Text.AlignVCenter
+                                    rightPadding: 8
+                                }
                             }
 
                             background: Rectangle {
@@ -1869,19 +1972,26 @@ FocusScope {
                             }
 
                             onHoveredChanged: {
-                                if (hovered) {
-                                    streamSubMenu.close();
-                                    quickToolsSubMenu.close();
-                                    vcaSubMenu.close();
-                                }
+                                if (!hovered)
+                                    return;
+                                streamSubMenu.close();
+                                quickToolsSubMenu.close();
+                                vcaSubMenu.close();
+                                if (root.tvIndex === model.index)
+                                    watchTvSubMenu.close();
+                                else
+                                    root.popupBeside(watchTvSubMenu, watchTvMenuItem);
                             }
 
                             onTriggered: {
-                                contextMenu.close();
-                                if (root.tvIndex === model.index)
+                                if (root.tvIndex === model.index) {
+                                    watchTvSubMenu.close();
+                                    contextMenu.close();
                                     root.closeTv();
-                                else
-                                    root.openTv(model.index);
+                                    return;
+                                }
+                                contextMenu.keepSubMenuOpen = true;
+                                root.popupBeside(watchTvSubMenu, watchTvMenuItem);
                             }
                         }
 
@@ -1914,6 +2024,7 @@ FocusScope {
                             onHoveredChanged: {
                                 if (hovered) {
                                     streamSubMenu.close();
+                                    watchTvSubMenu.close();
                                     quickToolsSubMenu.close();
                                     vcaSubMenu.close();
                                 }
@@ -2011,6 +2122,7 @@ FocusScope {
                             onHoveredChanged: {
                                 if (hovered) {
                                     streamSubMenu.close();
+                                    watchTvSubMenu.close();
                                     quickToolsSubMenu.close();
                                     vcaSubMenu.close();
                                 }
@@ -2049,6 +2161,7 @@ FocusScope {
                             onHoveredChanged: {
                                 if (hovered) {
                                     streamSubMenu.close();
+                                    watchTvSubMenu.close();
                                     quickToolsSubMenu.close();
                                     vcaSubMenu.close();
                                 }
@@ -2089,6 +2202,7 @@ FocusScope {
                             onHoveredChanged: {
                                 if (hovered) {
                                     streamSubMenu.close();
+                                    watchTvSubMenu.close();
                                     quickToolsSubMenu.close();
                                     vcaSubMenu.close();
                                 }
@@ -2128,6 +2242,7 @@ FocusScope {
                             onHoveredChanged: {
                                 if (hovered) {
                                     streamSubMenu.close();
+                                    watchTvSubMenu.close();
                                     quickToolsSubMenu.close();
                                     vcaSubMenu.close();
                                 }
@@ -2180,6 +2295,7 @@ FocusScope {
                             onHoveredChanged: {
                                 if (hovered && enabled) {
                                     streamSubMenu.close();
+                                    watchTvSubMenu.close();
                                     vcaSubMenu.close();
                                     root.popupBeside(quickToolsSubMenu, quickToolsMenuItem);
                                 }
@@ -2229,6 +2345,7 @@ FocusScope {
                             onHoveredChanged: {
                                 if (hovered && enabled) {
                                     streamSubMenu.close();
+                                    watchTvSubMenu.close();
                                     quickToolsSubMenu.close();
                                     root.popupBeside(vcaSubMenu, vcaMenuItem);
                                 }
@@ -2270,6 +2387,7 @@ FocusScope {
                             onHoveredChanged: {
                                 if (hovered) {
                                     streamSubMenu.close();
+                                    watchTvSubMenu.close();
                                     quickToolsSubMenu.close();
                                     vcaSubMenu.close();
                                 }
@@ -2313,6 +2431,7 @@ FocusScope {
                             onHoveredChanged: {
                                 if (hovered) {
                                     streamSubMenu.close();
+                                    watchTvSubMenu.close();
                                     quickToolsSubMenu.close();
                                     vcaSubMenu.close();
                                 }
@@ -2751,6 +2870,78 @@ FocusScope {
                     }
 
                     Menu {
+                        id: watchTvSubMenu
+                        margins: 6
+                        topPadding: 5
+                        bottomPadding: 5
+
+                        background: Rectangle {
+                            implicitWidth: 180
+                            color: "#151d24"
+                            border.color: "#ff7a00"
+                            border.width: 1
+                            radius: 6
+                        }
+
+                        MenuItem {
+                            id: watchXumoItem
+                            text: qsTr("Xumo")
+                            leftPadding: 12
+                            contentItem: Text {
+                                text: watchXumoItem.text
+                                font { pixelSize: 11; bold: true }
+                                color: watchXumoItem.hovered ? "#00f5d4" : "#eeeeee"
+                                horizontalAlignment: Text.AlignLeft
+                                verticalAlignment: Text.AlignVCenter
+                            }
+                            background: Rectangle {
+                                implicitWidth: 160
+                                implicitHeight: 32
+                                color: watchXumoItem.hovered ? "#2a3540" : "transparent"
+                                border.color: watchXumoItem.hovered ? "#00f5d4" : "transparent"
+                                border.width: 1
+                                radius: 4
+                            }
+                            onTriggered: {
+                                contextMenu.keepSubMenuOpen = false;
+                                watchTvSubMenu.close();
+                                contextMenu.close();
+                                root.openTv(model.index);
+                            }
+                        }
+
+                        MenuItem {
+                            id: watchYouTubeItem
+                            text: YouTubeResolve.installed ? qsTr("YouTube") : qsTr("YouTube needs yt-dlp")
+                            enabled: YouTubeResolve.installed
+                            leftPadding: 12
+                            contentItem: Text {
+                                text: watchYouTubeItem.text
+                                font { pixelSize: 11; bold: true }
+                                color: watchYouTubeItem.enabled ? (watchYouTubeItem.hovered ? "#00f5d4" : "#eeeeee") : "#555555"
+                                horizontalAlignment: Text.AlignLeft
+                                verticalAlignment: Text.AlignVCenter
+                            }
+                            background: Rectangle {
+                                implicitWidth: 180
+                                implicitHeight: 32
+                                color: watchYouTubeItem.hovered && watchYouTubeItem.enabled ? "#2a3540" : "transparent"
+                                border.color: watchYouTubeItem.hovered && watchYouTubeItem.enabled ? "#00f5d4" : "transparent"
+                                border.width: 1
+                                radius: 4
+                            }
+                            onTriggered: {
+                                if (!YouTubeResolve.installed)
+                                    return;
+                                contextMenu.keepSubMenuOpen = false;
+                                watchTvSubMenu.close();
+                                contextMenu.close();
+                                root.openYouTube(model.index);
+                            }
+                        }
+                    }
+
+                    Menu {
                         id: streamSubMenu
                         margins: 6 // keeps the menu inside the window, even for a small cell near an edge
                         
@@ -3018,7 +3209,7 @@ FocusScope {
                         anchors.fill: parent
                         z: 50
                         active: root.tvIndex === model.index
-                        source: "TvGuide.qml"
+                        source: root.tvKind === "youtube" ? "YoutubeGuide.qml" : "TvGuide.qml"
                         onLoaded: {
                             if (!item)
                                 return;

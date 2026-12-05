@@ -1,0 +1,116 @@
+#ifndef YOUTUBEMPV_H
+#define YOUTUBEMPV_H
+
+#include <QMediaPlayer>
+#include <QQuickFramebufferObject>
+#include <QSharedPointer>
+
+#include <atomic>
+
+class QOpenGLFramebufferObject;
+class QProcess;
+class QTimer;
+class YoutubeMpvRenderer;
+
+struct mpv_handle;
+struct mpv_render_context;
+
+// YouTube only. The picture is drawn into this item. mpv owns the sound and the clock.
+// Cameras do not construct it for playback. The watch page is given to mpv. A signed
+// media address is never stored here and is never written to the log.
+class YoutubeMpvItem : public QQuickFramebufferObject
+{
+    Q_OBJECT
+    Q_PROPERTY(qreal volume READ volume WRITE setVolume NOTIFY volumeChanged)
+    Q_PROPERTY(bool muted READ muted WRITE setMuted NOTIFY mutedChanged)
+    Q_PROPERTY(bool paused READ paused WRITE setPaused NOTIFY pausedChanged)
+    Q_PROPERTY(bool ended READ ended NOTIFY endedChanged)
+    Q_PROPERTY(bool framePresented READ framePresented NOTIFY framePresentedChanged)
+    Q_PROPERTY(qint64 lastFrameAtMs READ lastFrameAtMs NOTIFY lastFrameAtMsChanged)
+    Q_PROPERTY(int status READ status NOTIFY statusChanged)
+
+public:
+    explicit YoutubeMpvItem(QQuickItem *parent = nullptr);
+    ~YoutubeMpvItem() override;
+
+    Renderer *createRenderer() const override;
+
+    qreal volume() const { return m_volume; }
+    bool muted() const { return m_muted; }
+    bool paused() const { return m_paused; }
+    bool ended() const { return m_ended; }
+    bool framePresented() const { return m_framePresented; }
+    qint64 lastFrameAtMs() const { return m_lastFrameAtMs; }
+    int status() const { return m_status; }
+
+    Q_INVOKABLE void loadPage(const QString &page, int quality, double resumeMs);
+    Q_INVOKABLE void stop();
+    Q_INVOKABLE void seekMs(double positionMs);
+    Q_INVOKABLE qint64 positionMs() const { return m_positionMs; }
+    Q_INVOKABLE qint64 durationMs() const { return m_durationMs; }
+
+    void setVolume(qreal volume);
+    void setMuted(bool muted);
+    void setPaused(bool paused);
+
+    // Render thread. The returned context is owned by the caller when owner is true.
+    mpv_render_context *initRenderGl(bool *owner);
+    void drawFrame(mpv_render_context *ctx, int fbo, int width, int height);
+
+signals:
+    void volumeChanged();
+    void mutedChanged();
+    void pausedChanged();
+    void endedChanged();
+    void framePresentedChanged();
+    void lastFrameAtMsChanged();
+    void statusChanged();
+
+private slots:
+    void dispatch();
+    void onRenderUpdate();
+    void flushPending();
+
+private:
+    friend class YoutubeMpvRenderer;
+    struct Core;
+    QSharedPointer<Core> core() const { return m_core; }
+
+    bool ensureCore();
+    void applyVolume();
+    void applyMute();
+    void applyPause();
+    void setStatus(QMediaPlayer::MediaStatus status);
+    void setEnded(bool ended);
+    void markFrame();
+    void beginPick();
+    void finishPick(int exitCode);
+    mpv_handle *handle() const;
+    static QString ytdlProgram();
+
+    QSharedPointer<Core> m_core;
+    QProcess *m_pick = nullptr;
+    QTimer *m_pickTimer = nullptr;
+    QByteArray m_pickOut;
+    QByteArray m_pickErr;
+    QString m_pendingPage;
+    double m_pendingResume = -1;
+    int m_pendingQuality = 480;
+    int m_pickGeneration = 0;
+    bool m_streamReady = false;
+    qreal m_volume = 1;
+    qint64 m_positionMs = 0;
+    qint64 m_durationMs = 0;
+    qint64 m_lastFrameAtMs = 0;
+    qint64 m_loggedHeight = 0;
+    QString m_loggedHwdec;
+    int m_status = QMediaPlayer::NoMedia;
+    bool m_muted = false;
+    bool m_paused = false;
+    bool m_ended = false;
+    bool m_framePresented = false;
+    bool m_expecting = false;
+    std::atomic<bool> m_alive{true};
+};
+
+#endif
