@@ -7,15 +7,19 @@
 
 #include <atomic>
 
+class QOpenGLContext;
 class QOpenGLFramebufferObject;
+class QOffscreenSurface;
 class QProcess;
 class QTimer;
 class YoutubeMpvRenderer;
+class YoutubePresenter;
 
 struct mpv_handle;
 struct mpv_render_context;
 
-// YouTube only. The picture is drawn into this item. mpv owns the sound and the clock.
+// YouTube only. mpv draws the picture on its own thread and waits for each frame there.
+// The wall copies the finished picture into this tile, so the cameras keep drawing.
 // Cameras do not construct it for playback. The watch page is given to mpv. A signed
 // media address is never stored here and is never written to the log.
 class YoutubeMpvItem : public QQuickFramebufferObject
@@ -53,10 +57,6 @@ public:
     void setMuted(bool muted);
     void setPaused(bool paused);
 
-    // Render thread. The returned context is owned by the caller when owner is true.
-    mpv_render_context *initRenderGl(bool *owner);
-    void drawFrame(mpv_render_context *ctx, int fbo, int width, int height);
-
 signals:
     void volumeChanged();
     void mutedChanged();
@@ -73,10 +73,15 @@ private slots:
 
 private:
     friend class YoutubeMpvRenderer;
+    friend class YoutubePresenter;
     struct Core;
     QSharedPointer<Core> core() const { return m_core; }
 
     bool ensureCore();
+    void rememberShareContext(QOpenGLContext *share);
+    void startPresenter();
+    void stopPresenter();
+    bool hasPresenter() const { return m_presenterOn.load(); }
     void applyVolume();
     void applyMute();
     void applyPause();
@@ -89,6 +94,9 @@ private:
     static QString ytdlProgram();
 
     QSharedPointer<Core> m_core;
+    QOffscreenSurface *m_surface = nullptr;
+    std::atomic<QOpenGLContext *> m_shareContext{nullptr};
+    std::atomic<bool> m_presenterOn{false};
     QProcess *m_pick = nullptr;
     QTimer *m_pickTimer = nullptr;
     QByteArray m_pickOut;

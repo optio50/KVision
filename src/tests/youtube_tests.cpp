@@ -1,5 +1,7 @@
 #include "ffmpeglog.h"
 #include "youtube.h"
+#include "youtubeframe.h"
+
 extern "C" {
 #include <libavutil/log.h>
 }
@@ -251,6 +253,27 @@ TEST(YouTube, PictureSizeChoosesACombinedStream)
     EXPECT_EQ(liveMed.videoId, QStringLiteral("231"));
     EXPECT_EQ(liveMed.audioId, QStringLiteral("234"));
     EXPECT_EQ(youtubeStreamSpec(liveMed.videoId, liveMed.audioId), QStringLiteral("231+234"));
+}
+
+TEST(YouTube, FrameSlotHandsTheWallAFinishedPicture)
+{
+    YoutubeFrameSlots pictures;
+    EXPECT_NE(pictures.shown, pictures.drawing);
+    const int firstDraw = pictures.drawing;
+    pictures.publish();
+    EXPECT_EQ(pictures.shown, firstDraw);
+    EXPECT_NE(pictures.shown, pictures.drawing);
+    pictures.publish();
+    EXPECT_EQ(pictures.drawing, firstDraw);
+    EXPECT_NE(pictures.shown, pictures.drawing);
+}
+
+TEST(YouTube, ACopyIsShownOnlyAtTheTileSize)
+{
+    EXPECT_TRUE(youtubePictureMatchesTile(960, 540, 960, 540));
+    EXPECT_FALSE(youtubePictureMatchesTile(960, 540, 1280, 720));
+    EXPECT_FALSE(youtubePictureMatchesTile(1280, 720, 960, 540));
+    EXPECT_FALSE(youtubePictureMatchesTile(8, 8, 8, 8));
 }
 
 TEST(YouTube, InstalledYtDlpBeatsThePackageOnPath)

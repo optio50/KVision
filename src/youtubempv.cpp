@@ -1,18 +1,25 @@
 #include "youtubempv.h"
 
+#include "ffmpeglog.h"
 #include "youtube.h"
+#include "youtubeframe.h"
 
 #include <QByteArray>
 #include <QDateTime>
 #include <QGuiApplication>
 #include <QMutex>
 #include <QMutexLocker>
+#include <QOffscreenSurface>
 #include <QOpenGLContext>
-#include <QPointer>
-#include <QProcess>
 #include <QOpenGLFramebufferObject>
 #include <QOpenGLFramebufferObjectFormat>
+#include <QOpenGLFunctions>
+#include <QOpenGLTextureBlitter>
+#include <QPointer>
+#include <QProcess>
 #include <QQuickWindow>
+#include <QSemaphore>
+#include <QThread>
 #include <QTimer>
 
 #include <atomic>
@@ -26,16 +33,29 @@ extern "C" {
 #include <mpv/render_gl.h>
 }
 
+class YoutubePresenter;
+
 struct YoutubeMpvItem::Core {
     QMutex mutex;
     mpv_handle *mpv = nullptr;
     mpv_render_context *render = nullptr;
     Display *x11 = nullptr;
+    YoutubePresenter *presenter = nullptr;
     int renderers = 0;
     bool itemGone = false;
 };
 
 namespace {
+
+// libmpv installs its own FFmpeg logger, and destroy puts FFmpeg's logger back.
+// That logger prints camera decoder noise with no --verbose flag.
+void destroyMpv(mpv_handle *mpv)
+{
+    if (!mpv)
+        return;
+    mpv_terminate_destroy(mpv);
+    installKvisionFfmpegLog();
+}
 
 void *getProc(void *, const char *name)
 {
@@ -50,13 +70,254 @@ void wakeMpv(void *ctx)
     QMetaObject::invokeMethod(static_cast<YoutubeMpvItem *>(ctx), "dispatch", Qt::QueuedConnection);
 }
 
-void requestFrame(void *ctx)
-{
-    auto *item = static_cast<YoutubeMpvItem *>(ctx);
-    QMetaObject::invokeMethod(item, "onRenderUpdate", Qt::QueuedConnection);
-}
-
 } // namespace
+
+// Draws on its own thread, into its own OpenGL context. The wait for the next
+// frame stays here. The wall only copies the finished picture, so the cameras
+// are not held up.
+class YoutubePresenter : public QThread
+{
+public:
+    YoutubePresenter(const QSharedPointer<YoutubeMpvItem::Core> &core, QOpenGLContext *share,
+                     QOffscreenSurface *surface, YoutubeMpvItem *item)
+        : m_core(core)
+        , m_share(share)
+        , m_surface(surface)
+        , m_item(item)
+    {
+    }
+
+    ~YoutubePresenter() override
+    {
+        stop();
+    }
+
+    void stop()
+    {
+        m_running.store(false);
+        m_wake.release();
+        if (isRunning())
+            wait();
+    }
+
+    // Read and draw this texture only while Core::mutex is held.
+    // The wall holds that lock for the whole copy, so the picture is not deleted under it.
+    GLuint frontName = 0;
+    int frontW = 0;
+    int frontH = 0;
+
+    // The tile's size on the screen. mpv scales to this. The wall does not scale again.
+    void setTileSize(int width, int height)
+    {
+        if (width < 16 || height < 16)
+            return;
+        const quint64 packed = (quint64(quint32(width)) << 32) | quint32(height);
+        const quint64 previous = m_tile.exchange(packed, std::memory_order_acq_rel);
+        if (previous != packed)
+            m_wake.release();
+    }
+
+protected:
+    void run() override
+    {
+        m_gl = new QOpenGLContext;
+        m_gl->setShareContext(m_share);
+        m_gl->setFormat(m_surface->format());
+        if (!m_gl->create() || !m_gl->makeCurrent(m_surface)) {
+            qInfo() << "[Player] YouTube picture did not open.";
+            delete m_gl;
+            m_gl = nullptr;
+            return;
+        }
+        if (!createRender()) {
+            m_gl->doneCurrent();
+            delete m_gl;
+            m_gl = nullptr;
+            return;
+        }
+        if (m_item)
+            QMetaObject::invokeMethod(m_item, "flushPending", Qt::QueuedConnection);
+
+        while (m_running.load()) {
+            m_wake.acquire();
+            if (!m_running.load())
+                break;
+            const int extra = m_wake.available();
+            if (extra > 0)
+                m_wake.acquire(extra);
+            if (!m_gl->makeCurrent(m_surface))
+                continue;
+            drawLatest();
+        }
+        shutdownGl();
+    }
+
+private:
+    static void wake(void *self)
+    {
+        static_cast<YoutubePresenter *>(self)->m_wake.release();
+    }
+
+    bool createRender()
+    {
+        mpv_handle *mpv = nullptr;
+        {
+            QMutexLocker lock(&m_core->mutex);
+            mpv = m_core->mpv;
+        }
+        if (!mpv)
+            return false;
+        Display *x11 = XOpenDisplay(nullptr);
+        mpv_opengl_init_params glParams;
+        glParams.get_proc_address = &getProc;
+        glParams.get_proc_address_ctx = nullptr;
+        mpv_render_param params[4];
+        int count = 0;
+        params[count++] = {MPV_RENDER_PARAM_API_TYPE, const_cast<char *>(MPV_RENDER_API_TYPE_OPENGL)};
+        params[count++] = {MPV_RENDER_PARAM_OPENGL_INIT_PARAMS, &glParams};
+        if (x11)
+            params[count++] = {MPV_RENDER_PARAM_X11_DISPLAY, x11};
+        params[count++] = {MPV_RENDER_PARAM_INVALID, nullptr};
+        mpv_render_context *ctx = nullptr;
+        if (mpv_render_context_create(&ctx, mpv, params) < 0 || !ctx) {
+            if (x11)
+                XCloseDisplay(x11);
+            qInfo() << "[Player] YouTube picture did not open.";
+            return false;
+        }
+        {
+            QMutexLocker lock(&m_core->mutex);
+            m_core->render = ctx;
+            m_core->x11 = x11;
+        }
+        m_ctx = ctx;
+        m_x11 = x11;
+        mpv_render_context_set_update_callback(ctx, &YoutubePresenter::wake, this);
+        return true;
+    }
+
+    bool ensureSize(int width, int height)
+    {
+        if (m_fbos[0] && m_fbos[1] && m_w == width && m_h == height)
+            return true;
+        {
+            QMutexLocker lock(&m_core->mutex);
+            frontName = 0;
+            delete m_fbos[0];
+            delete m_fbos[1];
+            m_fbos[0] = nullptr;
+            m_fbos[1] = nullptr;
+        }
+        QOpenGLFramebufferObjectFormat format;
+        format.setAttachment(QOpenGLFramebufferObject::NoAttachment);
+        m_fbos[0] = new QOpenGLFramebufferObject(QSize(width, height), format);
+        m_fbos[1] = new QOpenGLFramebufferObject(QSize(width, height), format);
+        m_w = width;
+        m_h = height;
+        m_slots = YoutubeFrameSlots();
+        return m_fbos[0]->isValid() && m_fbos[1]->isValid();
+    }
+
+    void drawLatest()
+    {
+        if (!m_ctx || !m_running.load())
+            return;
+        const quint64 packed = m_tile.load(std::memory_order_acquire);
+        const int wantW = int(packed >> 32);
+        const int wantH = int(packed & 0xffffffffu);
+        // No tile size yet: still draw, so mpv's queue moves, but do not publish.
+        const bool known = wantW >= 16 && wantH >= 16;
+        const int width = known ? wantW : (m_w > 0 ? m_w : 16);
+        const int height = known ? wantH : (m_h > 0 ? m_h : 16);
+        if (!ensureSize(width, height))
+            return;
+        QOpenGLFramebufferObject *target = m_fbos[m_slots.drawing];
+        if (!target)
+            return;
+        mpv_opengl_fbo source;
+        source.fbo = static_cast<int>(target->handle());
+        source.w = target->width();
+        source.h = target->height();
+        source.internal_format = 0;
+        int flip = 0;
+        // This wait is the whole point of the thread. The wall never enters it.
+        int block = 1;
+        mpv_render_param params[] = {
+            {MPV_RENDER_PARAM_OPENGL_FBO, &source},
+            {MPV_RENDER_PARAM_FLIP_Y, &flip},
+            {MPV_RENDER_PARAM_BLOCK_FOR_TARGET_TIME, &block},
+            {MPV_RENDER_PARAM_INVALID, nullptr}
+        };
+        mpv_render_context_render(m_ctx, params);
+        mpv_render_context_report_swap(m_ctx);
+        // The tile changed while this frame was drawn. Leave it unpublished.
+        if (!known || !m_running.load() || m_tile.load(std::memory_order_acquire) != packed)
+            return;
+        if (QOpenGLFunctions *fns = m_gl->functions())
+            fns->glFinish();
+        {
+            QMutexLocker lock(&m_core->mutex);
+            m_slots.publish();
+            QOpenGLFramebufferObject *finished = m_fbos[m_slots.shown];
+            frontName = finished ? finished->texture() : 0;
+            frontW = finished ? finished->width() : 0;
+            frontH = finished ? finished->height() : 0;
+        }
+        if (m_item && m_running.load())
+            QMetaObject::invokeMethod(m_item, "onRenderUpdate", Qt::QueuedConnection);
+    }
+
+    void shutdownGl()
+    {
+        if (m_gl && m_surface)
+            m_gl->makeCurrent(m_surface);
+        mpv_render_context *ctx = m_ctx;
+        m_ctx = nullptr;
+        if (ctx)
+            mpv_render_context_set_update_callback(ctx, nullptr, nullptr);
+        {
+            QMutexLocker lock(&m_core->mutex);
+            frontName = 0;
+            if (m_core->render == ctx)
+                m_core->render = nullptr;
+            if (m_core->x11 == m_x11)
+                m_core->x11 = nullptr;
+        }
+        if (ctx)
+            mpv_render_context_free(ctx);
+        {
+            QMutexLocker lock(&m_core->mutex);
+            delete m_fbos[0];
+            delete m_fbos[1];
+            m_fbos[0] = nullptr;
+            m_fbos[1] = nullptr;
+        }
+        if (m_x11) {
+            XCloseDisplay(m_x11);
+            m_x11 = nullptr;
+        }
+        if (m_gl) {
+            m_gl->doneCurrent();
+            delete m_gl;
+            m_gl = nullptr;
+        }
+    }
+
+    QSharedPointer<YoutubeMpvItem::Core> m_core;
+    QOpenGLContext *m_share = nullptr;
+    QOffscreenSurface *m_surface = nullptr;
+    QPointer<YoutubeMpvItem> m_item;
+    QSemaphore m_wake;
+    std::atomic<bool> m_running{true};
+    QOpenGLContext *m_gl = nullptr;
+    QOpenGLFramebufferObject *m_fbos[2] = {nullptr, nullptr};
+    YoutubeFrameSlots m_slots;
+    std::atomic<quint64> m_tile{0};
+    mpv_render_context *m_ctx = nullptr;
+    Display *m_x11 = nullptr;
+    int m_w = 0;
+    int m_h = 0;
+};
 
 class YoutubeMpvRenderer : public QQuickFramebufferObject::Renderer
 {
@@ -70,52 +331,84 @@ public:
 
     ~YoutubeMpvRenderer() override
     {
+        if (m_blitter.isCreated())
+            m_blitter.destroy();
         mpv_handle *leftover = nullptr;
-        Display *x11 = nullptr;
-        if (m_ctx && m_owner) {
-            mpv_render_context_set_update_callback(m_ctx, nullptr, nullptr);
-            mpv_render_context_free(m_ctx);
-        }
         if (m_core) {
             QMutexLocker lock(&m_core->mutex);
-            if (m_owner) {
-                x11 = m_core->x11;
-                m_core->x11 = nullptr;
-            }
-            if (m_owner && m_core->render == m_ctx)
-                m_core->render = nullptr;
             if (m_core->renderers > 0)
                 m_core->renderers--;
+            // The picture thread frees its own OpenGL objects. This destructor
+            // runs on the wall's thread and only drops the player if the tile is gone.
             if (m_core->itemGone && m_core->renderers == 0 && m_core->mpv) {
                 leftover = m_core->mpv;
                 m_core->mpv = nullptr;
             }
         }
-        m_ctx = nullptr;
-        if (x11)
-            XCloseDisplay(x11);
         if (!leftover)
             return;
-        // The core is only used from the GUI thread. This destructor runs on the render thread.
         QMetaObject::invokeMethod(qApp, [leftover]() {
-            mpv_terminate_destroy(leftover);
+            destroyMpv(leftover);
         }, Qt::QueuedConnection);
     }
 
     void render() override
     {
-        if (!m_ctx && m_item) {
-            if (!m_window)
-                m_window = m_item->window();
-            m_ctx = m_item->initRenderGl(&m_owner);
+        if (!m_window && m_item)
+            m_window = m_item->window();
+        if (m_item && !m_item->hasPresenter() && !m_startQueued) {
+            m_startQueued = true;
+            m_item->rememberShareContext(QOpenGLContext::currentContext());
+            QPointer<YoutubeMpvItem> item = m_item;
+            QMetaObject::invokeMethod(qApp, [item]() {
+                if (item)
+                    item->startPresenter();
+            }, Qt::QueuedConnection);
         }
-        if (!m_ctx)
-            return;
         QOpenGLFramebufferObject *fbo = framebufferObject();
-        if (!fbo)
+        if (!fbo || !m_core)
             return;
-        if (m_item)
-            m_item->drawFrame(m_ctx, static_cast<int>(fbo->handle()), fbo->width(), fbo->height());
+        // Held for the whole copy. Stopping the picture thread waits for this lock
+        // before it deletes the texture.
+        QMutexLocker lock(&m_core->mutex);
+        YoutubePresenter *presenter = m_core->presenter;
+        if (!presenter)
+            return;
+        // mpv scales to this size. The copy below is one pixel to one pixel.
+        presenter->setTileSize(fbo->width(), fbo->height());
+        const GLuint texture = presenter->frontName;
+        const int width = presenter->frontW;
+        const int height = presenter->frontH;
+        if (texture == 0 || !youtubePictureMatchesTile(fbo->width(), fbo->height(), width, height))
+            return;
+        fbo->bind();
+        QOpenGLFunctions *fns = nullptr;
+        if (QOpenGLContext *current = QOpenGLContext::currentContext())
+            fns = current->functions();
+        // Qt leaves blending on, then draws this tile as a translucent image.
+        // A window replaces its framebuffer. This copy does the same.
+        if (fns) {
+            fns->glDisable(GL_BLEND);
+            fns->glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+            fns->glClearColor(0.f, 0.f, 0.f, 1.f);
+            fns->glClear(GL_COLOR_BUFFER_BIT);
+        }
+        if (!m_blitter.isCreated())
+            m_blitter.create();
+        m_blitter.bind();
+        const QMatrix4x4 transform = QOpenGLTextureBlitter::targetTransform(
+            QRectF(0, 0, fbo->width(), fbo->height()), QRect(0, 0, fbo->width(), fbo->height()));
+        // Same size as the tile, upright. Copy it across without scaling.
+        m_blitter.blit(texture, transform, QOpenGLTextureBlitter::OriginBottomLeft);
+        m_blitter.release();
+        // The scene graph blends this texture. A solid alpha makes that blend a copy.
+        if (fns) {
+            fns->glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_TRUE);
+            fns->glClearColor(0.f, 0.f, 0.f, 1.f);
+            fns->glClear(GL_COLOR_BUFFER_BIT);
+            fns->glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+            fns->glFinish();
+        }
         if (m_window)
             m_window->resetOpenGLState();
     }
@@ -131,8 +424,8 @@ private:
     QPointer<YoutubeMpvItem> m_item;
     QSharedPointer<YoutubeMpvItem::Core> m_core;
     QPointer<QQuickWindow> m_window;
-    mpv_render_context *m_ctx = nullptr;
-    bool m_owner = false;
+    QOpenGLTextureBlitter m_blitter;
+    bool m_startQueued = false;
 };
 
 YoutubeMpvItem::YoutubeMpvItem(QQuickItem *parent)
@@ -147,6 +440,7 @@ YoutubeMpvItem::YoutubeMpvItem(QQuickItem *parent)
 YoutubeMpvItem::~YoutubeMpvItem()
 {
     m_alive.store(false);
+    stopPresenter();
     if (m_pick && m_pick->state() != QProcess::NotRunning) {
         m_pick->kill();
         m_pick->waitForFinished(200);
@@ -166,8 +460,7 @@ YoutubeMpvItem::~YoutubeMpvItem()
             m_core->mpv = nullptr;
         }
     }
-    if (leftover)
-        mpv_terminate_destroy(leftover);
+    destroyMpv(leftover);
 }
 
 QQuickFramebufferObject::Renderer *YoutubeMpvItem::createRenderer() const
@@ -221,7 +514,8 @@ bool YoutubeMpvItem::ensureCore()
     opt("input-default-bindings", "no");
     opt("input-vo-keyboard", "no");
     opt("audio-client-name", "KVision");
-    opt("video-timing-offset", "0");
+    // Leave the timing offset at mpv's own value. Forcing 0 skips the wait
+    // until a frame is due, which is what made a 60-frame picture look slow.
     opt("ytdl", "yes");
     opt("ytdl-raw-options", "ignore-config=,no-playlist=");
     // The format pair is filled in after yt-dlp lists the page. An empty
@@ -236,8 +530,12 @@ bool YoutubeMpvItem::ensureCore()
     opt("script-opts", optsUtf8.constData());
 
     const int initRc = mpv_initialize(mpv);
+    // initialize replaces KVision's logger. Put it back before any camera line
+    // can reach FFmpeg's logger. A failed start destroys the player, and that
+    // destroy puts FFmpeg's logger back again.
+    installKvisionFfmpegLog();
     if (initRc < 0) {
-        mpv_terminate_destroy(mpv);
+        destroyMpv(mpv);
         qInfo() << "[Player] YouTube player did not start.";
         return false;
     }
@@ -252,7 +550,7 @@ bool YoutubeMpvItem::ensureCore()
     QMutexLocker lock(&m_core->mutex);
     if (m_core->itemGone || !m_alive.load()) {
         lock.unlock();
-        mpv_terminate_destroy(mpv);
+        destroyMpv(mpv);
         return false;
     }
     m_core->mpv = mpv;
@@ -260,12 +558,68 @@ bool YoutubeMpvItem::ensureCore()
     applyVolume();
     applyMute();
     applyPause();
+    startPresenter();
     return true;
 }
 
 mpv_handle *YoutubeMpvItem::handle() const
 {
     return m_core ? m_core->mpv : nullptr;
+}
+
+void YoutubeMpvItem::rememberShareContext(QOpenGLContext *share)
+{
+    if (share)
+        m_shareContext.store(share);
+}
+
+void YoutubeMpvItem::startPresenter()
+{
+    if (!m_alive.load() || !m_core || m_presenterOn.load())
+        return;
+    QOpenGLContext *share = m_shareContext.load();
+    if (!share || !m_core->mpv)
+        return;
+    m_surface = new QOffscreenSurface;
+    m_surface->setFormat(share->format());
+    m_surface->create();
+    if (!m_surface->isValid()) {
+        delete m_surface;
+        m_surface = nullptr;
+        qInfo() << "[Player] YouTube picture did not open.";
+        return;
+    }
+    auto *presenter = new YoutubePresenter(m_core, share, m_surface, this);
+    {
+        QMutexLocker lock(&m_core->mutex);
+        if (m_core->itemGone || !m_alive.load() || m_core->presenter) {
+            lock.unlock();
+            delete presenter;
+            delete m_surface;
+            m_surface = nullptr;
+            return;
+        }
+        m_core->presenter = presenter;
+    }
+    m_presenterOn.store(true);
+    presenter->start();
+}
+
+void YoutubeMpvItem::stopPresenter()
+{
+    YoutubePresenter *presenter = nullptr;
+    if (m_core) {
+        QMutexLocker lock(&m_core->mutex);
+        presenter = m_core->presenter;
+        m_core->presenter = nullptr;
+    }
+    m_presenterOn.store(false);
+    if (presenter) {
+        presenter->stop();
+        delete presenter;
+    }
+    delete m_surface;
+    m_surface = nullptr;
 }
 
 void YoutubeMpvItem::applyVolume()
@@ -661,82 +1015,6 @@ void YoutubeMpvItem::onRenderUpdate()
     if (m_loggedHeight > 0)
         markFrame();
     update();
-}
-
-mpv_render_context *YoutubeMpvItem::initRenderGl(bool *owner)
-{
-    if (owner)
-        *owner = false;
-    if (!m_alive.load() || !m_core || !m_core->mpv)
-        return nullptr;
-    {
-        QMutexLocker lock(&m_core->mutex);
-        if (m_core->render)
-            return m_core->render;
-    }
-
-    mpv_opengl_init_params glParams;
-    glParams.get_proc_address = &getProc;
-    glParams.get_proc_address_ctx = nullptr;
-    // A display of our own. mpv uses it to open VAAPI, the same way vo=gpu
-    // uses the display of its own window. It has to outlive the picture.
-    Display *x11 = XOpenDisplay(nullptr);
-    mpv_render_param params[4];
-    int count = 0;
-    params[count++] = {MPV_RENDER_PARAM_API_TYPE, const_cast<char *>(MPV_RENDER_API_TYPE_OPENGL)};
-    params[count++] = {MPV_RENDER_PARAM_OPENGL_INIT_PARAMS, &glParams};
-    if (x11)
-        params[count++] = {MPV_RENDER_PARAM_X11_DISPLAY, x11};
-    params[count++] = {MPV_RENDER_PARAM_INVALID, nullptr};
-    mpv_render_context *ctx = nullptr;
-    const int renderRc = mpv_render_context_create(&ctx, m_core->mpv, params);
-    if (renderRc < 0 || !ctx) {
-        if (x11)
-            XCloseDisplay(x11);
-        qInfo() << "[Player] YouTube picture did not open.";
-        return nullptr;
-    }
-
-    QMutexLocker lock(&m_core->mutex);
-    if (!m_alive.load() || m_core->itemGone || m_core->render) {
-        lock.unlock();
-        mpv_render_context_free(ctx);
-        if (x11)
-            XCloseDisplay(x11);
-        if (m_core->render && owner)
-            *owner = false;
-        return m_core->render;
-    }
-    m_core->render = ctx;
-    m_core->x11 = x11;
-    lock.unlock();
-    if (owner)
-        *owner = true;
-    mpv_render_context_set_update_callback(ctx, &requestFrame, this);
-    QMetaObject::invokeMethod(this, "flushPending", Qt::QueuedConnection);
-    return ctx;
-}
-
-void YoutubeMpvItem::drawFrame(mpv_render_context *ctx, int fbo, int width, int height)
-{
-    if (!ctx || width <= 0 || height <= 0)
-        return;
-    mpv_opengl_fbo source;
-    source.fbo = fbo;
-    source.w = width;
-    source.h = height;
-    source.internal_format = 0;
-    int flip = 0;
-    // Do not block the render thread. The camera wall draws on this same thread.
-    int block = 0;
-    mpv_render_param params[] = {
-        {MPV_RENDER_PARAM_OPENGL_FBO, &source},
-        {MPV_RENDER_PARAM_FLIP_Y, &flip},
-        {MPV_RENDER_PARAM_BLOCK_FOR_TARGET_TIME, &block},
-        {MPV_RENDER_PARAM_INVALID, nullptr}
-    };
-    mpv_render_context_render(ctx, params);
-    mpv_render_context_report_swap(ctx);
 }
 
 
