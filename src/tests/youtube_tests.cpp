@@ -1,4 +1,13 @@
+#include "ffmpeglog.h"
 #include "youtube.h"
+extern "C" {
+#include <libavutil/log.h>
+}
+
+#include <fcntl.h>
+#include <unistd.h>
+
+#include <string>
 
 #include <gtest/gtest.h>
 
@@ -253,4 +262,57 @@ TEST(YouTube, InstalledYtDlpBeatsThePackageOnPath)
     EXPECT_EQ(youtubeYtdlProgram(user, false, installed, true, package), installed);
     EXPECT_EQ(youtubeYtdlProgram(user, false, installed, false, package), package);
     EXPECT_TRUE(youtubeYtdlProgram(QString(), false, QString(), false, QString()).isEmpty());
+}
+
+// FFmpeg's own logger is what remains after the YouTube player closes.
+// A quiet run must put KVision's logger back, or the console fills with decoder noise.
+TEST(FfmpegLog, QuietRunDropsLinesTheDefaultLoggerPrints)
+{
+    int pipes[2] = {-1, -1};
+    ASSERT_EQ(::pipe(pipes), 0);
+    const int saved = ::dup(STDERR_FILENO);
+    struct RestoreStderr {
+        int saved;
+        int readEnd;
+        ~RestoreStderr()
+        {
+            fflush(stderr);
+            if (saved >= 0) {
+                ::dup2(saved, STDERR_FILENO);
+                ::close(saved);
+            }
+            if (readEnd >= 0)
+                ::close(readEnd);
+        }
+    } restore{saved, pipes[0]};
+    ASSERT_GE(saved, 0);
+    ASSERT_EQ(::dup2(pipes[1], STDERR_FILENO), STDERR_FILENO);
+    ::close(pipes[1]);
+
+    av_log_set_callback(av_log_default_callback);
+    av_log(nullptr, AV_LOG_ERROR, "Cannot load %s\n", "libcuda.so.1");
+    installKvisionFfmpegLog();
+    av_log(nullptr, AV_LOG_ERROR, "Cannot load %s\n", "libcuda.so.1");
+    av_log(nullptr, AV_LOG_WARNING, "PPS id out of range: %d\n", 0);
+    av_log(nullptr, AV_LOG_ERROR, "hardware accelerator failed to decode picture\n");
+    fflush(stderr);
+    ::dup2(saved, STDERR_FILENO);
+    ::close(saved);
+    restore.saved = -1;
+
+    const int flags = ::fcntl(pipes[0], F_GETFL, 0);
+    ::fcntl(pipes[0], F_SETFL, flags | O_NONBLOCK);
+    std::string printed;
+    char buffer[512];
+    while (true) {
+        const ssize_t got = ::read(pipes[0], buffer, sizeof(buffer));
+        if (got <= 0)
+            break;
+        printed.append(buffer, static_cast<size_t>(got));
+    }
+
+    EXPECT_NE(printed.find("libcuda.so.1"), std::string::npos);
+    EXPECT_EQ(printed.find("libcuda.so.1"), printed.rfind("libcuda.so.1"));
+    EXPECT_EQ(printed.find("PPS id out of range"), std::string::npos);
+    EXPECT_EQ(printed.find("hardware accelerator failed"), std::string::npos);
 }

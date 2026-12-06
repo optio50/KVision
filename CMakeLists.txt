@@ -159,6 +159,7 @@ endif()
 
 set(PROJ_FILES
     src/main.cpp
+    src/ffmpeglog.cpp src/ffmpeglog.h
     src/tvguidecatalog.cpp src/tvguidecatalog.h
     src/youtubechannels.cpp src/youtubechannels.h
     src/youtuberesolve.cpp src/youtuberesolve.h
@@ -326,11 +327,12 @@ if(NOT ANDROID)
             src/tests/rtspaudiocompat_tests.cpp
             src/tests/tvguide_tests.cpp
             src/tests/youtube_tests.cpp
+            src/ffmpeglog.cpp
         )
         target_compile_definitions(kvision_tests PRIVATE
             KVISION_PLAYCTRL_SO="${CMAKE_SOURCE_DIR}/src/hikvision_sdk/lib/libPlayCtrl.so")
         target_include_directories(kvision_tests PRIVATE "${CMAKE_SOURCE_DIR}/src")
-        target_link_libraries(kvision_tests PRIVATE GTest::GTest GTest::Main Qt${QT_VERSION_MAJOR}::Core Qt${QT_VERSION_MAJOR}::Network)
+        target_link_libraries(kvision_tests PRIVATE GTest::GTest GTest::Main Qt${QT_VERSION_MAJOR}::Core Qt${QT_VERSION_MAJOR}::Network ${LIBAV_LIBRARIES})
         add_test(NAME kvision_tests COMMAND kvision_tests)
     endif()
 endif()

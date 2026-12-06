@@ -9,6 +9,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include "ffmpeglog.h"
 #include "tvguidecatalog.h"
 #include "youtubechannels.h"
 #include "youtuberesolve.h"
@@ -96,9 +97,6 @@ int qmlRegisterSingletonInstance(const char *uri, int versionMajor, int versionM
 #include "layoutbackups.h"
 #include "hikvisionsetupcheck.h"
 
-QFile *g_logFile = nullptr;
-QMutex g_logMutex;
-
 void initFileLogging() {
     QSettings settings(Context::config() ? Context::config()->fileName() : QSettings().fileName(), QSettings::IniFormat);
     if (settings.value("enableDiagnosticLogs", false).toBool()) {
@@ -116,62 +114,6 @@ void initFileLogging() {
                 g_logFile = nullptr;
             }
         }
-    }
-}
-
-const char *formatContextUrl(void *ptr)
-{
-    if (!ptr)
-        return nullptr;
-    const AVClass *cls = *static_cast<const AVClass *const *>(ptr);
-    if (!cls || !cls->class_name || std::strcmp(cls->class_name, "AVFormatContext") != 0)
-        return nullptr;
-    return static_cast<AVFormatContext *>(ptr)->url;
-}
-
-void custom_ffmpeg_log_callback(void* ptr, int level, const char* fmt, va_list vl)
-{
-    // A recorder announced AAC with a payload id that does not match its fmtp line.
-    // One bad packet is ignored. A camera that keeps failing is offered the repair once.
-    // The callback may be off the window thread.
-    // The demuxer context carries the camera address. The password in that address is not kept.
-    if (fmt && std::strstr(fmt, "Error parsing AU headers") != nullptr)
-        RtspAudioCompat::noteAuHeaderError(formatContextUrl(ptr));
-    bool diagnosticLogsEnabled = Context::enableLogs() || (g_logFile != nullptr);
-    if (!diagnosticLogsEnabled || level > AV_LOG_WARNING) {
-        return;
-    }
-
-    char message[1024];
-    vsnprintf(message, sizeof(message), fmt, vl);
-    QString msg = QString::fromUtf8(message).trimmed();
-    if (msg.isEmpty()) return;
-
-    if (msg.contains("PPS id out of range") ||
-        msg.contains("non-existing PPS 0 referenced") ||
-        msg.contains("no frame!") ||
-        msg.contains("Skipping invalid undecodable NALU") ||
-        msg.contains("reference picture missing during") ||
-        msg.contains("missing picture in access unit") ||
-        msg.contains("Could not find ref with POC") ||
-        msg.contains("Error constructing the frame RPS") ||
-        msg.contains("cabac_init_idc 32 overflow") ||
-        msg.contains("Missing reference picture") ||
-        msg.contains("Failed reading RTSP data: Immediate exit requested") ||
-        msg.contains("top block unavailable for requested intra mode") ||
-        msg.contains("error while decoding MB")) {
-        return;
-    }
-
-    if (g_logFile) {
-        QMutexLocker locker(&g_logMutex);
-        if (g_logFile->isOpen()) {
-            QTextStream out(g_logFile);
-            out << QDateTime::currentDateTime().toString("yyyy-MM-dd HH:mm:ss.zzz ") << "[FFmpeg] " << msg << "\n";
-            out.flush();
-        }
-    } else {
-        fprintf(stderr, "[FFmpeg] %s\n", qPrintable(msg));
     }
 }
 
@@ -406,7 +348,8 @@ int main(int argc, char *argv[])
         return runHeadlessEvents(argc, argv);
 
     qInstallMessageHandler(customMessageHandler);
-    av_log_set_callback(custom_ffmpeg_log_callback);
+    setKvisionFfmpegVerboseProbe([]() { return Context::enableLogs(); });
+    installKvisionFfmpegLog();
 #if QT_VERSION >= QT_VERSION_CHECK(5, 14, 0)
     QGuiApplication::setHighDpiScaleFactorRoundingPolicy(Qt::HighDpiScaleFactorRoundingPolicy::PassThrough);
 #endif
