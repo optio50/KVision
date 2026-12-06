@@ -1,4 +1,5 @@
 #include "hikvisionevents.h"
+#include "ptzsnapshot.h"
 #include "eventstream.h"
 #include "eventalert.h"
 #include "eventlog.h"
@@ -14,6 +15,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QDir>
+#include <QEvent>
 #include <QImage>
 #include <QFile>
 #include <QFileInfo>
@@ -64,6 +66,20 @@ bool reportIsLate(const QString &cameraTime)
 {
     return eventReportIsLate(cameraTime, QDateTime::currentDateTime());
 }
+
+// Posted ahead of ordinary window work, so the snapshot leaves before a stored event picture.
+class SnapshotRequestEvent : public QEvent
+{
+public:
+    static const Type typeId;
+    QString ip;
+    int cameraChannel = 0;
+    qint64 secs = 0;
+    QString kind;
+    SnapshotRequestEvent() : QEvent(typeId) {}
+};
+
+const QEvent::Type SnapshotRequestEvent::typeId = static_cast<QEvent::Type>(QEvent::registerEventType());
 }
 
 void EventParseWorker::ingest(const QString &ip, const QByteArray &chunk, qulonglong generation)
@@ -262,6 +278,12 @@ void HikvisionEvents::releaseForLog(const QString &ip)
 void HikvisionEvents::close(const QString &ip)
 {
     QMutexLocker lock(&m_mu);
+    for (int i = 0; i < m_storedPictures.size(); ) {
+        if (m_storedPictures.at(i).ip == ip)
+            m_storedPictures.removeAt(i);
+        else
+            ++i;
+    }
     Conn *c = m_conns.take(ip);
     lock.unlock();
     if (!c)
@@ -445,6 +467,11 @@ void HikvisionEvents::parseIncoming(const QString &ip, const QByteArray &chunk, 
     Conn meta;
     if (!loadSnap(ip, generation, &meta))
         return;
+    {
+        // Stored event pictures from this chunk wait until the chunk has posted its snapshots.
+        QMutexLocker lock(&m_mu);
+        ++m_storedHold;
+    }
     Conn &slot = m_parse[ip];
     if (slot.generation != generation) {
         slot = Conn();
@@ -528,15 +555,22 @@ void HikvisionEvents::parseIncoming(const QString &ip, const QByteArray &chunk, 
     }
     const QDateTime now = QDateTime::currentDateTime();
     for (const EventAlertSpan &span : spans) {
-        if (c->pendingValid && span.start > consumed)
-            judgePicture(c, c->buffer.mid(consumed, span.start - consumed)); // a picture that rode in before this event
-        c->pendingValid = false; // each event brings its own picture, or none
-        consumed = span.end;
         const QString body = span.body;
         const EventAlert alert = classifyEventAlert(body, m_wKinds, m_wTargets, m_wFrameMotion, now);
         const QString camTime = alert.cameraTime;
         const int camChannel = alert.channel;
-        if (!sourceAllowed(c, camChannel))
+        const bool allowed = sourceAllowed(c, camChannel);
+        // Post the parked snapshot before this event's line is written and before its picture is saved.
+        // The window sends that request before it fetches a picture the recorder is only storing.
+        if (allowed && alert.action == EventAlert::Smart && alert.active && !reportIsLate(camTime)) {
+            const QString earlyTarget = alert.target.isEmpty() ? QStringLiteral("other") : alert.target;
+            noteSiblingTarget(c, ip, camChannel, earlyTarget);
+        }
+        if (c->pendingValid && span.start > consumed)
+            judgePicture(c, c->buffer.mid(consumed, span.start - consumed)); // a picture that rode in before this event
+        c->pendingValid = false; // each event brings its own picture, or none
+        consumed = span.end;
+        if (!allowed)
             continue; // this camera's reports are taken from the other connection (the camera's own, or the recorder's)
         if (alert.action == EventAlert::Face) {
             handleFace(c, ip, body, camTime, camChannel);
@@ -554,8 +588,6 @@ void HikvisionEvents::parseIncoming(const QString &ip, const QByteArray &chunk, 
                 const QString t = alert.target.isEmpty() ? QStringLiteral("other") : alert.target;
                 logDetection(c, alert.target, alert.logKind, camTime, camChannel,
                              completeZoneWhere(ip, camChannel, alert.logKind, eventWhere(body))); // the log keeps every labelled report
-                if (!reportIsLate(camTime))
-                    noteSiblingTarget(c, ip, camChannel, t);
                 notePictureRect(c, body, camChannel, camTime, alert.logKind);
                 // The settings can switch kinds and targets off for the screen: no frame for those.
                 // A replayed report is still logged and its picture is still kept; it does not flash the tile.
@@ -653,6 +685,7 @@ void HikvisionEvents::parseIncoming(const QString &ip, const QByteArray &chunk, 
         c->facePicFrom = qMax(0, c->facePicFrom - consumed);
     }
     judgePicture(c, c->buffer);
+    releaseStoredPictures();
 }
 
 // A camera with face detection on sends "facedetection" while a face is in view, about once a second. The report names no box and
@@ -992,41 +1025,179 @@ void HikvisionEvents::fetchPicture(const QString &ip, const QUrl &url, const QSt
 {
     if (m_stopping.load())
         return;
-    if (QThread::currentThread() != thread()) {
-        QMetaObject::invokeMethod(this, [this, ip, url, address, lens, kind, secs, hasRect, rect]() {
-            fetchPicture(ip, url, address, lens, kind, secs, hasRect, rect);
-        }, Qt::QueuedConnection);
+    if (!rememberStoredPicture(ip, url, address, lens, kind, secs, hasRect, rect))
         return;
+    // While a chunk is being read, its snapshots are posted first and this picture stays queued.
+    bool held = false;
+    {
+        QMutexLocker lock(&m_mu);
+        held = m_storedHold > 0;
     }
+    if (!held)
+        releaseStoredPictures();
+}
+
+bool HikvisionEvents::rememberStoredPicture(const QString &ip, const QUrl &url, const QString &address, int lens, const QString &kind, qint64 secs, bool hasRect, const QRectF &rect)
+{
     QMutexLocker lock(&m_mu);
     Conn *c = m_conns.value(ip, nullptr);
-    if (!c || c->pictureRefused || c->pictureFetches >= 2 || address.isEmpty())
-        return;
+    if (!c || c->pictureRefused || address.isEmpty())
+        return false;
     if (LoginGuard::instance().isRefused(ip, c->user, c->pass)) {
         c->pictureRefused = true;
-        return;
+        return false;
     }
     // Only ever send the login to the device this connection belongs to.
     if (url.scheme() != QLatin1String("http") || url.host() != c->ip.section(QLatin1Char(':'), 0, 0).trimmed())
-        return;
+        return false;
     const QString dir = m_logDir;
     if (!dir.isEmpty() && QFile::exists(picturePath(QFileInfo(dir).absolutePath(), address, secs, lens, kind)))
-        return; // already have this one
-    ++c->pictureFetches;
-    const QString user = c->user;
-    const QString pass = c->pass;
-    lock.unlock();
+        return false; // already have this one
+    StoredPicture job;
+    job.ip = ip;
+    job.url = QString::fromUtf8(url.toEncoded());
+    job.address = address;
+    job.lens = lens;
+    job.kind = kind;
+    job.secs = secs;
+    job.hasRect = hasRect;
+    job.rect = rect;
+    m_storedPictures.append(job);
+    return true;
+}
+
+void HikvisionEvents::releaseStoredPictures()
+{
+    if (QThread::currentThread() != thread()) {
+        bool post = false;
+        {
+            QMutexLocker lock(&m_mu);
+            if (m_storedHold > 0)
+                --m_storedHold;
+            // A newer chunk is still reading, or this chunk stored nothing. Leave what is queued.
+            if (m_storedHold > 0 || m_storedPictures.isEmpty() || m_stopping.load())
+                return;
+            // The window runs this after the snapshot posted with the chunk. That snapshot is higher priority.
+            if (!m_storedReleasePosted) {
+                m_storedReleasePosted = true;
+                post = true;
+            }
+        }
+        if (post) {
+            QMetaObject::invokeMethod(this, [this]() { releaseStoredPictures(); }, Qt::QueuedConnection);
+        }
+        return;
+    }
+    {
+        QMutexLocker lock(&m_mu);
+        if (m_storedHold > 0) {
+            m_storedReleasePosted = false;
+            return;
+        }
+        m_storedReleasePosted = false;
+    }
+    pumpStoredPictures();
+}
+
+bool HikvisionEvents::snapshotIsWaiting(const QString &ip) const
+{
+    if (m_snapshotsPosted.value(ip) > 0)
+        return true;
+    const Conn *c = m_conns.value(ip, nullptr);
+    if (c && c->snapshotFetches > 0)
+        return true;
+    for (const SnapJob &job : m_snapQueue) {
+        if (job.ip == ip)
+            return true;
+    }
+    return false;
+}
+
+void HikvisionEvents::pumpStoredPictures()
+{
+    if (m_stopping.load())
+        return;
+    if (QThread::currentThread() != thread()) {
+        QMetaObject::invokeMethod(this, [this]() { pumpStoredPictures(); }, Qt::QueuedConnection);
+        return;
+    }
+    if (m_storedPump)
+        return;
+    m_storedPump = true;
+    while (!m_stopping.load()) {
+        StoredPicture job;
+        QString user, pass;
+        bool start = false;
+        {
+            QMutexLocker lock(&m_mu);
+            if (m_storedHold > 0)
+                break;
+            for (int i = 0; i < m_storedPictures.size(); ) {
+                const StoredPicture queued = m_storedPictures.at(i);
+                Conn *c = m_conns.value(queued.ip, nullptr);
+                if (!c || c->pictureRefused || queued.address.isEmpty()
+                        || LoginGuard::instance().isRefused(queued.ip, c->user, c->pass)) {
+                    if (c && LoginGuard::instance().isRefused(queued.ip, c->user, c->pass))
+                        c->pictureRefused = true;
+                    m_storedPictures.removeAt(i);
+                    continue;
+                }
+                const QUrl url = QUrl::fromEncoded(queued.url.toUtf8());
+                if (url.scheme() != QLatin1String("http") || url.host() != c->ip.section(QLatin1Char(':'), 0, 0).trimmed()) {
+                    m_storedPictures.removeAt(i);
+                    continue;
+                }
+                const QString dir = m_logDir;
+                if (!dir.isEmpty() && QFile::exists(picturePath(QFileInfo(dir).absolutePath(), queued.address, queued.secs, queued.lens, queued.kind))) {
+                    m_storedPictures.removeAt(i);
+                    continue;
+                }
+                const int stored = qMax(0, c->pictureFetches - c->snapshotFetches);
+                if (storedEventPictureWaits(snapshotIsWaiting(queued.ip), stored, kMaxPictureDownloads)) {
+                    ++i;
+                    continue;
+                }
+                m_storedPictures.removeAt(i);
+                ++c->pictureFetches;
+                job = queued;
+                user = c->user;
+                pass = c->pass;
+                start = true;
+                break;
+            }
+        }
+        if (!start)
+            break;
+        issueStoredPicture(job, user, pass);
+    }
+    m_storedPump = false;
+}
+
+void HikvisionEvents::issueStoredPicture(const StoredPicture &job, const QString &user, const QString &pass)
+{
+    const QUrl url = QUrl::fromEncoded(job.url.toUtf8());
     QNetworkRequest req(url);
     req.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("KVision"));
     QNetworkReply *reply = m_net->get(req);
     reply->setProperty("evUser", user);
     reply->setProperty("evPass", pass);
+    const QString ip = job.ip;
+    const QString address = job.address;
+    const int lens = job.lens;
+    const QString kind = job.kind;
+    const qint64 secs = job.secs;
+    const bool hasRect = job.hasRect;
+    const QRectF rect = job.rect;
     connect(reply, &QNetworkReply::finished, this, [this, ip, reply, address, lens, kind, secs, hasRect, rect]() {
         reply->deleteLater();
         // Unlock before this runs, so a tracking snapshot waiting on a free download can start.
         struct PumpLater {
             HikvisionEvents *self;
-            ~PumpLater() { self->pumpSnapshotQueue(); }
+            ~PumpLater()
+            {
+                self->pumpSnapshotQueue();
+                self->pumpStoredPictures();
+            }
         } later{this};
         QMutexLocker finishedLock(&m_mu);
         Conn *conn = m_conns.value(ip, nullptr);
@@ -1056,6 +1227,27 @@ void HikvisionEvents::fetchPicture(const QString &ip, const QUrl &url, const QSt
         savePicture(address, lens, kind, secs, jpeg);
         judgeJpeg(address, hasRect, rect, jpeg);
     });
+}
+
+void HikvisionEvents::customEvent(QEvent *event)
+{
+    if (event->type() != SnapshotRequestEvent::typeId) {
+        QObject::customEvent(event);
+        return;
+    }
+    const auto *req = static_cast<const SnapshotRequestEvent *>(event);
+    SnapJob job;
+    job.ip = req->ip;
+    job.cameraChannel = req->cameraChannel;
+    job.secs = req->secs;
+    job.kind = req->kind;
+    enqueueSnapshot(job);
+    QMutexLocker lock(&m_mu);
+    const int left = m_snapshotsPosted.value(job.ip) - 1;
+    if (left > 0)
+        m_snapshotsPosted[job.ip] = left;
+    else
+        m_snapshotsPosted.remove(job.ip);
 }
 
 QString HikvisionEvents::pictureKey(const QString &address, int lens)
@@ -2068,6 +2260,16 @@ namespace {
 constexpr qint64 kFollowStaleMs = 30000; // the lens stopped sending positions: the follow is over
 constexpr qint64 kSiblingFreshMs = 15000; // the other lens's target is only used this long
 constexpr qint64 kPtzMoveFreshMs = 5000;  // a position report this recent means the lens is moving
+
+QString parkedStillKey(const QString &ip, int channel, qint64 secs)
+{
+    return ip + QLatin1Char('#') + QString::number(channel) + QLatin1Char('#') + QString::number(secs);
+}
+
+QString parkedLensKey(const QString &ip, int channel)
+{
+    return ip + QLatin1Char('#') + QString::number(channel);
+}
 }
 
 void HikvisionEvents::noteSiblingTarget(Conn *slot, const QString &ip, int channel, const QString &target)
@@ -2086,8 +2288,18 @@ void HikvisionEvents::noteSiblingTarget(Conn *slot, const QString &ip, int chann
         // A target during the way home is not that. The other lens still sees it the whole way back.
         if (!f.returnSlew && !f.tracking && f.movedAt > f.parkedAt && now - f.movedAt <= kPtzMoveFreshMs)
             notePtzLeave(slot, ip, it.key(), true);
-        else
+        else {
+            // The wide lens has named a target and this lens is still parked. Ask for its still now, before
+            // the leave message. The Tracking line, written when the lens does leave, keeps that picture.
+            const bool parked = ptzLensIsParked(f.tracking, f.returnSlew, f.movedAt, f.parkedAt, now, kPtzMoveFreshMs);
+            if (ptzChannelGetsParkedStill(it.key(), channel)
+                && ptzWantParkedStill(parked, f.parkedShotAt, f.parkedAt, now, kSiblingFreshMs)) {
+                f.parkedShotAt = now;
+                f.parkedShotSecs = now / 1000;
+                takeSnapshot(ip, it.key(), f.parkedShotSecs, QStringLiteral("parked"));
+            }
             showFollow(slot, ip, it.key());
+        }
     }
 }
 
@@ -2154,6 +2366,20 @@ void HikvisionEvents::showFollow(Conn *slot, const QString &ip, int channel)
 
 void HikvisionEvents::logTracking(const QString &ip, const QString &target, int lensChannel)
 {
+    qint64 parkedShotAt = 0;
+    qint64 parkedShotSecs = 0;
+    qint64 parkedAt = 0;
+    if (m_worker && QThread::currentThread() == m_worker->thread()) {
+        const auto pit = m_parse.constFind(ip);
+        if (pit != m_parse.constEnd()) {
+            const auto fit = pit->follow.constFind(lensChannel);
+            if (fit != pit->follow.constEnd()) {
+                parkedShotAt = fit->parkedShotAt;
+                parkedShotSecs = fit->parkedShotSecs;
+                parkedAt = fit->parkedAt;
+            }
+        }
+    }
     QMutexLocker lock(&m_mu);
     Conn *c = m_conns.value(ip, nullptr);
     if (!c || c->recorderMode || lensChannel <= 0 || m_logDir.isEmpty())
@@ -2168,15 +2394,84 @@ void HikvisionEvents::logTracking(const QString &ip, const QString &target, int 
     const QDateTime start = QDateTime::currentDateTime();
     logDetection(c, target.isEmpty() ? QStringLiteral("other") : target, QStringLiteral("Tracking"),
                  start.toString(Qt::ISODate), lensChannel);
-    // Four snapshots: the first at once, then one a second apart. Each is named by the second it was asked for (the
-    // second of the log line, then the next ones), so a slow reply cannot make two of them share a name.
+    // Four snapshots. The first was asked for when the wide lens named the target, while this lens was parked,
+    // and is filed under the line's own second. The next three are one second apart. A missing parked still is
+    // asked for now. Each file is named by the second the log looks for, so a slow reply cannot make two share a name.
     const qint64 base = start.toSecsSinceEpoch();
-    for (int n = 0; n < 4; ++n) {
-        if (n == 0)
-            takeSnapshot(ip, lensChannel, base);
-        else
-            QTimer::singleShot(n * 1000, this, [this, ip, lensChannel, base, n]() { takeSnapshot(ip, lensChannel, base + n); });
+    const bool firstIsParked = ptzParkedStillCoversFirst(parkedShotAt, parkedAt, now, kSiblingFreshMs);
+    if (firstIsParked) {
+        Conn &slot = m_parse[ip];
+        Conn::LensFollow &follow = slot.follow[lensChannel];
+        follow.parkedShotAt = 0;
+        follow.parkedShotSecs = 0;
     }
+    lock.unlock();
+    if (firstIsParked)
+        claimParkedStill(ip, lensChannel, parkedShotSecs, base);
+    for (int n = 0; n < 4; ++n) {
+        if (n == 0) {
+            if (!firstIsParked)
+                takeSnapshot(ip, lensChannel, base);
+        } else {
+            QTimer::singleShot(n * 1000, this, [this, ip, lensChannel, base, n]() { takeSnapshot(ip, lensChannel, base + n); });
+        }
+    }
+}
+
+void HikvisionEvents::rememberParkedStill(const QString &ip, int channel, qint64 secs, const QString &address, int lens)
+{
+    QMutexLocker lock(&m_mu);
+    const QString key = parkedStillKey(ip, channel, secs);
+    const QString lensKey = parkedLensKey(ip, channel);
+    ParkedStill &still = m_parkedStills[key];
+    still.inFlight = true;
+    still.address = address;
+    still.lens = lens;
+    m_parkedLatest.insert(lensKey, secs);
+    const QString prefix = lensKey + QLatin1Char('#');
+    for (auto it = m_parkedStills.begin(); it != m_parkedStills.end(); ) {
+        if (it.key() != key && it.key().startsWith(prefix) && it->claimSecs == 0 && !it->inFlight)
+            it = m_parkedStills.erase(it);
+        else
+            ++it;
+    }
+}
+
+void HikvisionEvents::claimParkedStill(const QString &ip, int channel, qint64 askedSecs, qint64 lineSecs)
+{
+    if (QThread::currentThread() != thread()) {
+        QMetaObject::invokeMethod(this, [this, ip, channel, askedSecs, lineSecs]() {
+            claimParkedStill(ip, channel, askedSecs, lineSecs);
+        }, Qt::QueuedConnection);
+        return;
+    }
+    QByteArray jpeg;
+    QString address;
+    int lens = 0;
+    bool fallback = false;
+    {
+        QMutexLocker lock(&m_mu);
+        const QString key = parkedStillKey(ip, channel, askedSecs);
+        const auto it = m_parkedStills.find(key);
+        if (it == m_parkedStills.end() || (!it->inFlight && it->jpeg.size() < 1000)) {
+            fallback = true;
+        } else if (it->jpeg.size() >= 1000) {
+            jpeg = it->jpeg;
+            address = it->address;
+            lens = it->lens;
+            m_parkedStills.erase(it);
+        } else {
+            it->claimSecs = lineSecs;
+            if (!it->counted) {
+                ++m_trackingInFlight;
+                it->counted = true;
+            }
+        }
+    }
+    if (!jpeg.isEmpty())
+        savePicture(address, lens, QString(), lineSecs, jpeg);
+    else if (fallback)
+        takeSnapshot(ip, channel, lineSecs);
 }
 
 // A still picture of one lens of the camera, from the camera's own picture address (main stream of that channel,
@@ -2187,9 +2482,18 @@ void HikvisionEvents::takeSnapshot(const QString &ip, int cameraChannel, qint64 
     if (m_stopping.load())
         return;
     if (QThread::currentThread() != thread()) {
-        QMetaObject::invokeMethod(this, [this, ip, cameraChannel, secs, kind]() {
-            takeSnapshot(ip, cameraChannel, secs, kind);
-        }, Qt::QueuedConnection);
+        // Ahead of a stored event picture and other ordinary window work. The camera takes the frame when
+        // this request arrives, so it has to leave before those pictures are fetched.
+        {
+            QMutexLocker lock(&m_mu);
+            m_snapshotsPosted[ip] = m_snapshotsPosted.value(ip) + 1;
+        }
+        auto *req = new SnapshotRequestEvent;
+        req->ip = ip;
+        req->cameraChannel = cameraChannel;
+        req->secs = secs;
+        req->kind = kind;
+        QCoreApplication::postEvent(this, req, Qt::HighEventPriority);
         return;
     }
     SnapJob job;
@@ -2217,13 +2521,14 @@ void HikvisionEvents::enqueueSnapshot(const SnapJob &job)
             c->pictureRefused = true;
             return;
         }
-        // Another two pictures are already downloading. Wait for a free one. Dropping the request here is how a
-        // Tracking line was left with no snapshot: the wide lens had just saved its own pictures.
-        if (c->pictureFetches >= 2) {
+        // Two snapshots are already downloading. Wait for one of those. A picture the recorder is only
+        // storing does not count: that download can finish last. The parked still does not wait at all.
+        if (kvisionSnapshotWaits(c->snapshotFetches, kMaxPictureDownloads, ptzSnapshotKindIsParked(job.kind))) {
             m_snapQueue.append(job);
             return;
         }
         ++c->pictureFetches;
+        ++c->snapshotFetches;
         if (job.kind.isEmpty())
             ++m_trackingInFlight;
         user = c->user;
@@ -2233,8 +2538,11 @@ void HikvisionEvents::enqueueSnapshot(const SnapJob &job)
         lens = pictureLens(c, job.cameraChannel);
         start = true;
     }
-    if (start)
+    if (start) {
+        if (ptzSnapshotKindIsParked(job.kind))
+            rememberParkedStill(job.ip, job.cameraChannel, job.secs, address, lens);
         issueSnapshot(job, user, pass, port, address, lens);
+    }
 }
 
 void HikvisionEvents::issueSnapshot(const SnapJob &job, const QString &user, const QString &pass, int httpPort,
@@ -2262,13 +2570,18 @@ void HikvisionEvents::issueSnapshot(const SnapJob &job, const QString &user, con
         reply->deleteLater();
         const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
         const bool tracking = kind.isEmpty();
+        const bool parked = ptzSnapshotKindIsParked(kind);
         QByteArray jpeg;
         bool save = false;
+        qint64 parkedLine = 0;
+        bool parkedFallback = false;
         {
             QMutexLocker finishedLock(&m_mu);
             Conn *conn = m_conns.value(ip, nullptr);
             if (conn && conn->pictureFetches > 0)
                 --conn->pictureFetches;
+            if (conn && conn->snapshotFetches > 0)
+                --conn->snapshotFetches;
             if (tracking && m_trackingInFlight > 0)
                 --m_trackingInFlight;
             const bool authRefused = LoginGuard::isHttpAuthRefusal(status)
@@ -2288,12 +2601,12 @@ void HikvisionEvents::issueSnapshot(const SnapJob &job, const QString &user, con
                 qWarning() << "[Events]" << ip << "will not give a snapshot (HTTP 403). The login is still valid.";
                 warned = true;
             } else if (reply->error() != QNetworkReply::NoError) {
-                retry = tracking && tries < 1 && !m_stopping.load() && !(conn && conn->pictureRefused);
+                retry = (tracking || parked) && tries < 1 && !m_stopping.load() && !(conn && conn->pictureRefused);
             } else {
                 jpeg = reply->readAll();
                 if (jpeg.size() < 1000 || jpeg.left(3) != QByteArray("\xff\xd8\xff", 3)) {
                     jpeg.clear();
-                    retry = tracking && tries < 1 && !m_stopping.load();
+                    retry = (tracking || parked) && tries < 1 && !m_stopping.load();
                 } else {
                     save = true;
                 }
@@ -2307,14 +2620,50 @@ void HikvisionEvents::issueSnapshot(const SnapJob &job, const QString &user, con
                 again.secs = secs;
                 again.kind = kind;
                 again.tries = tries + 1;
-                m_snapQueue.append(again);
+                if (parked)
+                    m_snapQueue.prepend(again);
+                else
+                    m_snapQueue.append(again);
+            } else if (parked) {
+                // Filed under the Tracking line's second once that line exists. Until then it stays in memory, so a
+                // target that never makes the lens leave does not add a picture to the log.
+                const QString key = parkedStillKey(ip, cameraChannel, secs);
+                const auto it = m_parkedStills.find(key);
+                if (it != m_parkedStills.end()) {
+                    if (save && it->claimSecs > 0) {
+                        parkedLine = it->claimSecs;
+                        if (it->counted && m_trackingInFlight > 0)
+                            --m_trackingInFlight;
+                        m_parkedStills.erase(it);
+                    } else if (save && m_parkedLatest.value(parkedLensKey(ip, cameraChannel)) == secs) {
+                        it->inFlight = false;
+                        it->jpeg = jpeg;
+                        it->address = address;
+                        it->lens = lens;
+                        save = false;
+                    } else {
+                        if (it->claimSecs > 0) {
+                            parkedFallback = true;
+                            parkedLine = it->claimSecs;
+                        }
+                        if (it->counted && m_trackingInFlight > 0)
+                            --m_trackingInFlight;
+                        m_parkedStills.erase(it);
+                        save = false;
+                    }
+                }
             } else if (tracking && !save && !warned) {
                 qWarning() << "[Events]" << ip << "tracking snapshot was not saved (HTTP" << status << ").";
             }
         }
-        if (save)
+        if (parkedLine > 0 && save)
+            savePicture(address, lens, QString(), parkedLine, jpeg);
+        else if (parkedFallback)
+            takeSnapshot(ip, cameraChannel, parkedLine);
+        else if (save)
             savePicture(address, lens, kind, secs, jpeg);
         pumpSnapshotQueue();
+        pumpStoredPictures();
     });
 }
 
@@ -2341,12 +2690,13 @@ void HikvisionEvents::pumpSnapshotQueue()
                     m_snapQueue.removeAt(i);
                     continue;
                 }
-                if (c->pictureFetches >= 2) {
+                if (kvisionSnapshotWaits(c->snapshotFetches, kMaxPictureDownloads, ptzSnapshotKindIsParked(queued.kind))) {
                     ++i;
                     continue;
                 }
                 m_snapQueue.removeAt(i);
                 ++c->pictureFetches;
+                ++c->snapshotFetches;
                 if (queued.kind.isEmpty())
                     ++m_trackingInFlight;
                 job = queued;
@@ -2361,6 +2711,8 @@ void HikvisionEvents::pumpSnapshotQueue()
         }
         if (!start)
             break;
+        if (ptzSnapshotKindIsParked(job.kind))
+            rememberParkedStill(job.ip, job.cameraChannel, job.secs, address, lens);
         issueSnapshot(job, user, pass, port, address, lens);
     }
     m_snapshotPump = false;

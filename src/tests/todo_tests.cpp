@@ -11,6 +11,7 @@
 #include "settingsseal.h"
 #include "smartsearch.h"
 #include "spanauth.h"
+#include "ptzsnapshot.h"
 #include "talkauth.h"
 #include "timelineauth.h"
 
@@ -630,4 +631,54 @@ TEST(BackupNotice, FailedBatchLineEscapesTheCameraName)
     });
     EXPECT_TRUE(report.contains(QStringLiteral("<font color=\"#ff3333\">A&lt;B 10.0.0.5: no answer</font>")));
     EXPECT_FALSE(report.contains(QStringLiteral("A<B")));
+}
+
+TEST(PtzSnapshot, ParkedLensWantsOneStillWhenTheWideLensReports)
+{
+    const qint64 fresh = 15000;
+    const qint64 moveFresh = 5000;
+    const qint64 now = 100000;
+    EXPECT_TRUE(ptzLensIsParked(false, false, 0, 0, now, moveFresh));
+    EXPECT_TRUE(ptzChannelGetsParkedStill(1, 2));
+    EXPECT_FALSE(ptzChannelGetsParkedStill(2, 1));
+    EXPECT_TRUE(ptzWantParkedStill(true, 0, 0, now, fresh));
+    EXPECT_FALSE(ptzWantParkedStill(true, now - 2000, 0, now, fresh));
+}
+
+TEST(PtzSnapshot, WayHomeDoesNotTakeTheParkedStill)
+{
+    const qint64 moveFresh = 5000;
+    const qint64 now = 100000;
+    const qint64 parkedAt = now - 20000;
+    EXPECT_FALSE(ptzLensIsParked(false, true, now - 1000, parkedAt, now, moveFresh));
+    EXPECT_FALSE(ptzLensIsParked(false, true, 0, now - 1000, now, moveFresh));
+    EXPECT_FALSE(ptzWantParkedStill(false, 0, parkedAt, now, 15000));
+    EXPECT_TRUE(ptzLensIsParked(false, true, 0, now - 6000, now, moveFresh));
+}
+
+TEST(PtzSnapshot, ParkedStillFromThisStayCoversTheFirstPicture)
+{
+    const qint64 fresh = 15000;
+    const qint64 parkedAt = 50000;
+    const qint64 shotAt = 80000;
+    const qint64 now = 82000;
+    EXPECT_TRUE(ptzParkedStillCoversFirst(shotAt, parkedAt, now, fresh));
+    EXPECT_FALSE(ptzParkedStillCoversFirst(shotAt, shotAt + 1000, now, fresh));
+    EXPECT_FALSE(ptzParkedStillCoversFirst(now - 16000, parkedAt, now, fresh));
+    EXPECT_TRUE(ptzWantParkedStill(true, now - 16000, parkedAt, now, fresh));
+}
+
+TEST(PtzSnapshot, StoredPictureWaitsUntilTheSnapshotIsSent)
+{
+    EXPECT_TRUE(storedEventPictureWaits(true, 0, kMaxPictureDownloads));
+    EXPECT_TRUE(storedEventPictureWaits(false, kMaxPictureDownloads, kMaxPictureDownloads));
+    EXPECT_FALSE(storedEventPictureWaits(false, 1, kMaxPictureDownloads));
+}
+
+TEST(PtzSnapshot, SnapshotDoesNotWaitForAStoredPicture)
+{
+    EXPECT_FALSE(kvisionSnapshotWaits(0, kMaxPictureDownloads, false));
+    EXPECT_FALSE(kvisionSnapshotWaits(1, kMaxPictureDownloads, false));
+    EXPECT_TRUE(kvisionSnapshotWaits(kMaxPictureDownloads, kMaxPictureDownloads, false));
+    EXPECT_FALSE(kvisionSnapshotWaits(kMaxPictureDownloads, kMaxPictureDownloads, true));
 }

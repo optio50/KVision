@@ -1,6 +1,7 @@
 #ifndef HIKVISIONEVENTS_H
 #define HIKVISIONEVENTS_H
 
+#include <QByteArray>
 #include <QDateTime>
 #include <QHash>
 #include <QList>
@@ -84,11 +85,13 @@ public:
     // camera's own stream names its own channel, and this turns it into the right camera for the detection log.
     Q_INVOKABLE void setLensInfo(const QString &ip, const QString &json);
     // A PTZ lens has started to follow a target the other lens named (target is human, vehicle, animal or other).
-    // Writes a "Tracking" line to the detection log and keeps four snapshots of the PTZ lens (the first at once, then one a second apart), that the
-    // log window offers with that line. The event parser calls this, so the background logger records the follow while
-    // the window is closed. The line is written before the camera has answered, so a window that closes while those
-    // replies are still out waits for them. lensChannel is the camera's own channel of the PTZ lens. Only for a camera
-    // on its own connection; ignored if the same lens was logged in the last 10 seconds.
+    // Writes a "Tracking" line to the detection log and keeps four snapshots of the PTZ lens. The first is asked for
+    // when the other lens names a target, while this lens is still parked, and that picture is kept with the line.
+    // The other three are one second apart after the line. If that parked still is missing, the first is asked for
+    // with the line. The log window offers them with the line. The event parser calls this, so the background logger
+    // records the follow while the window is closed. The line is written before the camera has answered, so a window
+    // that closes while those replies are still out waits for them. lensChannel is the camera's own channel of the
+    // PTZ lens. Only for a camera on its own connection; ignored if the same lens was logged in the last 10 seconds.
     Q_INVOKABLE void logTracking(const QString &ip, const QString &target, int lensChannel);
 
     // Which kinds of report may show a frame and be logged. kinds is a comma list of: motion, line,
@@ -232,6 +235,7 @@ private:
         qint64 pendingSecs = 0;      // the event's time, which names the saved picture
         bool pictureRefused = false; // the recorder refused the login for a picture: never ask again this session
         int pictureFetches = 0;      // picture downloads in progress
+        int snapshotFetches = 0;     // of those, snapshots KVision asked the camera to take
         // A dual-lens PTZ follow, kept on the worker's copy of the connection. The moving lens leaves its park
         // preset, and the other lens has named a target. One Tracking line per follow. Not copied out of the worker.
         struct LensFollow {
@@ -243,6 +247,8 @@ private:
             bool returnSlew = false;
             QString siblingType;
             qint64 siblingAt = 0;
+            qint64 parkedShotAt = 0;   // when a still of this parked view was asked for (ms)
+            qint64 parkedShotSecs = 0; // the second that request was asked for, so the reply is filed with the Tracking line
         };
         QHash<int, LensFollow> follow; // this lens's own channel -> its follow
     };
@@ -299,14 +305,21 @@ private:
     void handleFaceCapture(Conn *c, const QString &ip, const FaceCaptureEvent &face);
     void takeFaceCapturePictures(Conn *c, int limit);
     void notePictureRect(Conn *c, const QString &body, int eventChannel, const QString &cameraTime, const QString &kind);
-    // A recorder sends a link to the picture instead of the picture. Downloads it with the connection's login
-    // (one try, and only from the connection's own address), then keeps and judges it like an attached one.
+    // A recorder sends a link to the picture instead of the picture. The picture is already stored, so it is
+    // fetched after a snapshot KVision asks the camera to take. One try, and only from the connection's own address.
     void fetchPicture(const QString &ip, const QUrl &url, const QString &address, int lens, const QString &kind, qint64 secs, bool hasRect, const QRectF &rect);
+    bool rememberStoredPicture(const QString &ip, const QUrl &url, const QString &address, int lens, const QString &kind, qint64 secs, bool hasRect, const QRectF &rect);
+    void releaseStoredPictures();
+    void pumpStoredPictures();
+    // Caller holds m_mu. True when a snapshot for this camera is downloading or waiting to.
+    bool snapshotIsWaiting(const QString &ip) const;
+    void customEvent(QEvent *event) override;
     void judgeJpeg(const QString &address, bool hasRect, const QRectF &rect, const QByteArray &jpeg);
     void savePicture(const QString &address, int lens, const QString &kind, qint64 secs, const QByteArray &jpeg);
     void takeSnapshot(const QString &ip, int cameraChannel, qint64 secs, const QString &kind = QString());
-    // A snapshot that could not be asked for yet (two picture downloads were already in progress). A tracking
+    // A snapshot that could not be asked for yet (two snapshot downloads were already in progress). A tracking
     // snapshot is queued, not dropped: the log line is already written, and it has to get its picture.
+    // A picture the recorder is only storing does not take this slot.
     struct SnapJob {
         QString ip;
         int cameraChannel = 0;
@@ -314,9 +327,33 @@ private:
         QString kind;
         int tries = 0;
     };
+    // A picture the recorder named with a link. Kept until the snapshot KVision asks for has been sent.
+    struct StoredPicture {
+        QString ip;
+        QString url;
+        QString address;
+        int lens = 0;
+        QString kind;
+        qint64 secs = 0;
+        bool hasRect = false;
+        QRectF rect;
+    };
+    // A still asked for while the PTZ lens is parked, held until the Tracking line claims it. Keyed by
+    // ip, the lens's own channel, and the second it was asked for. Not written to disk on its own.
+    struct ParkedStill {
+        QByteArray jpeg;
+        QString address;
+        int lens = 0;
+        qint64 claimSecs = 0; // the Tracking line's second, once that line is written
+        bool inFlight = false;
+        bool counted = false; // claimSecs was set while the download was still out, so quit waits for it
+    };
+    void rememberParkedStill(const QString &ip, int channel, qint64 secs, const QString &address, int lens);
+    void claimParkedStill(const QString &ip, int channel, qint64 askedSecs, qint64 lineSecs);
     void enqueueSnapshot(const SnapJob &job);
     void issueSnapshot(const SnapJob &job, const QString &user, const QString &pass, int httpPort,
                        const QString &address, int lens);
+    void issueStoredPicture(const StoredPicture &job, const QString &user, const QString &pass);
     void pumpSnapshotQueue();
     // Called as the process is leaving. Waits until tracking snapshots already asked for are on disk.
     void drainSnapshots();
@@ -351,6 +388,13 @@ private:
     QHash<QString, QPair<QString, qint64>> m_otherSeen; // "ip|channel|type" -> last state logged and when (ms)
     QHash<QString, qint64> m_lastTrack; // when a lens last logged a track (ms), to ignore a second tile of the same camera
     QList<SnapJob> m_snapQueue;
+    QHash<QString, int> m_snapshotsPosted; // a snapshot is posted to the window and has not been sent yet
+    QList<StoredPicture> m_storedPictures;
+    int m_storedHold = 0; // chunks still being read; their stored pictures wait until this is zero
+    bool m_storedReleasePosted = false;
+    bool m_storedPump = false;
+    QHash<QString, ParkedStill> m_parkedStills; // "ip#channel#secs" -> a parked still not yet filed with a line
+    QHash<QString, qint64> m_parkedLatest;      // "ip#channel" -> the second of the still this stay is waiting on
     int m_trackingInFlight = 0;     // tracking snapshot downloads whose JPEG is not saved yet
     qint64 m_snapshotsUntilMs = 0;  // the last tracking snapshot of a follow is asked for at this time
     bool m_snapshotPump = false;

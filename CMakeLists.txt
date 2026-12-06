@@ -195,7 +195,7 @@ set(PROJ_FILES
     src/hikvisiondownloader.cpp src/hikvisiondownloader.h
     src/hikvisiontalk.cpp src/hikvisiontalk.h src/talkaudio.h
     src/talkaacencoder.cpp src/talkaacencoder.h
-    src/hikvisionevents.cpp src/hikvisionevents.h
+    src/hikvisionevents.cpp src/hikvisionevents.h src/ptzsnapshot.h
     src/hikvisioneventlogger.cpp src/hikvisioneventlogger.h
     src/offlinerecorders.h
     src/eventservice.cpp src/eventservice.h
