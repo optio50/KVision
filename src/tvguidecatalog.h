@@ -53,6 +53,8 @@ private:
     QByteArray readCache() const;
     void storeCache(const QByteArray &body) const;
     void applyList(const QByteArray &body, int generation, const QString &networkError);
+    void requestChannelList(int generation, bool backup);
+    void requestLiveSchedule(int generation, bool backup);
     void requestAsset(int generation, const QString &channelId, const QString &assetId);
     void requestPlaylist(int generation, const QString &channelId, const QString &masterUrl);
     void finishPlay(int generation, const QString &channelId, const QString &playUrl, const QString &error);
@@ -79,6 +81,8 @@ private:
     int m_titleGen = 0;
     int m_wanProbe = 0;
     bool m_wanUp = false;
+    // 10006 until that list fails. The what's-on read uses this id.
+    QString m_guideListId = tvGuidePrimaryListId();
 };
 
 #endif // TVGUIDECATALOG_H

@@ -41,15 +41,8 @@ QNetworkRequest tvGuideRequest(const QUrl &url, bool androidClient)
     return request;
 }
 
-QUrl tvGuideListUrl()
-{
-    QUrl url(QStringLiteral("https://valencia-app-mds.xumo.com/v2/proxy/channels/list/10006.json"));
-    QUrlQuery query;
-    query.addQueryItem(QStringLiteral("geoId"), QStringLiteral("us"));
-    url.setQuery(query);
-    return url;
 }
-}
+
 
 TvGuideCatalog::TvGuideCatalog(QObject *parent)
     : QObject(parent)
@@ -261,11 +254,19 @@ void TvGuideCatalog::loadLiveSchedule()
         return;
 
     ++m_scheduleGen;
-    const int generation = m_scheduleGen;
-    QUrl url(QStringLiteral("https://android-tv-mds.xumo.com/v2/channels/list/10006/onnowandnext.json"));
-    QNetworkReply *reply = m_net.get(tvGuideRequest(url, true));
+    requestLiveSchedule(m_scheduleGen, m_guideListId == tvGuideBackupListId());
+}
+
+void TvGuideCatalog::requestLiveSchedule(int generation, bool backup)
+{
+    if (m_scheduleReply) {
+        m_scheduleReply->abort();
+        m_scheduleReply = nullptr;
+    }
+    const QString listId = backup ? tvGuideBackupListId() : tvGuidePrimaryListId();
+    QNetworkReply *reply = m_net.get(tvGuideRequest(tvGuideNowNextUrl(listId), true));
     m_scheduleReply = reply;
-    connect(reply, &QNetworkReply::finished, this, [this, reply, generation]() {
+    connect(reply, &QNetworkReply::finished, this, [this, reply, generation, backup, listId]() {
         if (m_scheduleReply == reply)
             m_scheduleReply = nullptr;
         reply->deleteLater();
@@ -273,15 +274,17 @@ void TvGuideCatalog::loadLiveSchedule()
             return;
         const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
         const QByteArray body = reply->read(kMaxGuideBytes + 1);
-        if (reply->error() != QNetworkReply::NoError || status >= 400 || body.size() > kMaxGuideBytes) {
+        const bool httpBad = reply->error() != QNetworkReply::NoError || status >= 400 || body.size() > kMaxGuideBytes;
+        const QJsonDocument doc = httpBad ? QJsonDocument() : QJsonDocument::fromJson(body);
+        if (httpBad || !doc.isObject()) {
+            if (!backup) {
+                requestLiveSchedule(generation, true);
+                return;
+            }
             emit liveScheduleReady(QStringLiteral("The live guide could not be read."));
             return;
         }
-        const QJsonDocument doc = QJsonDocument::fromJson(body);
-        if (!doc.isObject()) {
-            emit liveScheduleReady(QStringLiteral("The live guide could not be read."));
-            return;
-        }
+        m_guideListId = listId;
         m_slots = tvGuideNowAndNext(doc.object(), QDateTime::currentDateTimeUtc().toMSecsSinceEpoch());
         m_scheduleAt = QDateTime::currentDateTimeUtc();
         emit liveScheduleReady(m_slots.isEmpty() ? QStringLiteral("The live guide has no shows.") : QString());
@@ -378,9 +381,19 @@ void TvGuideCatalog::loadChannels(bool refresh)
         }
     }
 
-    QNetworkReply *reply = m_net.get(tvGuideRequest(tvGuideListUrl(), false));
+    requestChannelList(generation, false);
+}
+
+void TvGuideCatalog::requestChannelList(int generation, bool backup)
+{
+    if (m_listReply) {
+        m_listReply->abort();
+        m_listReply = nullptr;
+    }
+    const QString listId = backup ? tvGuideBackupListId() : tvGuidePrimaryListId();
+    QNetworkReply *reply = m_net.get(tvGuideRequest(tvGuideChannelListUrl(listId), false));
     m_listReply = reply;
-    connect(reply, &QNetworkReply::finished, this, [this, reply, generation]() {
+    connect(reply, &QNetworkReply::finished, this, [this, reply, generation, backup, listId]() {
         if (m_listReply == reply)
             m_listReply = nullptr;
         reply->deleteLater();
@@ -388,20 +401,25 @@ void TvGuideCatalog::loadChannels(bool refresh)
             return;
         const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
         const QByteArray body = reply->readAll();
-        if (reply->error() != QNetworkReply::NoError || status >= 400 || body.size() > kMaxGuideBytes) {
-            const QByteArray cached = readCache();
-            const TvGuideList stale = parseTvGuideList(cached);
-            if (stale.ok && !stale.channels.isEmpty()) {
-                applyList(cached, generation, QString());
-                return;
-            }
-            applyList(QByteArray(), generation, QStringLiteral("The TV guide could not be read."));
+        const bool httpBad = reply->error() != QNetworkReply::NoError || status >= 400 || body.size() > kMaxGuideBytes;
+        const TvGuideList parsed = httpBad ? TvGuideList() : parseTvGuideList(body);
+        if (!httpBad && parsed.ok && !parsed.channels.isEmpty()) {
+            m_guideListId = listId;
+            storeCache(body);
+            applyList(body, generation, QString());
             return;
         }
-        const TvGuideList parsed = parseTvGuideList(body);
-        if (parsed.ok && !parsed.channels.isEmpty())
-            storeCache(body);
-        applyList(body, generation, QStringLiteral("The TV guide could not be read."));
+        if (!backup) {
+            requestChannelList(generation, true);
+            return;
+        }
+        const QByteArray cached = readCache();
+        const TvGuideList stale = parseTvGuideList(cached);
+        if (stale.ok && !stale.channels.isEmpty()) {
+            applyList(cached, generation, QString());
+            return;
+        }
+        applyList(QByteArray(), generation, QStringLiteral("The TV guide could not be read."));
     });
 }
 

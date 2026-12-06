@@ -12,6 +12,7 @@
 #include <QString>
 #include <QStringList>
 #include <QUrl>
+#include <QUrlQuery>
 #include <QUuid>
 #include <QVector>
 #include <algorithm>
@@ -361,6 +362,35 @@ inline QHash<QString, TvGuideSlot> tvGuideNowAndNext(const QJsonObject &root, qi
             guideSlots.insert(it.key(), slot);
     }
     return guideSlots;
+}
+
+// Watch TV asks for list 10006. List 10032 is the same live catalog and is used
+// only after 10006 fails.
+inline QString tvGuidePrimaryListId()
+{
+    return QStringLiteral("10006");
+}
+
+inline QString tvGuideBackupListId()
+{
+    return QStringLiteral("10032");
+}
+
+inline QUrl tvGuideChannelListUrl(const QString &listId)
+{
+    if (listId == tvGuideBackupListId())
+        return QUrl(QStringLiteral("https://android-tv-mds.xumo.com/v2/channels/list/10032.json"));
+    QUrl url(QStringLiteral("https://valencia-app-mds.xumo.com/v2/proxy/channels/list/10006.json"));
+    QUrlQuery query;
+    query.addQueryItem(QStringLiteral("geoId"), QStringLiteral("us"));
+    url.setQuery(query);
+    return url;
+}
+
+inline QUrl tvGuideNowNextUrl(const QString &listId)
+{
+    const QString id = (listId == tvGuideBackupListId()) ? listId : tvGuidePrimaryListId();
+    return QUrl(QStringLiteral("https://android-tv-mds.xumo.com/v2/channels/list/%1/onnowandnext.json").arg(id));
 }
 
 // The guide leaves bracket words in the play address. They are filled in when

@@ -16,6 +16,7 @@ All notable changes to this project will be documented in this file.
 * **Watch TV has a live guide.** Live, at the top of the groups, fills the layout with every channel and what is on now and next. Picking a channel plays it and returns the tile to the size it was. Back does the same without playing.
 
 ### Changed
+* **Watch TV tries list 10032 when list 10006 cannot be read.** The usual list stays 10006. A failed read, or an answer with no live channels, asks for 10032 before the saved copy. The what's-on row follows the list that answered.
 * **Watch TV asks for one lighter picture.** A channel offers several picture sizes, and the tile was downloading every size at once. It now uses one size of about two megabits.
 * **Watch TV stays out of the menu without an internet connection.** The row is shown when a public reachability check answers. Cameras on the local network keep their own menu. A tile that is already showing a channel still offers Close TV.
 * **Watch TV has its own volume.** A muted camera stays muted. The channel starts at half volume, with the volume bar on the channel bar in front of the picture. That bar hides after about five seconds. Moving the pointer over the picture brings it back.

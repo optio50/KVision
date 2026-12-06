@@ -52,6 +52,20 @@ TEST(TvGuide, ListKeepsLiveChannelsAndSkipsLockedOnes)
     EXPECT_EQ(categories.at(2), QStringLiteral("Gardening"));
 }
 
+TEST(TvGuide, BackupListIsUsedOnlyAfterThePrimary)
+{
+    const QUrl primary = tvGuideChannelListUrl(tvGuidePrimaryListId());
+    const QUrl backup = tvGuideChannelListUrl(tvGuideBackupListId());
+    EXPECT_TRUE(primary.toString().contains(QStringLiteral("/10006.json")));
+    EXPECT_TRUE(primary.toString().contains(QStringLiteral("geoId=us")));
+    EXPECT_FALSE(primary.toString().contains(QStringLiteral("10032")));
+    EXPECT_EQ(backup.toString(),
+              QStringLiteral("https://android-tv-mds.xumo.com/v2/channels/list/10032.json"));
+    EXPECT_TRUE(tvGuideNowNextUrl(tvGuidePrimaryListId()).toString().contains(QStringLiteral("/10006/")));
+    EXPECT_TRUE(tvGuideNowNextUrl(tvGuideBackupListId()).toString().contains(QStringLiteral("/10032/")));
+    EXPECT_TRUE(tvGuideNowNextUrl(QStringLiteral("nope")).toString().contains(QStringLiteral("/10006/")));
+}
+
 TEST(TvGuide, EmptyAndBrokenGuidesDoNotCountAsRead)
 {
     EXPECT_FALSE(parseTvGuideList(QByteArrayLiteral("[]")).ok);
