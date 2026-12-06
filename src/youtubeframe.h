@@ -1,5 +1,43 @@
 #pragma once
 
+#include <cstring>
+
+// How the YouTube tile decodes.
+// xcb opens an X11 display and uses VAAPI in that context.
+// wayland opens no display. A Wayland display makes libva crash while asking
+// the compositor for a DRM device. vaapi-copy still uses the graphics chip
+// and uploads a normal frame. The frame is drawn into the tile on the window
+// thread. A second framebuffer samples black or as a grid on that GL.
+// Any other window system stays in software and uses the picture thread.
+enum class YoutubePicturePath { Software, X11, WaylandCopy };
+
+inline YoutubePicturePath youtubePicturePath(const char *platform)
+{
+    if (!platform || !platform[0])
+        return YoutubePicturePath::Software;
+    if (std::strcmp(platform, "xcb") == 0)
+        return YoutubePicturePath::X11;
+    if (std::strcmp(platform, "wayland") == 0)
+        return YoutubePicturePath::WaylandCopy;
+    return YoutubePicturePath::Software;
+}
+
+inline const char *youtubeHwdecName(YoutubePicturePath path)
+{
+    if (path == YoutubePicturePath::X11)
+        return "vaapi";
+    if (path == YoutubePicturePath::WaylandCopy)
+        return "vaapi-copy";
+    return "no";
+}
+
+// Wayland draws into the tile. X11 keeps a picture thread so the wait for the
+// next frame does not hold the cameras.
+inline bool youtubeDrawsIntoTheTile(YoutubePicturePath path)
+{
+    return path == YoutubePicturePath::WaylandCopy;
+}
+
 // Two pictures. The wall copies the one that is finished. mpv draws into the other.
 // Publishing swaps them, so the wall never copies the picture mpv is about to draw.
 struct YoutubeFrameSlots {

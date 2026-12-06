@@ -276,6 +276,21 @@ TEST(YouTube, ACopyIsShownOnlyAtTheTileSize)
     EXPECT_FALSE(youtubePictureMatchesTile(8, 8, 8, 8));
 }
 
+TEST(YouTube, ThePictureDisplayFollowsTheWindowSystem)
+{
+    EXPECT_EQ(youtubePicturePath("xcb"), YoutubePicturePath::X11);
+    EXPECT_STREQ(youtubeHwdecName(YoutubePicturePath::X11), "vaapi");
+    EXPECT_EQ(youtubePicturePath("wayland"), YoutubePicturePath::WaylandCopy);
+    EXPECT_TRUE(youtubeDrawsIntoTheTile(YoutubePicturePath::WaylandCopy));
+    EXPECT_FALSE(youtubeDrawsIntoTheTile(YoutubePicturePath::X11));
+    EXPECT_FALSE(youtubeDrawsIntoTheTile(YoutubePicturePath::Software));
+    EXPECT_STREQ(youtubeHwdecName(YoutubePicturePath::WaylandCopy), "vaapi-copy");
+    EXPECT_EQ(youtubePicturePath("windows"), YoutubePicturePath::Software);
+    EXPECT_EQ(youtubePicturePath(""), YoutubePicturePath::Software);
+    EXPECT_EQ(youtubePicturePath(nullptr), YoutubePicturePath::Software);
+    EXPECT_STREQ(youtubeHwdecName(YoutubePicturePath::Software), "no");
+}
+
 TEST(YouTube, InstalledYtDlpBeatsThePackageOnPath)
 {
     const QString user = QStringLiteral("/home/user/.local/bin/yt-dlp");

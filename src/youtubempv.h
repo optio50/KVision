@@ -18,8 +18,9 @@ class YoutubePresenter;
 struct mpv_handle;
 struct mpv_render_context;
 
-// YouTube only. mpv draws the picture on its own thread and waits for each frame there.
-// The wall copies the finished picture into this tile, so the cameras keep drawing.
+// YouTube only. On X11, mpv draws on its own thread and the wall copies the finished
+// picture, so the cameras keep drawing. On Wayland, mpv draws into this tile on the
+// window thread and does not wait there.
 // Cameras do not construct it for playback. The watch page is given to mpv. A signed
 // media address is never stored here and is never written to the log.
 class YoutubeMpvItem : public QQuickFramebufferObject

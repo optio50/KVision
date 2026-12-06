@@ -167,7 +167,16 @@ private:
         }
         if (!mpv)
             return false;
-        Display *x11 = XOpenDisplay(nullptr);
+        // VAAPI on X11 needs the display this process opens. A Wayland display
+        // makes libva crash while asking the compositor for a DRM device, so
+        // that session passes no display and copies a VAAPI frame instead.
+        const QByteArray platform = QGuiApplication::platformName().toUtf8();
+        const YoutubePicturePath path = youtubePicturePath(platform.constData());
+        if (path != YoutubePicturePath::X11)
+            mpv_set_property_string(mpv, "hwdec", youtubeHwdecName(path));
+        Display *x11 = nullptr;
+        if (path == YoutubePicturePath::X11)
+            x11 = XOpenDisplay(nullptr);
         mpv_opengl_init_params glParams;
         glParams.get_proc_address = &getProc;
         glParams.get_proc_address_ctx = nullptr;
@@ -327,10 +336,24 @@ public:
         , m_core(item ? item->core() : QSharedPointer<YoutubeMpvItem::Core>())
         , m_window(item ? item->window() : nullptr)
     {
+        const QByteArray platform = QGuiApplication::platformName().toUtf8();
+        m_direct = youtubeDrawsIntoTheTile(youtubePicturePath(platform.constData()));
     }
 
     ~YoutubeMpvRenderer() override
     {
+        if (m_direct && m_core) {
+            mpv_render_context *ctx = nullptr;
+            {
+                QMutexLocker lock(&m_core->mutex);
+                ctx = m_core->render;
+                m_core->render = nullptr;
+            }
+            if (ctx) {
+                mpv_render_context_set_update_callback(ctx, nullptr, nullptr);
+                mpv_render_context_free(ctx);
+            }
+        }
         if (m_blitter.isCreated())
             m_blitter.destroy();
         mpv_handle *leftover = nullptr;
@@ -356,6 +379,10 @@ public:
     {
         if (!m_window && m_item)
             m_window = m_item->window();
+        if (m_direct) {
+            renderInTile();
+            return;
+        }
         if (m_item && !m_item->hasPresenter() && !m_startQueued) {
             m_startQueued = true;
             m_item->rememberShareContext(QOpenGLContext::currentContext());
@@ -421,11 +448,146 @@ public:
     }
 
 private:
+    static void wakeTile(void *self)
+    {
+        auto *renderer = static_cast<YoutubeMpvRenderer *>(self);
+        if (!renderer->m_item)
+            return;
+        QMetaObject::invokeMethod(renderer->m_item, "onRenderUpdate", Qt::QueuedConnection);
+    }
+
+    bool openTile()
+    {
+        if (!m_core)
+            return false;
+        mpv_handle *mpv = nullptr;
+        {
+            QMutexLocker lock(&m_core->mutex);
+            if (m_core->render)
+                return true;
+            mpv = m_core->mpv;
+        }
+        if (!mpv)
+            return false;
+        // No Wayland display. This compositor crashes libva when one is passed.
+        // vaapi-copy uploads a normal frame into this tile.
+        mpv_set_property_string(mpv, "hwdec", youtubeHwdecName(YoutubePicturePath::WaylandCopy));
+        mpv_opengl_init_params glParams;
+        glParams.get_proc_address = &getProc;
+        glParams.get_proc_address_ctx = nullptr;
+        mpv_render_param params[] = {
+            {MPV_RENDER_PARAM_API_TYPE, const_cast<char *>(MPV_RENDER_API_TYPE_OPENGL)},
+            {MPV_RENDER_PARAM_OPENGL_INIT_PARAMS, &glParams},
+            {MPV_RENDER_PARAM_INVALID, nullptr}
+        };
+        mpv_render_context *ctx = nullptr;
+        if (mpv_render_context_create(&ctx, mpv, params) < 0 || !ctx) {
+            qInfo() << "[Player] YouTube picture did not open.";
+            return false;
+        }
+        bool kept = false;
+        {
+            QMutexLocker lock(&m_core->mutex);
+            if (m_core->render || m_core->itemGone) {
+                kept = m_core->render != nullptr;
+                lock.unlock();
+                mpv_render_context_free(ctx);
+                return kept;
+            }
+            m_core->render = ctx;
+        }
+        mpv_render_context_set_update_callback(ctx, &YoutubeMpvRenderer::wakeTile, this);
+        if (m_window) {
+            m_window->setPersistentOpenGLContext(true);
+            m_window->setPersistentSceneGraph(true);
+        }
+        return true;
+    }
+
+    void renderInTile()
+    {
+        QOpenGLFramebufferObject *fbo = framebufferObject();
+        if (!fbo || !m_core)
+            return;
+        if (!m_opened) {
+            if (!openTile())
+                return;
+            m_opened = true;
+            if (m_item)
+                QMetaObject::invokeMethod(m_item, "flushPending", Qt::QueuedConnection);
+        }
+        mpv_render_context *ctx = nullptr;
+        {
+            QMutexLocker lock(&m_core->mutex);
+            ctx = m_core->render;
+        }
+        if (!ctx)
+            return;
+        // mpv changes GL state. Put the window back before and after so the
+        // cameras are not left with that state. Do not wait for the frame
+        // time: this thread is also drawing the cameras.
+        if (m_window)
+            m_window->resetOpenGLState();
+        mpv_opengl_fbo source;
+        source.fbo = static_cast<int>(fbo->handle());
+        source.w = fbo->width();
+        source.h = fbo->height();
+        source.internal_format = 0;
+        int flip = 0;
+        int block = 0;
+        mpv_render_param params[] = {
+            {MPV_RENDER_PARAM_OPENGL_FBO, &source},
+            {MPV_RENDER_PARAM_FLIP_Y, &flip},
+            {MPV_RENDER_PARAM_BLOCK_FOR_TARGET_TIME, &block},
+            {MPV_RENDER_PARAM_INVALID, nullptr}
+        };
+        mpv_render_context_render(ctx, params);
+        mpv_render_context_report_swap(ctx);
+        // The scene graph blends this texture. A solid alpha makes that blend a copy.
+        fbo->bind();
+        if (QOpenGLContext *current = QOpenGLContext::currentContext()) {
+            if (QOpenGLFunctions *fns = current->functions()) {
+                fns->glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_TRUE);
+                fns->glClearColor(0.f, 0.f, 0.f, 1.f);
+                fns->glClear(GL_COLOR_BUFFER_BIT);
+                fns->glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+                // llvmpipe samples this tile as black until a finished draw is read.
+                // The first draw is empty. Reading only that one leaves the tile
+                // black, and the picture never lands unless those empty draws
+                // were read. Read one pixel from each draw until a pixel is not
+                // black, then stop. Two extra draws at the start make sure the
+                // empty ones are read. Later frames are not read.
+                if (source.fbo != 0 && m_flushedFbo != source.fbo) {
+                    if (m_probeFbo != source.fbo) {
+                        m_probeFbo = source.fbo;
+                        m_probes = 0;
+                    }
+                    ++m_probes;
+                    unsigned char px[4] = {};
+                    fns->glReadPixels(source.w / 2, source.h / 2, 1, 1,
+                                      GL_RGBA, GL_UNSIGNED_BYTE, px);
+                    const bool lit = px[0] > 16 || px[1] > 16 || px[2] > 16;
+                    if (lit || m_probes >= 45)
+                        m_flushedFbo = source.fbo;
+                    else if (m_probes < 3 && m_item)
+                        QMetaObject::invokeMethod(m_item, "update", Qt::QueuedConnection);
+                }
+            }
+        }
+        if (m_window)
+            m_window->resetOpenGLState();
+    }
+
     QPointer<YoutubeMpvItem> m_item;
     QSharedPointer<YoutubeMpvItem::Core> m_core;
     QPointer<QQuickWindow> m_window;
     QOpenGLTextureBlitter m_blitter;
     bool m_startQueued = false;
+    bool m_direct = false;
+    bool m_opened = false;
+    int m_flushedFbo = -1;
+    int m_probeFbo = 0;
+    int m_probes = 0;
 };
 
 YoutubeMpvItem::YoutubeMpvItem(QQuickItem *parent)
@@ -502,10 +664,11 @@ bool YoutubeMpvItem::ensureCore()
     opt("quiet", "yes");
     opt("msg-level", "all=no");
     // libmpv is the gpu renderer aimed at this tile. vo=gpu would open its own
-    // window. hwdec=vaapi is the terminal's decoder. It needs the X11 display
-    // passed when the picture is created.
+    // window. X11 decodes with VAAPI on the picture thread and passes its
+    // display. Wayland decodes with vaapi-copy and draws into this tile.
     opt("vo", "libmpv");
-    opt("hwdec", "vaapi");
+    const QByteArray platform = QGuiApplication::platformName().toUtf8();
+    opt("hwdec", youtubeHwdecName(youtubePicturePath(platform.constData())));
     opt("idle", "yes");
     opt("force-window", "no");
     opt("keep-open", "yes");
@@ -576,6 +739,11 @@ void YoutubeMpvItem::rememberShareContext(QOpenGLContext *share)
 void YoutubeMpvItem::startPresenter()
 {
     if (!m_alive.load() || !m_core || m_presenterOn.load())
+        return;
+    // Wayland draws into the tile on the window thread. A picture thread there
+    // samples black, or as a grid, and the pixel read that fixed it was choppy.
+    const QByteArray platform = QGuiApplication::platformName().toUtf8();
+    if (youtubeDrawsIntoTheTile(youtubePicturePath(platform.constData())))
         return;
     QOpenGLContext *share = m_shareContext.load();
     if (!share || !m_core->mpv)
