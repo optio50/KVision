@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [3.11.0] - 6 Dec 2026
+
 ### Added
 * **One camera's event can ask other cameras for a picture, a warning sound, or a flashing light.** Settings, Detection, "Picture from another camera." Each row names the camera that detects and the events that count. Smart motion names a person, vehicle, or animal. Plain motion does not. Plain motion asks the other camera even when it is not written to the detection log, and it does not add a Detection events line. The event list stays open while several events are ticked. Choose cameras opens one window: Snapshot, Audio alarm, and Flashing alarm are separate ticks on each camera. A picture opens from the detecting camera's line in Detection events, and the caption names the camera that took it. One picture per visit. No rows means nothing is asked. The background logger uses the same rows while KVision is closed.
 * **A YouTube video can be paused and skipped.** The bar on the picture has play and pause, a ten-second back and forward, and a line you can click to move through the video. A live channel has play and pause. The size buttons are Low, Med, and High, and it starts at Med.

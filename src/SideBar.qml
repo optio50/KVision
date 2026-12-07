@@ -259,6 +259,17 @@ FocusScope {
 
     property var changelogData: [
         {
+            version: "v3.11.0",
+            date: "6 Dec 2026",
+            changes: [
+                qsTr("One camera's event can ask other cameras for a picture, a warning sound, or a flashing light. Plain motion can do this without a detection-log line."),
+                qsTr("YouTube plays in a tile, with pause and skip, a videos list, and a picture on Wayland."),
+                qsTr("Watch TV can play on one tile. Live shows what is on now and next."),
+                qsTr("Live pictures and archive playback can decode on the graphics chip."),
+                qsTr("Open camera web UI leaves the browser running after KVision closes.")
+            ]
+        },
+        {
             version: "v3.10.0",
             date: "28 Nov 2026",
             changes: [
