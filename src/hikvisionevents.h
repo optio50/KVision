@@ -22,6 +22,7 @@
 #include <atomic>
 
 #include "eventalert.h"
+#include "picturerules.h"
 
 class QNetworkAccessManager;
 class QNetworkReply;
@@ -107,6 +108,11 @@ public:
     // and three seconds later, and only while that same visit is still being reported. Off until switched on. The
     // tile's "Face detection" tick does not change this.
     Q_INVOKABLE void setFacePicture(bool save);
+    // Rows from Settings: when one camera reports a ticked event, ask another camera for one picture.
+    // JSON [{"from":"recorder#channel","to":["recorder#channel"],"audio":[],"flash":[],"kinds":["Line crossing"]}].
+    // An older row stores "to" as one camera. Empty asks for nothing.
+    // The window and the background logger both call this with the same saved list.
+    Q_INVOKABLE void setPictureRules(const QString &json);
     // Where each camera behind a recorder gets its reports from. overridesJson is {"<recorderIp>#<channel>": "camera" | "recorder"};
     // a camera not in it uses defaultSource. A camera's own connection and the recorder's connection both carry its reports, so
     // each ignores the cameras that are meant to come from the other, and nothing is logged twice. A camera that is its own
@@ -277,8 +283,9 @@ private:
     void notePtzLeave(Conn *slot, const QString &ip, int channel, bool leave);
     void notePtzMoved(Conn *slot, const QString &ip, int channel);
     void showFollow(Conn *slot, const QString &ip, int channel);
+    // ruleKind is the picture-rule tick when it is not the log word. The ask still runs when the line is not written.
     void logDetection(const Conn *c, const QString &target, const QString &kind, const QString &cameraTime, int eventChannel,
-                      const QString &where = QString());
+                      const QString &where = QString(), const QString &ruleKind = QString());
     // What the camera said about where a smart event happened: "box x/y/w/h zone N poly x/y/x/y/..." (all 0..1 of the picture),
     // the last item of a log line. Empty when the event names nothing. The alert often stops at four corners;
     // completeZoneWhere puts the rest of the saved rule on the line when it has been read.
@@ -317,6 +324,18 @@ private:
     void judgeJpeg(const QString &address, bool hasRect, const QRectF &rect, const QByteArray &jpeg);
     void savePicture(const QString &address, int lens, const QString &kind, qint64 secs, const QByteArray &jpeg);
     void takeSnapshot(const QString &ip, int cameraChannel, qint64 secs, const QString &kind = QString());
+    // After a detection line is written. A matching rule asks the other camera once per visit.
+    void maybeAskPicture(const Conn *c, const QString &kind, const QString &cameraTime, int eventChannel);
+    QString eventPictureKey(const Conn *c, int eventChannel) const;
+    void enqueueAsked(const QString &targetKey, qint64 secs, const QString &sourceKey, const QString &sourceKind);
+    // The camera's own warning sound, or its flashing light. The light is the right-click command. One try.
+    void triggerCameraAlarm(const QString &ip, int httpPort, const QString &user, const QString &pass, bool audio);
+    // Caller holds m_mu. The open connections a rule can ask for a picture.
+    QVector<PictureConn> pictureConns() const;
+    // A posted snapshot has been handed to the queue, or sent. Clears the "waiting" mark for that camera.
+    void noteSnapshotDelivered(const QString &ip);
+    void rememberAskedPicture(const QString &address, int lens, qint64 secs, const QString &fileKind,
+                              const QString &sourceKey, const QString &sourceKind, const QString &name);
     // A snapshot that could not be asked for yet (two snapshot downloads were already in progress). A tracking
     // snapshot is queued, not dropped: the log line is already written, and it has to get its picture.
     // A picture the recorder is only storing does not take this slot.
@@ -326,6 +345,9 @@ private:
         qint64 secs = 0;
         QString kind;
         int tries = 0;
+        QString askedSourceKey; // the detecting camera, when this still was asked for by a rule
+        QString askedKind;      // the log word of that event, so the line can find the file
+        QString askedName;      // the camera that took the picture, for the caption
     };
     // A picture the recorder named with a link. Kept until the snapshot KVision asks for has been sent.
     struct StoredPicture {
@@ -385,10 +407,14 @@ private:
     bool m_logUnlabelledMotion = false;
     bool m_frameUnlabelledMotion = false;
     bool m_pictureFaceDetection = false;
+    QVector<PictureRule> m_pictureRules;
+    QVector<PictureRule> m_wPictureRules; // copied for the worker with the other filters
+    QHash<QString, qint64> m_askedAt; // worker only: "from|kind|to" -> when that visit last asked (ms)
+    QSet<QString> m_askedMissed; // a target with no open connection, warned once per run
     QHash<QString, QPair<QString, qint64>> m_otherSeen; // "ip|channel|type" -> last state logged and when (ms)
     QHash<QString, qint64> m_lastTrack; // when a lens last logged a track (ms), to ignore a second tile of the same camera
     QList<SnapJob> m_snapQueue;
-    QHash<QString, int> m_snapshotsPosted; // a snapshot is posted to the window and has not been sent yet
+    QHash<QString, int> m_snapshotsPosted; // a snapshot is posted and has not been sent yet, so a stored picture waits
     QList<StoredPicture> m_storedPictures;
     int m_storedHold = 0; // chunks still being read; their stored pictures wait until this is zero
     bool m_storedReleasePosted = false;

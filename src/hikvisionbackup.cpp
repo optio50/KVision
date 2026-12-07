@@ -936,6 +936,22 @@ HealthAnswer bitrateOne(const HikvisionBackup::Cam &cam, int kind, int kbps, con
 }
 }
 
+HikvisionCameraAlarmAnswer hikvisionCameraAlarm(const QString &ip, int httpPort, const QString &user,
+                                               const QString &pass, bool siren)
+{
+    HikvisionBackup::Cam cam;
+    cam.ip = ip;
+    cam.httpPort = httpPort > 0 ? httpPort : 80;
+    cam.user = user;
+    cam.pass = pass;
+    const RuleLinesAnswer a = strobeOne(cam, 1, siren);
+    HikvisionCameraAlarmAnswer out;
+    out.state = a.state;
+    out.message = a.message;
+    out.refused = a.refused;
+    return out;
+}
+
 HikvisionBackup::HikvisionBackup(QObject *parent) : QObject(parent) {}
 
 HikvisionBackup::~HikvisionBackup()

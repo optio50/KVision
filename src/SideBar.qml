@@ -1,5 +1,6 @@
 import QtQml 2.11
 import QtQuick 2.11
+import QtQuick.Window 2.11
 import QtQuick.Layouts 1.11
 import QtQuick.Controls 2.4
 import Qt.labs.settings 1.0
@@ -2529,7 +2530,7 @@ FocusScope {
                                 }
 
                                 SelectableLabel {
-                                    text: qsTr("Some cameras (a panoramic camera, for example) can only say that something moved, not what it was. They cannot tell a person from a car, so there is no person, vehicle or animal in the report. KVision ignores these reports unless you tick one of the boxes below.")
+                                    text: qsTr("Some cameras (a panoramic camera, for example) can only say that something moved, not what it was. They cannot tell a person from a car, so there is no person, vehicle or animal in the report. These reports are left out of the detection log, and no MOTION frame is shown, unless you tick one of the boxes below. A picture rule for plain motion still runs.")
                                     textColor: "#6f7f8c"
                                     font.pixelSize: 10
                                     wrapMode: TextEdit.Wrap
@@ -2698,6 +2699,563 @@ FocusScope {
                                     onActivated: generalSettings.picturesPerCamera = model[index]
                                 }
 
+                            }
+                        }
+
+                        GroupBox {
+                            id: pictureRulesGroup
+                            title: qsTr("Picture from another camera")
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: pictureRulesCol.implicitHeight + 36
+
+                            background: Rectangle {
+                                color: "#141a21"
+                                border.color: "#2a3540"
+                                border.width: 1
+                                radius: 8
+                            }
+                            label: Text {
+                                text: parent.title
+                                color: "#00f5d4"
+                                font.bold: true
+                                font.pixelSize: 12
+                            }
+
+                            ColumnLayout {
+                                id: pictureRulesCol
+                                width: parent.width
+                                spacing: 8
+
+                                property bool writing: false
+                                property var rules: []
+                                property int kindStamp: 0
+                                // key is the word the detection log uses. label is what the row shows.
+                                readonly property var kindChoices: [
+                                    { label: qsTr("Line crossing"), key: "Line crossing" },
+                                    { label: qsTr("Intrusion"), key: "Intrusion" },
+                                    { label: qsTr("Region entrance"), key: "Region entrance" },
+                                    { label: qsTr("Region exit"), key: "Region exit" },
+                                    { label: qsTr("Smart motion"), key: "Smart motion" },
+                                    { label: qsTr("Plain motion"), key: "Plain motion" },
+                                    { label: qsTr("Face detection"), key: "Face detection" },
+                                    { label: qsTr("Loitering"), key: "Loitering" },
+                                    { label: qsTr("People gathering"), key: "People gathering" },
+                                    { label: qsTr("Rapid movement"), key: "Rapid movement" },
+                                    { label: qsTr("Parking"), key: "Parking" },
+                                    { label: qsTr("Unattended object"), key: "Unattended object" },
+                                    { label: qsTr("Object removed"), key: "Object removed" }
+                                ]
+
+                                // "Camera 1" and "IPCamera 01" are names a camera ships with. They do not say which camera it is.
+                                function factoryChannelName(name) {
+                                    var n = String(name || "").trim();
+                                    return /^camera( \d+)?$/i.test(n) || /^ip\s*camera( \d+)?$/i.test(n);
+                                }
+
+                                function cameras() {
+                                    var out = [];
+                                    var list = [];
+                                    try { list = JSON.parse(rootWindow.hikvisionRecordersJson || "[]"); } catch (e) {}
+                                    for (var i = 0; i < list.length; ++i) {
+                                        var rec = list[i];
+                                        if (rec.streamUrl)
+                                            continue;
+                                        var ip = String(rec.ip || "").trim().split(":")[0];
+                                        if (ip === "")
+                                            continue;
+                                        var cams = rec.cameras || [];
+                                        var recName = rec.name || ip;
+                                        // One or two channels is a camera on its own. More than two is a recorder.
+                                        var standalone = cams.length <= 2;
+                                        if (cams.length === 0) {
+                                            out.push({ key: ip + "#1", label: recName, standalone: true, name: recName, channel: 1, ip: ip });
+                                            continue;
+                                        }
+                                        for (var j = 0; j < cams.length; ++j) {
+                                            var ch = parseInt(cams[j].channelId);
+                                            if (!(ch > 0))
+                                                ch = j + 1;
+                                            var raw = String(cams[j].customName || cams[j].name || "").trim();
+                                            var shown = pictureRulesCol.factoryChannelName(raw) ? "" : raw;
+                                            // A camera on its own has one name in KVision. A second lens, or a recorder channel, keeps its own name.
+                                            var label = recName;
+                                            var sortName = recName;
+                                            if (!(standalone && cams.length === 1)) {
+                                                label = shown === "" ? (recName + "  " + qsTr("Ch. %1").arg(ch))
+                                                                     : (recName + "  " + qsTr("Ch. %1  %2").arg(ch).arg(shown));
+                                                if (!standalone)
+                                                    sortName = shown || recName;
+                                            }
+                                            out.push({
+                                                key: ip + "#" + ch,
+                                                label: label,
+                                                standalone: standalone,
+                                                name: sortName,
+                                                channel: ch,
+                                                ip: ip
+                                            });
+                                        }
+                                    }
+                                    // Same order as the other camera pickers: own cameras A–Z, then recorder channels in number order.
+                                    out.sort(function(a, b) {
+                                        var n = Utils.compareCameraChoice(a, b);
+                                        if (n !== 0)
+                                            return n;
+                                        return a.channel - b.channel;
+                                    });
+                                    return out;
+                                }
+
+                                function choicesFor(selected) {
+                                    var rows = pictureRulesCol.cameras();
+                                    var keys = [];
+                                    var labels = [];
+                                    var found = !selected;
+                                    for (var i = 0; i < rows.length; ++i) {
+                                        keys.push(rows[i].key);
+                                        labels.push(rows[i].label);
+                                        if (rows[i].key === selected)
+                                            found = true;
+                                    }
+                                    if (!found) {
+                                        keys.unshift(selected);
+                                        labels.unshift(selected);
+                                    }
+                                    return { keys: keys, labels: labels };
+                                }
+
+                                function kindText(kinds) {
+                                    if (!kinds || kinds.length === 0)
+                                        return qsTr("Choose events");
+                                    var labels = [];
+                                    for (var i = 0; i < pictureRulesCol.kindChoices.length; ++i) {
+                                        if (kinds.indexOf(pictureRulesCol.kindChoices[i].key) >= 0)
+                                            labels.push(pictureRulesCol.kindChoices[i].label);
+                                    }
+                                    if (labels.length === 0)
+                                        return kinds.join(", ");
+                                    if (labels.length <= 2)
+                                        return labels.join(", ");
+                                    return qsTr("%1 events").arg(labels.length);
+                                }
+
+                                function asList(value) {
+                                    if (Array.isArray(value)) {
+                                        var out = [];
+                                        for (var i = 0; i < value.length; ++i)
+                                            if (value[i] && out.indexOf(String(value[i])) < 0)
+                                                out.push(String(value[i]));
+                                        return out;
+                                    }
+                                    if (value)
+                                        return [String(value)];
+                                    return [];
+                                }
+
+                                function load() {
+                                    if (pictureRulesCol.writing)
+                                        return;
+                                    var rows = [];
+                                    try {
+                                        var parsed = JSON.parse(generalSettings.pictureRules || "[]");
+                                        if (Array.isArray(parsed)) {
+                                            for (var i = 0; i < parsed.length; ++i) {
+                                                var r = parsed[i] || {};
+                                                var kinds = [];
+                                                if (Array.isArray(r.kinds)) {
+                                                    for (var k = 0; k < r.kinds.length; ++k) {
+                                                        var kindName = r.kinds[k] ? String(r.kinds[k]) : "";
+                                                        if (!kindName)
+                                                            continue;
+                                                        // The old single Motion tick meant every motion report.
+                                                        if (kindName === "Motion") {
+                                                            if (kinds.indexOf("Smart motion") < 0)
+                                                                kinds.push("Smart motion");
+                                                            if (kinds.indexOf("Plain motion") < 0)
+                                                                kinds.push("Plain motion");
+                                                        } else if (kinds.indexOf(kindName) < 0) {
+                                                            kinds.push(kindName);
+                                                        }
+                                                    }
+                                                }
+                                                rows.push({
+                                                    from: String(r.from || ""),
+                                                    to: pictureRulesCol.asList(r.to),
+                                                    audio: pictureRulesCol.asList(r.audio),
+                                                    flash: pictureRulesCol.asList(r.flash),
+                                                    kinds: kinds
+                                                });
+                                            }
+                                        }
+                                    } catch (e) {}
+                                    pictureRulesCol.rules = rows;
+                                }
+
+                                function save() {
+                                    var text = JSON.stringify(pictureRulesCol.rules.map(function(r) {
+                                        return {
+                                            from: r.from || "",
+                                            to: r.to || [],
+                                            audio: r.audio || [],
+                                            flash: r.flash || [],
+                                            kinds: r.kinds || []
+                                        };
+                                    }));
+                                    if (generalSettings.pictureRules === text)
+                                        return;
+                                    pictureRulesCol.writing = true;
+                                    generalSettings.pictureRules = text;
+                                    pictureRulesCol.writing = false;
+                                }
+
+                                function setEnd(ruleIndex, which, key) {
+                                    var rows = pictureRulesCol.rules.slice();
+                                    if (!rows[ruleIndex])
+                                        return;
+                                    rows[ruleIndex][which] = key;
+                                    if (which === "from") {
+                                        var shots = pictureRulesCol.asList(rows[ruleIndex].to);
+                                        var at = shots.indexOf(key);
+                                        if (at >= 0)
+                                            shots.splice(at, 1);
+                                        rows[ruleIndex].to = shots;
+                                    }
+                                    pictureRulesCol.rules = rows;
+                                    pictureRulesCol.save();
+                                }
+
+                                function setAsk(ruleIndex, which, key, on) {
+                                    var rows = pictureRulesCol.rules.slice();
+                                    var row = rows[ruleIndex];
+                                    if (!row || !key)
+                                        return;
+                                    if (which === "to" && key === row.from)
+                                        return;
+                                    var list = pictureRulesCol.asList(row[which]);
+                                    var at = list.indexOf(key);
+                                    if (on && at < 0)
+                                        list.push(key);
+                                    if (!on && at >= 0)
+                                        list.splice(at, 1);
+                                    row[which] = list;
+                                    rows[ruleIndex] = row;
+                                    pictureRulesCol.rules = rows;
+                                    pictureRulesCol.save();
+                                }
+
+                                function askRows(rule) {
+                                    var rows = pictureRulesCol.cameras();
+                                    var known = {};
+                                    for (var i = 0; i < rows.length; ++i)
+                                        known[rows[i].key] = true;
+                                    var extra = pictureRulesCol.asList(rule && rule.to).concat(pictureRulesCol.asList(rule && rule.audio), pictureRulesCol.asList(rule && rule.flash));
+                                    for (var j = 0; j < extra.length; ++j) {
+                                        if (!known[extra[j]]) {
+                                            known[extra[j]] = true;
+                                            rows.push({ key: extra[j], label: extra[j] });
+                                        }
+                                    }
+                                    return rows;
+                                }
+
+                                function askText(rule) {
+                                    var shots = pictureRulesCol.asList(rule && rule.to);
+                                    var sounds = pictureRulesCol.asList(rule && rule.audio);
+                                    var lights = pictureRulesCol.asList(rule && rule.flash);
+                                    if (shots.length + sounds.length + lights.length === 0)
+                                        return qsTr("Choose cameras");
+                                    var parts = [];
+                                    if (shots.length === 1) {
+                                        var name = shots[0];
+                                        var cams = pictureRulesCol.cameras();
+                                        for (var i = 0; i < cams.length; ++i)
+                                            if (cams[i].key === shots[0])
+                                                name = cams[i].label;
+                                        parts.push(name);
+                                    } else if (shots.length > 1) {
+                                        parts.push(qsTr("%1 snapshots").arg(shots.length));
+                                    }
+                                    if (sounds.length > 0)
+                                        parts.push(qsTr("%1 audio").arg(sounds.length));
+                                    if (lights.length > 0)
+                                        parts.push(qsTr("%1 flashing").arg(lights.length));
+                                    return parts.join(", ");
+                                }
+
+                                function setKind(ruleIndex, kind, on) {
+                                    // Keep the same rules list. Replacing it rebuilds the row and closes the event menu.
+                                    var row = pictureRulesCol.rules[ruleIndex];
+                                    if (!row || !kind)
+                                        return;
+                                    var kinds = (row.kinds || []).slice();
+                                    var at = kinds.indexOf(kind);
+                                    if (on && at < 0)
+                                        kinds.push(kind);
+                                    if (!on && at >= 0)
+                                        kinds.splice(at, 1);
+                                    row.kinds = kinds;
+                                    pictureRulesCol.kindStamp = pictureRulesCol.kindStamp + 1;
+                                    pictureRulesCol.save();
+                                }
+
+                                function addRule() {
+                                    var cams = pictureRulesCol.cameras();
+                                    var rows = pictureRulesCol.rules.slice();
+                                    rows.push({
+                                        from: cams.length > 0 ? cams[0].key : "",
+                                        to: cams.length > 1 ? [cams[1].key] : [],
+                                        audio: [],
+                                        flash: [],
+                                        kinds: ["Line crossing"]
+                                    });
+                                    pictureRulesCol.rules = rows;
+                                    pictureRulesCol.save();
+                                }
+
+                                function removeRule(ruleIndex) {
+                                    var rows = pictureRulesCol.rules.slice();
+                                    rows.splice(ruleIndex, 1);
+                                    pictureRulesCol.rules = rows;
+                                    pictureRulesCol.save();
+                                }
+
+                                Component.onCompleted: pictureRulesCol.load()
+
+                                Connections {
+                                    target: generalSettings
+                                    onPictureRulesChanged: pictureRulesCol.load()
+                                }
+
+                                SelectableLabel {
+                                    text: qsTr("When a camera reports an event you tick, each camera you choose takes one picture, plays its warning sound, or flashes its light. Open a picture from that event's line in Detection events. The caption names the camera that took it. One picture per visit. No rows means nothing is asked. The background logger uses these same rows while KVision is closed. Smart motion names a person, vehicle, or animal. Plain motion does not, and it asks the other camera even when plain motion is not written to the detection log.")
+                                    textColor: "#6f7f8c"
+                                    font.pixelSize: 10
+                                    wrapMode: TextEdit.Wrap
+                                    Layout.fillWidth: true
+                                }
+
+                                Repeater {
+                                    model: pictureRulesCol.rules
+                                    delegate: ColumnLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 4
+                                        property int ruleIndex: index
+                                        property var fromChoice: pictureRulesCol.choicesFor(modelData.from)
+
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            spacing: 6
+                                            SelectableLabel {
+                                                text: qsTr("When")
+                                                textColor: "#8898a6"
+                                                font.pixelSize: 11
+                                                Layout.preferredWidth: 36
+                                            }
+                                            ComboBox {
+                                                Layout.fillWidth: true
+                                                model: fromChoice.labels
+                                                currentIndex: Math.max(0, fromChoice.keys.indexOf(modelData.from))
+                                                onActivated: pictureRulesCol.setEnd(ruleIndex, "from", fromChoice.keys[index])
+                                            }
+                                            Button {
+                                                id: kindsButton
+                                                text: pictureRulesCol.kindStamp >= 0
+                                                      ? pictureRulesCol.kindText(pictureRulesCol.rules[ruleIndex] ? pictureRulesCol.rules[ruleIndex].kinds : [])
+                                                      : ""
+                                                onClicked: kindsPopup.open()
+                                                Layout.preferredWidth: 180
+                                                Popup {
+                                                    id: kindsPopup
+                                                    // The settings page clips what opens inside it, so a list here was cut off
+                                                    // at the bottom of the page. Draw it on the window instead, above the button
+                                                    // when there is no room below.
+                                                    parent: Overlay.overlay
+                                                    padding: 8
+                                                    modal: true
+                                                    focus: true
+                                                    width: 220
+                                                    closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+                                                    function place() {
+                                                        var overlay = Overlay.overlay
+                                                        if (!overlay)
+                                                            return
+                                                        var origin = kindsButton.mapToItem(overlay, 0, 0)
+                                                        var gap = 4
+                                                        var want = kindColumn.implicitHeight + topPadding + bottomPadding
+                                                        if (want < 48)
+                                                            want = pictureRulesCol.kindChoices.length * 32 + topPadding + bottomPadding
+                                                        var spaceBelow = overlay.height - origin.y - kindsButton.height - gap - 8
+                                                        var spaceAbove = origin.y - gap - 8
+                                                        var room = Math.max(spaceBelow, spaceAbove)
+                                                        height = Math.min(want, Math.max(120, room))
+                                                        x = Math.max(8, Math.min(origin.x, overlay.width - width - 8))
+                                                        if (spaceBelow >= height || spaceBelow >= spaceAbove)
+                                                            y = origin.y + kindsButton.height + gap
+                                                        else
+                                                            y = origin.y - height - gap
+                                                        if (y < 8)
+                                                            y = 8
+                                                        if (y + height > overlay.height - 8)
+                                                            y = Math.max(8, overlay.height - height - 8)
+                                                    }
+                                                    onAboutToShow: place()
+                                                    contentItem: Flickable {
+                                                        id: kindFlick
+                                                        clip: true
+                                                        contentWidth: width
+                                                        contentHeight: kindColumn.implicitHeight
+                                                        boundsBehavior: Flickable.StopAtBounds
+                                                        flickableDirection: Flickable.VerticalFlick
+                                                        Column {
+                                                            id: kindColumn
+                                                            width: kindFlick.width
+                                                            spacing: 2
+                                                            Repeater {
+                                                                model: pictureRulesCol.kindChoices
+                                                                CheckBox {
+                                                                    width: kindColumn.width
+                                                                    text: modelData.label
+                                                                    checked: {
+                                                                        var kinds = pictureRulesCol.kindStamp >= 0 && pictureRulesCol.rules[ruleIndex] && pictureRulesCol.rules[ruleIndex].kinds
+                                                                                ? pictureRulesCol.rules[ruleIndex].kinds : []
+                                                                        return kinds.indexOf(modelData.key) >= 0
+                                                                    }
+                                                                    onClicked: pictureRulesCol.setKind(ruleIndex, modelData.key, checked)
+                                                                }
+                                                            }
+                                                        }
+                                                        ScrollBar.vertical: ScrollBar {
+                                                            policy: kindFlick.contentHeight > kindFlick.height + 1 ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            spacing: 6
+                                            SelectableLabel {
+                                                text: qsTr("ask")
+                                                textColor: "#8898a6"
+                                                font.pixelSize: 11
+                                                Layout.preferredWidth: 36
+                                            }
+                                            Button {
+                                                Layout.fillWidth: true
+                                                text: pictureRulesCol.askText(modelData)
+                                                onClicked: askWindow.openFor(ruleIndex)
+                                            }
+                                            Button {
+                                                text: qsTr("Remove")
+                                                onClicked: pictureRulesCol.removeRule(ruleIndex)
+                                            }
+                                        }
+                                    }
+                                }
+
+                                Button {
+                                    text: qsTr("Add a row")
+                                    enabled: pictureRulesCol.cameras().length > 0
+                                    onClicked: pictureRulesCol.addRule()
+                                }
+
+                                Window {
+                                    id: askWindow
+                                    width: 720
+                                    height: 560
+                                    minimumWidth: 560
+                                    minimumHeight: 280
+                                    color: "#0f151b"
+                                    title: qsTr("Cameras for this event")
+                                    flags: Qt.Window | Qt.WindowStaysOnTopHint
+                                    property int ruleIndex: -1
+                                    property var rows: []
+
+                                    function openFor(index) {
+                                        askWindow.ruleIndex = index
+                                        askWindow.reload()
+                                        askWindow.show()
+                                        askWindow.raise()
+                                        askWindow.requestActivate()
+                                    }
+
+                                    function reload() {
+                                        var rule = pictureRulesCol.rules[askWindow.ruleIndex]
+                                        if (!rule) {
+                                            askWindow.close()
+                                            return
+                                        }
+                                        askWindow.rows = pictureRulesCol.askRows(rule)
+                                    }
+
+                                    ColumnLayout {
+                                        anchors.fill: parent
+                                        anchors.margins: 16
+                                        spacing: 10
+
+                                        SelectableLabel {
+                                            text: qsTr("Snapshot takes one picture. Audio alarm plays the camera's own warning sound. Flashing alarm starts the camera's own light, which stops by itself. The camera that reported the event does not take its own picture.")
+                                            textColor: "#8898a6"
+                                            font.pixelSize: 11
+                                            wrapMode: TextEdit.Wrap
+                                            Layout.fillWidth: true
+                                        }
+
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            spacing: 8
+                                            Item { Layout.fillWidth: true }
+                                            SelectableLabel { text: qsTr("Snapshot"); textColor: "#00f5d4"; font.pixelSize: 11; Layout.preferredWidth: 90 }
+                                            SelectableLabel { text: qsTr("Audio alarm"); textColor: "#00f5d4"; font.pixelSize: 11; Layout.preferredWidth: 100 }
+                                            SelectableLabel { text: qsTr("Flashing alarm"); textColor: "#00f5d4"; font.pixelSize: 11; Layout.preferredWidth: 120 }
+                                        }
+
+                                        ScrollView {
+                                            Layout.fillWidth: true
+                                            Layout.fillHeight: true
+                                            clip: true
+                                            ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+
+                                            Column {
+                                                width: askWindow.width - 32
+                                                spacing: 2
+                                                Repeater {
+                                                    model: askWindow.rows
+                                                    delegate: RowLayout {
+                                                        width: parent.width
+                                                        spacing: 8
+                                                        property string camKey: modelData.key
+                                                        property string fromKey: (pictureRulesCol.rules[askWindow.ruleIndex] && pictureRulesCol.rules[askWindow.ruleIndex].from) || ""
+                                                        SelectableLabel {
+                                                            text: modelData.label
+                                                            textColor: "#d7dee6"
+                                                            font.pixelSize: 12
+                                                            Layout.fillWidth: true
+                                                            wrapMode: TextEdit.NoWrap
+                                                        }
+                                                        CheckBox {
+                                                            Layout.preferredWidth: 90
+                                                            enabled: camKey !== fromKey
+                                                            checked: enabled && pictureRulesCol.asList(pictureRulesCol.rules[askWindow.ruleIndex] && pictureRulesCol.rules[askWindow.ruleIndex].to).indexOf(camKey) >= 0
+                                                            onClicked: pictureRulesCol.setAsk(askWindow.ruleIndex, "to", camKey, checked)
+                                                        }
+                                                        CheckBox {
+                                                            Layout.preferredWidth: 100
+                                                            checked: pictureRulesCol.asList(pictureRulesCol.rules[askWindow.ruleIndex] && pictureRulesCol.rules[askWindow.ruleIndex].audio).indexOf(camKey) >= 0
+                                                            onClicked: pictureRulesCol.setAsk(askWindow.ruleIndex, "audio", camKey, checked)
+                                                        }
+                                                        CheckBox {
+                                                            Layout.preferredWidth: 120
+                                                            checked: pictureRulesCol.asList(pictureRulesCol.rules[askWindow.ruleIndex] && pictureRulesCol.rules[askWindow.ruleIndex].flash).indexOf(camKey) >= 0
+                                                            onClicked: pictureRulesCol.setAsk(askWindow.ruleIndex, "flash", camKey, checked)
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }

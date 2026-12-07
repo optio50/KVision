@@ -1,0 +1,358 @@
+#ifndef PICTURERULES_H
+#define PICTURERULES_H
+
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QJsonValue>
+#include <QPair>
+#include <QString>
+#include <QStringList>
+#include <QVector>
+
+// One saved row: when `from` reports a ticked kind, each camera in `to` takes one picture,
+// each camera in `audio` plays its warning sound, and each camera in `flash` flashes its light.
+// The three lists are separate. Keys are "address#channel".
+struct PictureRule {
+    QString from;
+    QStringList to;
+    QStringList audio;
+    QStringList flash;
+    QStringList kinds;
+};
+
+// A lens on a connection that can take the picture. local is the channel on that device.
+// nvrChannel is the recorder channel the lens belongs to (the same number, on a camera that is its own recorder).
+struct PictureLens {
+    int local = 0;
+    int nvrChannel = 0;
+    QString name;
+};
+
+// One open event connection. The picture is asked for on a connection that is already open.
+struct PictureConn {
+    QString ip;
+    QString recIp;
+    bool recorderMode = false;
+    int recChannel = 0;
+    QString name;
+    int httpPort = 80;
+    QString user;
+    QString pass;
+    QVector<PictureLens> lenses;
+    QVector<QPair<int, QString>> channelNames;
+    QVector<QPair<int, QString>> channelDevices; // recorder channel -> that camera's own address
+};
+
+// Where to send a warning sound or a flashing light. The camera's own address, with a login
+// already used for that camera.
+struct PictureAlarm {
+    bool ok = false;
+    QString ip;
+    int httpPort = 80;
+    QString user;
+    QString pass;
+};
+
+// Where to send the picture request, and the name to put on the caption.
+struct PictureShot {
+    bool ok = false;
+    QString connectionIp;
+    int channel = 0;
+    QString name;
+};
+
+// One line in logs/asked-pictures.log. The detection log uses it to put this file on the detecting camera's row.
+struct AskedPictureNote {
+    qint64 secs = 0;
+    QString sourceKey;
+    QString kind;
+    QString path;
+    QString name;
+};
+
+inline QString pictureHost(const QString &address)
+{
+    return address.section(QLatin1Char(':'), 0, 0).trimmed();
+}
+
+inline QString pictureCameraKey(const QString &recorderIp, int channel)
+{
+    const QString host = pictureHost(recorderIp);
+    if (host.isEmpty() || channel <= 0)
+        return QString();
+    return host + QLatin1Char('#') + QString::number(channel);
+}
+
+// The key written on the detection line for this report. lensNvrChannel is the recorder channel
+// from the lens map (0 when the report has no lens entry). It wins over the connection's own channel,
+// which is how the log line names a second lens.
+inline QString pictureEventKey(const QString &recIp, const QString &connIp, bool recorderMode,
+                               int eventChannel, int recChannel, int lensNvrChannel)
+{
+    if (recIp.isEmpty())
+        return QString();
+    int ch = ((recIp == connIp || recorderMode) && eventChannel > 0) ? eventChannel : recChannel;
+    if (!recorderMode && lensNvrChannel > 0)
+        ch = lensNvrChannel;
+    if (ch <= 0)
+        return QString();
+    return pictureCameraKey(recIp, ch);
+}
+
+inline bool pictureKeyParts(const QString &key, QString *host, int *channel)
+{
+    const int at = key.lastIndexOf(QLatin1Char('#'));
+    if (at <= 0 || !host || !channel)
+        return false;
+    const int ch = key.mid(at + 1).toInt();
+    const QString h = pictureHost(key.left(at));
+    if (h.isEmpty() || ch <= 0)
+        return false;
+    *host = h;
+    *channel = ch;
+    return true;
+}
+
+// A saved list, or the older single camera string.
+inline QStringList pictureRuleList(const QJsonValue &v)
+{
+    QStringList out;
+    if (v.isArray()) {
+        for (const QJsonValue &i : v.toArray()) {
+            const QString s = i.toString().trimmed();
+            if (!s.isEmpty() && !out.contains(s))
+                out << s;
+        }
+    } else if (v.isString()) {
+        const QString s = v.toString().trimmed();
+        if (!s.isEmpty())
+            out << s;
+    }
+    return out;
+}
+
+inline QVector<PictureRule> parsePictureRules(const QString &json)
+{
+    QVector<PictureRule> out;
+    const QJsonArray arr = QJsonDocument::fromJson(json.toUtf8()).array();
+    for (const QJsonValue &v : arr) {
+        if (!v.isObject())
+            continue;
+        const QJsonObject o = v.toObject();
+        PictureRule r;
+        r.from = o.value(QLatin1String("from")).toString().trimmed();
+        r.to = pictureRuleList(o.value(QLatin1String("to")));
+        r.audio = pictureRuleList(o.value(QLatin1String("audio")));
+        r.flash = pictureRuleList(o.value(QLatin1String("flash")));
+        const QJsonValue kinds = o.value(QLatin1String("kinds"));
+        const auto addKind = [&r](const QString &s) {
+            if (s.isEmpty() || r.kinds.contains(s))
+                return;
+            // The old single "Motion" tick meant every motion report. It is both ticks now.
+            if (s == QLatin1String("Motion")) {
+                if (!r.kinds.contains(QStringLiteral("Smart motion")))
+                    r.kinds << QStringLiteral("Smart motion");
+                if (!r.kinds.contains(QStringLiteral("Plain motion")))
+                    r.kinds << QStringLiteral("Plain motion");
+                return;
+            }
+            r.kinds << s;
+        };
+        if (kinds.isArray()) {
+            for (const QJsonValue &k : kinds.toArray())
+                addKind(k.toString().trimmed());
+        } else if (kinds.isString()) {
+            for (const QString &s : kinds.toString().split(QLatin1Char(',')))
+                addKind(s.trimmed());
+        }
+        if (r.from.isEmpty() || (r.to.isEmpty() && r.audio.isEmpty() && r.flash.isEmpty()))
+            continue;
+        out.append(r);
+    }
+    return out;
+}
+
+// Cameras named by one of the three lists. A snapshot skips the camera that reported the event.
+// The sound and the light do not. Two rows that name the same camera count once.
+inline QStringList pictureRuleCameras(const QVector<PictureRule> &rules, const QString &fromKey, const QString &kind,
+                                     const QStringList PictureRule::*field, bool skipSelf)
+{
+    QStringList out;
+    if (fromKey.isEmpty() || kind.isEmpty())
+        return out;
+    for (const PictureRule &r : rules) {
+        if (r.from != fromKey || !r.kinds.contains(kind))
+            continue;
+        for (const QString &key : r.*field) {
+            if (key.isEmpty() || (skipSelf && key == r.from))
+                continue;
+            if (!out.contains(key))
+                out << key;
+        }
+    }
+    return out;
+}
+
+// The cameras to ask for a picture.
+inline QStringList pictureRuleTargets(const QVector<PictureRule> &rules, const QString &fromKey, const QString &kind)
+{
+    return pictureRuleCameras(rules, fromKey, kind, &PictureRule::to, true);
+}
+
+inline QStringList pictureRuleAudio(const QVector<PictureRule> &rules, const QString &fromKey, const QString &kind)
+{
+    return pictureRuleCameras(rules, fromKey, kind, &PictureRule::audio, false);
+}
+
+inline QStringList pictureRuleFlash(const QVector<PictureRule> &rules, const QString &fromKey, const QString &kind)
+{
+    return pictureRuleCameras(rules, fromKey, kind, &PictureRule::flash, false);
+}
+
+// The first report of a visit asks. A repeat before the quiet gap does not.
+inline bool pictureAskDue(qint64 lastMs, qint64 nowMs, qint64 quietMs)
+{
+    if (lastMs <= 0)
+        return true;
+    return nowMs - lastMs >= quietMs;
+}
+
+// The file kind of a picture asked for by a rule. It is not a detection kind, so it does not
+// take the place of a picture that camera saved for its own event.
+inline QString pictureAskedKind()
+{
+    return QStringLiteral("Asked");
+}
+
+// Prefer the camera's own connection. The recorder connection is used when that camera's own
+// connection is not open. A key with no open connection is not a shot.
+inline PictureShot resolvePictureShot(const QVector<PictureConn> &conns, const QString &key)
+{
+    QString host;
+    int ch = 0;
+    if (!pictureKeyParts(key, &host, &ch))
+        return PictureShot();
+    PictureShot nvr;
+    for (const PictureConn &c : conns) {
+        const QString ip = pictureHost(c.ip);
+        const QString rec = pictureHost(c.recIp);
+        if (c.recorderMode) {
+            if (ip == host && !nvr.ok) {
+                nvr.ok = true;
+                nvr.connectionIp = c.ip;
+                nvr.channel = ch;
+                nvr.name = c.name;
+                for (const QPair<int, QString> &cn : c.channelNames) {
+                    if (cn.first == ch && !cn.second.isEmpty())
+                        nvr.name = cn.second;
+                }
+            }
+            continue;
+        }
+        if (rec != host && ip != host)
+            continue;
+        if (!c.lenses.isEmpty()) {
+            for (const PictureLens &lens : c.lenses) {
+                const int want = (rec == ip) ? lens.local : lens.nvrChannel;
+                if (want != ch)
+                    continue;
+                PictureShot s;
+                s.ok = true;
+                s.connectionIp = c.ip;
+                s.channel = lens.local > 0 ? lens.local : 1;
+                s.name = lens.name.isEmpty() ? c.name : lens.name;
+                return s;
+            }
+            continue;
+        }
+        if (rec == host && c.recChannel == ch) {
+            PictureShot s;
+            s.ok = true;
+            s.connectionIp = c.ip;
+            s.channel = (rec == ip) ? ch : 1;
+            s.name = c.name;
+            return s;
+        }
+    }
+    return nvr;
+}
+
+// The camera's own address for a warning sound or a flashing light. A camera on its own uses
+// its connection. A recorder channel uses that camera's address, and the camera's own login when
+// that connection is open. Otherwise the recorder's login is used on the camera's address.
+inline PictureAlarm resolvePictureAlarm(const QVector<PictureConn> &conns, const QString &key)
+{
+    QString host;
+    int ch = 0;
+    if (!pictureKeyParts(key, &host, &ch))
+        return PictureAlarm();
+    auto filled = [](const PictureConn &c, const QString &ip, int port) {
+        PictureAlarm a;
+        a.ok = !ip.isEmpty() && !c.user.isEmpty() && !c.pass.isEmpty();
+        a.ip = ip;
+        a.httpPort = port > 0 ? port : 80;
+        a.user = c.user;
+        a.pass = c.pass;
+        return a;
+    };
+    for (const PictureConn &c : conns) {
+        if (c.recorderMode)
+            continue;
+        if (pictureHost(c.ip) == host)
+            return filled(c, pictureHost(c.ip), c.httpPort);
+    }
+    for (const PictureConn &c : conns) {
+        if (!c.recorderMode || pictureHost(c.ip) != host)
+            continue;
+        QString device;
+        for (const QPair<int, QString> &d : c.channelDevices) {
+            if (d.first == ch && !d.second.isEmpty())
+                device = pictureHost(d.second);
+        }
+        if (device.isEmpty())
+            return PictureAlarm();
+        for (const PictureConn &own : conns) {
+            if (!own.recorderMode && pictureHost(own.ip) == device)
+                return filled(own, device, own.httpPort);
+        }
+        return filled(c, device, 80);
+    }
+    return PictureAlarm();
+}
+
+inline QString askedPictureLine(const AskedPictureNote &n)
+{
+    QString name = n.name;
+    name.replace(QLatin1Char('\t'), QLatin1Char(' '));
+    name.replace(QLatin1Char('\n'), QLatin1Char(' '));
+    name.replace(QLatin1Char('\r'), QLatin1Char(' '));
+    return QString::number(n.secs) + QLatin1Char('\t') + n.sourceKey + QLatin1Char('\t')
+            + n.kind + QLatin1Char('\t') + n.path + QLatin1Char('\t') + name;
+}
+
+inline bool parseAskedPictureLine(const QString &line, AskedPictureNote *out)
+{
+    if (!out)
+        return false;
+    const QStringList p = line.split(QLatin1Char('\t'));
+    if (p.size() < 5)
+        return false;
+    bool ok = false;
+    const qint64 secs = p.at(0).toLongLong(&ok);
+    if (!ok || secs <= 0 || p.at(1).isEmpty() || p.at(2).isEmpty() || p.at(3).isEmpty())
+        return false;
+    out->secs = secs;
+    out->sourceKey = p.at(1);
+    out->kind = p.at(2);
+    out->path = p.at(3);
+    out->name = p.mid(4).join(QStringLiteral(" "));
+    return true;
+}
+
+inline QString askedPictureIndexKey(const QString &sourceKey, qint64 secs, const QString &kind)
+{
+    return sourceKey + QLatin1Char('\n') + QString::number(secs) + QLatin1Char('\n') + kind;
+}
+
+#endif

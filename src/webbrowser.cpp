@@ -5,10 +5,16 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
-#include <QProcess>
 #include <QSet>
 #include <QStandardPaths>
 #include <QUrl>
+#include <QVector>
+
+#include <cerrno>
+#include <fcntl.h>
+#include <sys/resource.h>
+#include <sys/wait.h>
+#include <unistd.h>
 
 namespace {
 // The folders launcher files live in: system wide, for the user, and for Flatpak and Snap.
@@ -54,6 +60,80 @@ QString entry(const QString &path, const QString &key)
             return line.mid(prefix.size()).trimmed();
     }
     return QString();
+}
+
+// Starts the browser in its own session, with no connection to KVision's terminal. A browser started the ordinary
+// way keeps the launcher's output pipe open, so closing KVision waits until the browser closes, and the browser's
+// own errors are printed in that terminal.
+bool startAway(const QString &program, const QStringList &args)
+{
+    QVector<QByteArray> storage;
+    storage.reserve(args.size() + 1);
+    storage.append(QFile::encodeName(program));
+    for (const QString &arg : args)
+        storage.append(QFile::encodeName(arg));
+    QVector<char *> argv;
+    argv.reserve(storage.size() + 1);
+    for (QByteArray &word : storage)
+        argv.append(word.data());
+    argv.append(nullptr);
+
+    int started[2] = {-1, -1};
+    if (::pipe(started) != 0)
+        return false;
+
+    const pid_t child = ::fork();
+    if (child < 0) {
+        ::close(started[0]);
+        ::close(started[1]);
+        return false;
+    }
+    if (child == 0) {
+        ::close(started[0]);
+        const pid_t grand = ::fork();
+        if (grand < 0) {
+            ::close(started[1]);
+            _exit(1);
+        }
+        if (grand > 0)
+            _exit(0);
+        ::setsid();
+        const int sink = ::open("/dev/null", O_RDWR);
+        if (sink >= 0) {
+            ::dup2(sink, STDIN_FILENO);
+            ::dup2(sink, STDOUT_FILENO);
+            ::dup2(sink, STDERR_FILENO);
+            if (sink > STDERR_FILENO)
+                ::close(sink);
+        }
+        struct rlimit limit;
+        int maxFd = 1024;
+        if (::getrlimit(RLIMIT_NOFILE, &limit) == 0) {
+            if (limit.rlim_cur > 3 && limit.rlim_cur < 4096)
+                maxFd = static_cast<int>(limit.rlim_cur);
+            else if (limit.rlim_cur >= 4096)
+                maxFd = 4096;
+        }
+        for (int fd = STDERR_FILENO + 1; fd < maxFd; ++fd) {
+            if (fd != started[1])
+                ::close(fd);
+        }
+        ::fcntl(started[1], F_SETFD, FD_CLOEXEC);
+        ::execvp(argv[0], argv.data());
+        const char failed = 1;
+        if (::write(started[1], &failed, 1) < 0)
+            _exit(127);
+        _exit(127);
+    }
+
+    ::close(started[1]);
+    int status = 0;
+    while (::waitpid(child, &status, 0) < 0 && errno == EINTR)
+        ;
+    char failed = 0;
+    const ssize_t n = ::read(started[0], &failed, 1);
+    ::close(started[0]);
+    return n == 0 && WIFEXITED(status) && WEXITSTATUS(status) == 0;
 }
 }
 
@@ -210,19 +290,13 @@ bool WebBrowser::open(const QString &url)
 
     QString program;
     QStringList args;
-    if (commandFor(url, &program, &args)) {
-        // Detached: KVision does not wait for the browser, and the browser keeps running if KVision is closed.
-        // Its input and output go nowhere. Otherwise it keeps KVision's terminal open (the launcher's output pipe), so the shell
-        // prompt does not come back after KVision closes until the browser is closed too, and its messages land in that terminal.
-        QProcess browser;
-        browser.setProgram(program);
-        browser.setArguments(args);
-        browser.setStandardInputFile(QProcess::nullDevice());
-        browser.setStandardOutputFile(QProcess::nullDevice());
-        browser.setStandardErrorFile(QProcess::nullDevice());
-        if (browser.startDetached())
-            return true;
-        qWarning() << "[Browser] could not start" << program << "- using the system default instead";
+    // No chosen browser means the system handler. It is started the same way, so it is not a child of KVision either.
+    if (!commandFor(url, &program, &args)) {
+        program = QStringLiteral("xdg-open");
+        args = QStringList{url};
     }
+    if (startAway(program, args))
+        return true;
+    qWarning() << "[Browser] could not start" << program << "- using the system default instead";
     return QDesktopServices::openUrl(parsed);
 }

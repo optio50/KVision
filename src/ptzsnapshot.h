@@ -66,12 +66,20 @@ inline bool storedEventPictureWaits(bool snapshotWaiting, int downloadsInFlight,
     return downloadsInFlight >= maxDownloads;
 }
 
-// A snapshot KVision asks the camera for waits only for other snapshots. A picture the
-// recorder is already storing does not hold it. The parked still does not wait at all:
-// the lens is about to move.
-inline bool kvisionSnapshotWaits(int snapshotsInFlight, int maxSnapshots, bool parkedKind)
+// A snapshot of this moment. The parked still is one, because the lens is about to move.
+// A picture a rule asked another camera for is the other: the visit is happening now.
+// "Asked" is the file kind from pictureAskedKind().
+inline bool kvisionSnapshotGoesFirst(const QString &kind)
 {
-    if (parkedKind)
+    return ptzSnapshotKindIsParked(kind) || kind == QLatin1String("Asked");
+}
+
+// A snapshot KVision asks the camera for waits only for other snapshots. A picture the
+// recorder is already storing does not hold it. A snapshot of this moment does not wait
+// at all. The stored picture is fetched after that request has been sent.
+inline bool kvisionSnapshotWaits(int snapshotsInFlight, int maxSnapshots, bool goesFirst)
+{
+    if (goesFirst)
         return false;
     return snapshotsInFlight >= maxSnapshots;
 }

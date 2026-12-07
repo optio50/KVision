@@ -196,7 +196,7 @@ set(PROJ_FILES
     src/hikvisiondownloader.cpp src/hikvisiondownloader.h
     src/hikvisiontalk.cpp src/hikvisiontalk.h src/talkaudio.h
     src/talkaacencoder.cpp src/talkaacencoder.h
-    src/hikvisionevents.cpp src/hikvisionevents.h src/ptzsnapshot.h
+    src/hikvisionevents.cpp src/hikvisionevents.h src/ptzsnapshot.h src/picturerules.h
     src/hikvisioneventlogger.cpp src/hikvisioneventlogger.h
     src/offlinerecorders.h
     src/eventservice.cpp src/eventservice.h
@@ -327,6 +327,7 @@ if(NOT ANDROID)
             src/tests/rtspaudiocompat_tests.cpp
             src/tests/tvguide_tests.cpp
             src/tests/youtube_tests.cpp
+            src/tests/picturerules_tests.cpp
             src/ffmpeglog.cpp
         )
         target_compile_definitions(kvision_tests PRIVATE

@@ -195,13 +195,18 @@ Window {
             var pics = (e.pictures && e.pictures.length > 0) ? e.pictures : [e.picture];
             if (e.raw === entry.raw && e.picture === entry.picture)
                 start = items.length;
-            for (var k = 0; k < pics.length; ++k)
-                items.push({ "path": pics[k], "boxes": boxesOf[pics[k]] || [], "epochMs": e.epochMs + k * 1000, "camera": e.camera, "channel": e.channel, "kind": e.kind,
+            for (var k = 0; k < pics.length; ++k) {
+                var note = (e.pictureNotes && k < e.pictureNotes.length) ? (e.pictureNotes[k] || "") : "";
+                var asked = note !== "";
+                items.push({ "path": pics[k], "boxes": asked ? [] : (boxesOf[pics[k]] || []), "epochMs": asked ? e.epochMs : e.epochMs + k * 1000, "camera": e.camera, "channel": e.channel, "kind": e.kind,
                              "entryIndex": i, "ip": e.ip, "recorderIp": e.recorderIp, "source": e.source,
-                             "box": (pics.length === 1 || k === 0) ? e.box : [], "poly": (pics.length === 1 || k === 0) ? e.poly : [], "zone": e.zone,
-                             "caption": e.time + "   " + e.target + "   " + e.kind + (e.zone > 0 ? " (" + qsTr("zone %1").arg(e.zone) + ")" : "") + "   " + e.camera
-                                        + (e.source === "NVR" ? "   [" + qsTr("picture from the NVR") + "]" : (e.source === "camera" ? "   [" + qsTr("picture from the camera") + "]" : ""))
+                             "box": asked ? [] : ((pics.length === 1 || k === 0) ? e.box : []),
+                             "poly": asked ? [] : ((pics.length === 1 || k === 0) ? e.poly : []),
+                             "zone": asked ? 0 : e.zone,
+                             "caption": e.time + "   " + e.target + "   " + e.kind + (!asked && e.zone > 0 ? " (" + qsTr("zone %1").arg(e.zone) + ")" : "") + "   " + e.camera
+                                        + (asked ? "   [" + note + "]" : (e.source === "NVR" ? "   [" + qsTr("picture from the NVR") + "]" : (e.source === "camera" ? "   [" + qsTr("picture from the camera") + "]" : "")))
                                         + (pics.length > 1 ? "   (" + (k + 1) + "/" + pics.length + ")" : "") });
+            }
         }
         // Nothing else refers to a window created with no parent, and the garbage collector (which the app runs after
         // closing windows and every hour) would remove it while it is open, so it is kept in a list until it closes.

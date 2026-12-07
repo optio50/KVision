@@ -177,4 +177,15 @@ private:
     QString m_pendingPath;
 };
 
+// The command the right-click "Activate Flashing Light" (siren false) and "Play Warning Message"
+// (siren true) items send. Blocking. One login try. It does not use the camera list or the
+// one-at-a-time switch, so a detection rule can send it while those are busy or not loaded.
+struct HikvisionCameraAlarmAnswer {
+    QString state;
+    QString message;
+    bool refused = false;
+};
+HikvisionCameraAlarmAnswer hikvisionCameraAlarm(const QString &ip, int httpPort, const QString &user,
+                                               const QString &pass, bool siren);
+
 #endif // HIKVISIONBACKUP_H

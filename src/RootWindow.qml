@@ -308,6 +308,10 @@ ApplicationWindow {
         property bool frameUnlabelledMotion: false
         // Stills for a face report, which brings none of its own. Off until switched on. Separate from the tile's Face label.
         property bool pictureFaceDetection: false
+        // When one camera reports a ticked event, ask another for one picture. JSON list of
+        // {from, to, kinds}. Empty asks for nothing. The background logger reads the same list.
+        property string pictureRules: "[]"
+        onPictureRulesChanged: rootWindow.applyDetectionFilters()
         onLogUnlabelledMotionChanged: rootWindow.applyDetectionFilters()
         onFrameUnlabelledMotionChanged: rootWindow.applyDetectionFilters()
         onPictureFaceDetectionChanged: rootWindow.applyDetectionFilters()
@@ -773,6 +777,12 @@ ApplicationWindow {
             var diskFacePicture = Context.readSetting("", "pictureFaceDetection", false);
             if (generalSettings.pictureFaceDetection !== diskFacePicture) {
                 generalSettings.pictureFaceDetection = diskFacePicture;
+            }
+            var diskPictureRules = String(Context.readSetting("", "pictureRules", "[]"));
+            if (!diskPictureRules)
+                diskPictureRules = "[]";
+            if (generalSettings.pictureRules !== diskPictureRules) {
+                generalSettings.pictureRules = diskPictureRules;
             }
             var diskSourceOverrides = String(Context.readSetting("", "targetSourceOverrides", "{}"));
             if (generalSettings.targetSourceOverrides !== diskSourceOverrides) {
@@ -2855,6 +2865,7 @@ ApplicationWindow {
         Context.writeSetting("", "logUnlabelledMotion", generalSettings.logUnlabelledMotion);
         Context.writeSetting("", "frameUnlabelledMotion", generalSettings.frameUnlabelledMotion);
         Context.writeSetting("", "pictureFaceDetection", generalSettings.pictureFaceDetection);
+        Context.writeSetting("", "pictureRules", generalSettings.pictureRules);
         Context.writeSetting("", "targetOffCameras", generalSettings.targetOffCameras);
         if (rootWindow.nvrListReady)
             Context.writeSetting("", "targetNvrOnCameras", generalSettings.targetNvrOnCameras);
@@ -2951,6 +2962,7 @@ ApplicationWindow {
         HikvisionEvents.setMaxPictures(generalSettings.picturesPerCamera);
         HikvisionEvents.setUnlabelledMotion(generalSettings.logUnlabelledMotion, generalSettings.frameUnlabelledMotion);
         HikvisionEvents.setFacePicture(generalSettings.pictureFaceDetection);
+        HikvisionEvents.setPictureRules(generalSettings.pictureRules || "[]");
     }
 
     // The logger keeps one watcher on every camera while the log switch is on, independent of the tiles.
