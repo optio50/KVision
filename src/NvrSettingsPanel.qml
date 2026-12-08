@@ -281,10 +281,10 @@ ColumnLayout {
                                 if (vpIp === oldIp) {
                                     var chanId = parts.length > 1 ? parts[1] : "1";
                                     var newUrl2 = "hikvision://" + newRecorder.ip + "/" + chanId;
-                                    if (vp.url === newUrl2) {
-                                        vp.url = ""; // force refresh
-                                    }
-                                    vp.url = newUrl2;
+                                    // Leave an unchanged address alone. Clearing it closes the live tile, and Qt
+                                    // then reports a function call in an invalid context for each one.
+                                    if (vp.url !== newUrl2)
+                                        vp.url = newUrl2;
                                     if (String(vp.secondaryUrl).indexOf("hikvision://") !== -1) {
                                         var secStr = String(vp.secondaryUrl);
                                         var secIdx = secStr.indexOf("hikvision://");
