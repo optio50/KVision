@@ -217,6 +217,32 @@ TEST(PictureRules, AlarmUsesTheCamerasOwnAddress)
     EXPECT_FALSE(resolvePictureAlarm({nvr}, QStringLiteral("192.0.0.99#2")).ok);
 }
 
+TEST(PictureRules, AlarmUsesTheOpenCameraWhenTheRecorderIsNotListening)
+{
+    PictureConn yard = cameraConn(QStringLiteral("192.0.0.40"), QStringLiteral("192.0.0.99"), 2, QStringLiteral("BackYard Full"));
+    yard.user = QStringLiteral("admin");
+    yard.pass = QStringLiteral("cam-pass");
+    yard.httpPort = 80;
+    const PictureAlarm shot = resolvePictureAlarm({yard}, QStringLiteral("192.0.0.99#2"));
+    EXPECT_TRUE(shot.ok);
+    EXPECT_EQ(shot.ip, QStringLiteral("192.0.0.40"));
+    EXPECT_EQ(shot.httpPort, 80);
+    EXPECT_EQ(shot.pass, QStringLiteral("cam-pass"));
+    EXPECT_FALSE(resolvePictureAlarm({yard}, QStringLiteral("192.0.0.99#12")).ok);
+
+    PictureConn dual = cameraConn(QStringLiteral("192.0.0.66"), QStringLiteral("192.0.0.99"), 1, QStringLiteral("Cabin"));
+    dual.user = QStringLiteral("admin");
+    dual.pass = QStringLiteral("cam-pass");
+    PictureLens second;
+    second.local = 2;
+    second.nvrChannel = 7;
+    second.name = QStringLiteral("Cabin wide");
+    dual.lenses.append(second);
+    const PictureAlarm wide = resolvePictureAlarm({dual}, QStringLiteral("192.0.0.99#7"));
+    EXPECT_TRUE(wide.ok);
+    EXPECT_EQ(wide.ip, QStringLiteral("192.0.0.66"));
+}
+
 TEST(PictureRules, AskedSnapshotIsSentBeforeAStoredPicture)
 {
     EXPECT_TRUE(kvisionSnapshotGoesFirst(pictureAskedKind()));

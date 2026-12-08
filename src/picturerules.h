@@ -279,8 +279,10 @@ inline PictureShot resolvePictureShot(const QVector<PictureConn> &conns, const Q
 }
 
 // The camera's own address for a warning sound or a flashing light. A camera on its own uses
-// its connection. A recorder channel uses that camera's address, and the camera's own login when
-// that connection is open. Otherwise the recorder's login is used on the camera's address.
+// its connection. A recorder channel uses the open connection for that channel when events come
+// from the cameras, so the recorder connection does not have to be open. When only the recorder
+// connection knows the address, the camera's own login is used if that connection is open.
+// Otherwise the recorder's login is used on the camera's address.
 inline PictureAlarm resolvePictureAlarm(const QVector<PictureConn> &conns, const QString &key)
 {
     QString host;
@@ -296,11 +298,26 @@ inline PictureAlarm resolvePictureAlarm(const QVector<PictureConn> &conns, const
         a.pass = c.pass;
         return a;
     };
+    auto channelOnCamera = [ch](const PictureConn &c) {
+        if (c.recChannel == ch)
+            return true;
+        for (const PictureLens &lens : c.lenses) {
+            if (lens.nvrChannel == ch)
+                return true;
+        }
+        return false;
+    };
     for (const PictureConn &c : conns) {
         if (c.recorderMode)
             continue;
         if (pictureHost(c.ip) == host)
             return filled(c, pictureHost(c.ip), c.httpPort);
+    }
+    // The camera that sits on this recorder channel, listened to on its own address.
+    for (const PictureConn &c : conns) {
+        if (c.recorderMode || pictureHost(c.recIp) != host || !channelOnCamera(c))
+            continue;
+        return filled(c, pictureHost(c.ip), c.httpPort);
     }
     for (const PictureConn &c : conns) {
         if (!c.recorderMode || pictureHost(c.ip) != host)
