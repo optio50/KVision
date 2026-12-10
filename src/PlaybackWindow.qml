@@ -76,6 +76,12 @@ Window {
         }
     }
 
+    function leaveWindowFullScreen() {
+        if (playbackWindow.visibility === Window.FullScreen)
+            playbackWindow.visibility = Window.Windowed;
+        fullScreenPlayerIndex = -1;
+    }
+
     function getSnapshotPath() {
         if (typeof rootWindow !== "undefined" && rootWindow.generalSettings) {
             return rootWindow.generalSettings.snapshotPath;
@@ -100,6 +106,12 @@ Window {
         sequences: ["F11", StandardKey.FullScreen]
         onActivated: toggleWindowFullScreen()
         onActivatedAmbiguously: toggleWindowFullScreen()
+    }
+
+    Shortcut {
+        sequence: "Escape"
+        enabled: playbackWindow.visibility === Window.FullScreen || fullScreenPlayerIndex !== -1
+        onActivated: leaveWindowFullScreen()
     }
 
     Shortcut {
@@ -658,6 +670,10 @@ Window {
         if (fullScreenPlayerIndex === index) {
             fullScreenPlayerIndex = -1;
         }
+        // A one-camera window uses this X after the round fullscreen button. The
+        // picture buttons leave with the camera, so the window has to leave
+        // fullscreen or the desktop frame stays hidden.
+        var singleTile = gridLayoutColumns === 1 && gridLayoutRows === 1;
         
         var removedCam = activePlayersList[index];
         if (!removedCam) {
@@ -685,6 +701,15 @@ Window {
         }
         
         activePlayersList = list;
+        var anyLeft = false;
+        for (var k = 0; k < list.length; k++) {
+            if (list[k]) {
+                anyLeft = true;
+                break;
+            }
+        }
+        if (playbackWindow.visibility === Window.FullScreen && (singleTile || !anyLeft))
+            playbackWindow.visibility = Window.Windowed;
         updateActiveCameraProperties();
         timeline.requestPaint();
     }
@@ -4643,6 +4668,7 @@ Window {
                     }
 
                     onClicked: {
+                        leaveWindowFullScreen();
                         playbackWindow.close();
                     }
 
