@@ -16,8 +16,11 @@
 #include <QLocale>
 #include <QRegularExpression>
 #include <QSettings>
+#include <QCoreApplication>
+#include <QPointer>
 #include <algorithm>
 #include <cstring>
+#include <functional>
 #include "hikvisionmanager.h"
 #include "context.h"
 #include "config.h"
@@ -68,6 +71,29 @@ static QString eventKind(WORD major, WORD minor)
     return QStringLiteral("other");
 }
 
+namespace {
+struct SharedLoginHold {
+    QString ip;
+    bool on = false;
+    ~SharedLoginHold()
+    {
+        if (on && HikvisionManager::instance())
+            HikvisionManager::instance()->logoutShared(ip);
+    }
+};
+
+void postIfAlive(const QPointer<HikvisionISAPI> &self, const std::function<void(HikvisionISAPI *)> &fn)
+{
+    QCoreApplication *app = QCoreApplication::instance();
+    if (!app)
+        return;
+    QMetaObject::invokeMethod(app, [self, fn]() {
+        if (self)
+            fn(self.data());
+    }, Qt::QueuedConnection);
+}
+}
+
 void HikvisionISAPI::searchEvents(const QVariantMap &recorderInfo, int channelId, const QDateTime &start, const QDateTime &end)
 {
     HikvisionSearchSession session;
@@ -77,7 +103,8 @@ void HikvisionISAPI::searchEvents(const QVariantMap &recorderInfo, int channelId
     session.endTime = end;
     session.isMonthSearch = false;
 
-    QThread *worker = QThread::create([this, session]() {
+    QPointer<HikvisionISAPI> self(this);
+    QThread *worker = QThread::create([self, session]() {
         const QString ip = session.recorderInfo.value("ip").toString();
         const int port = session.recorderInfo.value("sdkPort").toInt() > 0
             ? session.recorderInfo.value("sdkPort").toInt()
@@ -87,9 +114,12 @@ void HikvisionISAPI::searchEvents(const QVariantMap &recorderInfo, int channelId
 
         NET_DVR_DEVICEINFO_V40 deviceInfo;
         std::memset(&deviceInfo, 0, sizeof(deviceInfo));
+        SharedLoginHold hold;
         const LONG userId = HikvisionManager::instance()->loginShared(ip, port > 0 ? port : 8000, username, password, deviceInfo);
         QVariantList segments;
         if (userId >= 0) {
+            hold.ip = ip;
+            hold.on = true;
             int channel = session.channelId;
             const auto &info = deviceInfo.struDeviceV30;
             if (info.byChanNum == 0 && info.byIPChanNum > 0)
@@ -165,9 +195,9 @@ void HikvisionISAPI::searchEvents(const QVariantMap &recorderInfo, int channelId
             qDebug() << "[ISAPI] Event search finished for channel" << channel << "events" << segments.count();
         }
 
-        QMetaObject::invokeMethod(this, [this, session, segments]() {
-            emit eventsFinished(session.recorderInfo.value("ip").toString(), session.channelId, session.startTime, segments);
-        }, Qt::QueuedConnection);
+        postIfAlive(self, [session, segments](HikvisionISAPI *api) {
+            emit api->eventsFinished(session.recorderInfo.value("ip").toString(), session.channelId, session.startTime, segments);
+        });
     });
     connect(worker, &QThread::finished, worker, &QThread::deleteLater);
     worker->start();
@@ -404,6 +434,8 @@ void HikvisionISAPI::onReplyFinished()
                         QVariantMap segment;
                         segment["startTime"] = currentStart.toMSecsSinceEpoch();
                         segment["endTime"] = currentEnd.toMSecsSinceEpoch();
+                        // Already converted to local time above. The timeline must not add the offset again.
+                        segment["timeIsLocal"] = true;
                         session.accumulatedSegments.append(segment);
                     }
                 }
@@ -490,7 +522,8 @@ void HikvisionISAPI::startSdkSearch(const QString &sessionId)
         return;
     session.sdkFallbackStarted = true;
 
-    QThread *worker = QThread::create([this, session]() {
+    QPointer<HikvisionISAPI> self(this);
+    QThread *worker = QThread::create([self, session]() {
         const QString ip = session.recorderInfo.value("ip").toString();
         const int port = session.recorderInfo.value("sdkPort").toInt() > 0
             ? session.recorderInfo.value("sdkPort").toInt()
@@ -502,11 +535,14 @@ void HikvisionISAPI::startSdkSearch(const QString &sessionId)
         std::memset(&deviceInfo, 0, sizeof(deviceInfo));
         LONG userId = HikvisionManager::instance()->loginShared(ip, port > 0 ? port : 8000, username, password, deviceInfo);
         if (userId < 0) {
-            QMetaObject::invokeMethod(this, [this, session]() {
-                emit searchFailed(session.recorderInfo.value("ip").toString(), session.channelId, session.startTime, tr("SDK login failed"));
-            }, Qt::QueuedConnection);
+            postIfAlive(self, [session](HikvisionISAPI *api) {
+                emit api->searchFailed(session.recorderInfo.value("ip").toString(), session.channelId, session.startTime, api->tr("SDK login failed"));
+            });
             return;
         }
+        SharedLoginHold hold;
+        hold.ip = ip;
+        hold.on = true;
 
         int channel = session.channelId;
         const auto &info = deviceInfo.struDeviceV30;
@@ -555,19 +591,17 @@ void HikvisionISAPI::startSdkSearch(const QString &sessionId)
             }
             NET_DVR_FindClose_V30(findHandle);
         }
-        HikvisionManager::instance()->logoutShared(ip);
-
-        QMetaObject::invokeMethod(this, [this, session, segments, days]() {
+        postIfAlive(self, [session, segments, days](HikvisionISAPI *api) {
             const QString ip = session.recorderInfo.value("ip").toString();
             if (session.isMonthSearch) {
                 QVariantList dayList;
                 for (int day : days)
                     dayList.append(day);
-                emit monthAvailabilityFinished(ip, session.channelId, session.year, session.month, dayList, true);
+                emit api->monthAvailabilityFinished(ip, session.channelId, session.year, session.month, dayList, true);
             } else {
-                emit searchFinished(ip, session.channelId, session.startTime, segments);
+                emit api->searchFinished(ip, session.channelId, session.startTime, segments);
             }
-        }, Qt::QueuedConnection);
+        });
     });
     connect(worker, &QThread::finished, worker, &QThread::deleteLater);
     worker->start();
@@ -655,7 +689,8 @@ void HikvisionISAPI::searchSmartTargets(const QVariantMap &recorderInfo, const Q
                                         bool human, bool vehicle, bool face, bool other,
                                         bool line, bool intrusion, bool entrance, int token)
 {
-    QThread *worker = QThread::create([this, recorderInfo, channels, start, end, human, vehicle, face, other, line, intrusion, entrance, token]() {
+    QPointer<HikvisionISAPI> self(this);
+    QThread *worker = QThread::create([self, recorderInfo, channels, start, end, human, vehicle, face, other, line, intrusion, entrance, token]() {
         QVariantList hits;
         QString note;
         const QString ip = recorderInfo.value(QStringLiteral("ip")).toString();
@@ -1353,9 +1388,9 @@ void HikvisionISAPI::searchSmartTargets(const QVariantMap &recorderInfo, const Q
                 note = QStringLiteral("%1 pictures. Click one to play from that time.").arg(hits.size());
         }
 
-        QMetaObject::invokeMethod(this, [this, token, hits, note]() {
-            emit smartSearchFinished(token, hits, note);
-        }, Qt::QueuedConnection);
+        postIfAlive(self, [token, hits, note](HikvisionISAPI *api) {
+            emit api->smartSearchFinished(token, hits, note);
+        });
     });
     connect(worker, &QThread::finished, worker, &QThread::deleteLater);
     worker->start();
