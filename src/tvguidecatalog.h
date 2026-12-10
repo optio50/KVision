@@ -25,6 +25,12 @@ public:
     // True after a public reachability check has answered. A local network alone leaves this false.
     Q_PROPERTY(bool wanUp READ wanUp NOTIFY wanUpChanged)
     bool wanUp() const { return m_wanUp; }
+    // id, button, and label only. The play address stays in this object.
+    Q_PROPERTY(QVariantList pictureChoices READ pictureChoices NOTIFY pictureChoicesChanged)
+    Q_PROPERTY(QString pictureChoiceId READ pictureChoiceId NOTIFY pictureChoiceIdChanged)
+    QVariantList pictureChoices() const;
+    QString pictureChoiceId() const { return m_pictureChoiceId; }
+    Q_INVOKABLE void selectPicture(const QString &id);
     Q_INVOKABLE QVariantList categoryRows() const;
     Q_INVOKABLE QVariantList channelRows(const QString &genre) const;
     // Every live channel, in channel-number order. The live guide pages this list.
@@ -39,6 +45,9 @@ public:
 signals:
     void channelsReady(const QString &error);
     void streamReady(const QString &channelId, const QString &playUrl, const QString &error);
+    void pictureChoicesChanged();
+    void pictureChoiceIdChanged();
+    void pictureSelected(const QString &playUrl);
     void liveScheduleReady(const QString &error);
     void liveTitleReady(const QString &channelId, const QString &nowTitle, const QString &nextTitle,
                         qint64 nowStart, qint64 nextStart);
@@ -58,6 +67,8 @@ private:
     void requestAsset(int generation, const QString &channelId, const QString &assetId);
     void requestPlaylist(int generation, const QString &channelId, const QString &masterUrl);
     void finishPlay(int generation, const QString &channelId, const QString &playUrl, const QString &error);
+    void clearPictures();
+    void publishPictures(const QVector<TvGuidePicture> &pictures, const QString &chosenUrl);
     void dropLiveTitleReplies();
     void emitLiveTitle(const QString &channelId);
     QVariantList sortedChannels(const QVector<TvChannel> &matched) const;
@@ -70,6 +81,8 @@ private:
     QVector<QPointer<QNetworkReply>> m_titleReplies;
     QTimer *m_wanTimer = nullptr;
     QVector<TvChannel> m_channels;
+    QVector<TvGuidePicture> m_pictures;
+    QString m_pictureChoiceId;
     QHash<QString, TvGuideSlot> m_slots;
     QHash<QString, QString> m_titles;
     QStringList m_titleChannels;

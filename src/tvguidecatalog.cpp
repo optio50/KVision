@@ -12,6 +12,7 @@
 #include <QStandardPaths>
 #include <QTimer>
 #include <QUrlQuery>
+#include <QVariantMap>
 #include <algorithm>
 
 namespace {
@@ -423,6 +424,63 @@ void TvGuideCatalog::requestChannelList(int generation, bool backup)
     });
 }
 
+void TvGuideCatalog::clearPictures()
+{
+    const bool hadChoices = !m_pictures.isEmpty();
+    const bool hadId = !m_pictureChoiceId.isEmpty();
+    m_pictures.clear();
+    m_pictureChoiceId.clear();
+    if (hadChoices)
+        emit pictureChoicesChanged();
+    if (hadId)
+        emit pictureChoiceIdChanged();
+}
+
+QVariantList TvGuideCatalog::pictureChoices() const
+{
+    QVariantList rows;
+    rows.reserve(m_pictures.size());
+    for (const TvGuidePicture &picture : m_pictures) {
+        QVariantMap row;
+        row.insert(QStringLiteral("id"), picture.id);
+        row.insert(QStringLiteral("button"), picture.button);
+        row.insert(QStringLiteral("label"), picture.label);
+        rows.append(row);
+    }
+    return rows;
+}
+
+void TvGuideCatalog::publishPictures(const QVector<TvGuidePicture> &pictures, const QString &chosenUrl)
+{
+    QString id;
+    for (const TvGuidePicture &picture : pictures) {
+        if (picture.url == chosenUrl) {
+            id = picture.id;
+            break;
+        }
+    }
+    m_pictures = pictures;
+    const bool idChanged = id != m_pictureChoiceId;
+    m_pictureChoiceId = id;
+    emit pictureChoicesChanged();
+    if (idChanged)
+        emit pictureChoiceIdChanged();
+}
+
+void TvGuideCatalog::selectPicture(const QString &id)
+{
+    if (id.isEmpty() || id == m_pictureChoiceId)
+        return;
+    for (const TvGuidePicture &picture : m_pictures) {
+        if (picture.id != id || picture.url.isEmpty())
+            continue;
+        m_pictureChoiceId = id;
+        emit pictureChoiceIdChanged();
+        emit pictureSelected(picture.url);
+        return;
+    }
+}
+
 void TvGuideCatalog::finishPlay(int generation, const QString &channelId, const QString &playUrl, const QString &error)
 {
     if (generation != m_playGen)
@@ -472,8 +530,8 @@ void TvGuideCatalog::requestPlaylist(int generation, const QString &channelId, c
         finishPlay(generation, channelId, masterUrl, QString());
         return;
     }
-    // The master names every picture size. Read it and hand the player one size.
-    // A failed read still plays the master, so the channel is not dropped.
+    // The master names every picture size. Keep that list for the formats window
+    // and start the player on one size. A failed read still plays the master.
     QNetworkReply *reply = m_net.get(tvGuideRequest(url, false));
     m_playReply = reply;
     connect(reply, &QNetworkReply::finished, this, [this, reply, generation, channelId, masterUrl]() {
@@ -490,14 +548,17 @@ void TvGuideCatalog::requestPlaylist(int generation, const QString &channelId, c
             return;
         }
         const QString finalUrl = reply->url().toString(QUrl::FullyEncoded);
-        const QString chosen = tvGuidePickPlayUrl(finalUrl.isEmpty() ? masterUrl : finalUrl, body,
-                                                   tvGuideSubstreamMaxBits());
+        const QString base = finalUrl.isEmpty() ? masterUrl : finalUrl;
+        const QVector<TvGuidePicture> pictures = tvGuidePictures(base, body);
+        const QString chosen = tvGuidePickPlayUrl(base, body, tvGuideSubstreamMaxBits());
+        publishPictures(pictures, chosen);
         finishPlay(generation, channelId, chosen.isEmpty() ? masterUrl : chosen, QString());
     });
 }
 
 void TvGuideCatalog::playChannel(const QString &channelId)
 {
+    clearPictures();
     if (!tvGuideChannelIdOk(channelId)) {
         emit streamReady(channelId, QString(), QStringLiteral("This channel did not offer a picture."));
         return;

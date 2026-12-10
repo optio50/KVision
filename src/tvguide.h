@@ -438,14 +438,27 @@ inline bool tvGuideMenuVisible(bool wanUp, bool tileIsWatching)
     return wanUp || tileIsWatching;
 }
 
-// A channel master names every picture size, and the player opens each one.
-// Keep one size: the sharpest picture at or under this cap. When every picture
-// is larger, keep the smallest. Two and a half megabits leaves a clear picture
-// without pulling the larger sizes.
+// A channel master names every picture size. A new channel starts at one size:
+// the sharpest picture at or under this cap. When every picture is larger, the
+// smallest. Two and a half megabits leaves a clear picture without pulling the
+// larger sizes. The formats window can play one of the other sizes afterwards.
 inline int tvGuideSubstreamMaxBits()
 {
     return 2500000;
 }
+
+// One picture size from a channel master. The play address stays in this record
+// and is not handed to the window. The window sees the id, the short button
+// name, and the label.
+struct TvGuidePicture {
+    QString id;
+    int width = 0;
+    int height = 0;
+    qint64 bits = 0;
+    QString url;
+    QString button;
+    QString label;
+};
 
 inline bool tvGuideStreamInfLine(const QString &line)
 {
@@ -497,41 +510,100 @@ inline bool tvGuideStreamInfHasPicture(const QString &line)
         || lower.contains(QLatin1String("av01"));
 }
 
-// masterUrl is the address that returned playlist, after any redirect.
-// A relative size is resolved against that address. The master's query is left
-// behind, because the size address carries its own. A playlist that is already
-// one size, or that has no usable picture, is returned unchanged.
-inline QString tvGuidePickPlayUrl(const QString &masterUrl, const QByteArray &playlist, int maxBits)
+// A relative size is resolved against the address that returned the master,
+// after any redirect. The master's query is left behind, because the size
+// address carries its own.
+inline QString tvGuideResolveRendition(const QString &masterUrl, const QString &ref)
 {
-    QString bestUrl;
-    qint64 bestBits = -1;
-    QString lowestUrl;
-    qint64 lowestBits = -1;
+    const QString trimmed = ref.trimmed();
+    if (trimmed.isEmpty())
+        return {};
+    return QUrl(masterUrl).resolved(QUrl(trimmed)).toString(QUrl::FullyEncoded);
+}
+
+inline bool tvGuideReadResolution(const QString &line, int *width, int *height)
+{
+    const QString key = QStringLiteral("RESOLUTION=");
+    int from = 0;
+    while (from < line.size()) {
+        const int at = line.indexOf(key, from, Qt::CaseInsensitive);
+        if (at < 0)
+            return false;
+        const bool boundary = at == 0
+            || line.at(at - 1) == QLatin1Char(':')
+            || line.at(at - 1) == QLatin1Char(',')
+            || line.at(at - 1).isSpace();
+        from = at + key.size();
+        if (!boundary)
+            continue;
+        int wide = 0;
+        int high = 0;
+        bool inHigh = false;
+        bool any = false;
+        for (; from < line.size(); ++from) {
+            const QChar letter = line.at(from);
+            if (letter.isDigit()) {
+                any = true;
+                int *part = inHigh ? &high : &wide;
+                if (*part > (1 << 20) / 10)
+                    return false;
+                *part = *part * 10 + (letter.unicode() - QLatin1Char('0').unicode());
+                continue;
+            }
+            if (!inHigh && (letter == QLatin1Char('x') || letter == QLatin1Char('X'))) {
+                inHigh = true;
+                continue;
+            }
+            break;
+        }
+        if (!any || !inHigh)
+            continue;
+        *width = wide;
+        *height = high;
+        return true;
+    }
+    return false;
+}
+
+// Bits per second, shown the same way as a YouTube row: 2.0M, or 450k under a megabit.
+inline QString tvGuideBitrateText(qint64 bits)
+{
+    if (bits <= 0)
+        return {};
+    const qint64 kbps = bits / 1000;
+    if (kbps <= 0)
+        return {};
+    if (kbps >= 1000) {
+        const qint64 tenths = (kbps + 50) / 100;
+        return QString::number(tenths / 10) + QLatin1Char('.') + QString::number(tenths % 10) + QLatin1Char('M');
+    }
+    return QString::number(kbps) + QLatin1Char('k');
+}
+
+inline QString tvGuidePictureButton(int height)
+{
+    if (height <= 0)
+        return QStringLiteral("Picture");
+    return QString::number(height) + QLatin1Char('p');
+}
+
+inline QString tvGuidePictureLabel(int height, qint64 bits)
+{
+    QString text = tvGuidePictureButton(height);
+    const QString rate = tvGuideBitrateText(bits);
+    if (!rate.isEmpty())
+        text += QLatin1Char(' ') + rate;
+    return text;
+}
+
+// Picture rows only, in playlist order. An audio-only row and an I-frame row
+// are left out. Two rows with the same height and bitrate get distinct ids.
+inline QVector<TvGuidePicture> tvGuideReadPictures(const QString &masterUrl, const QByteArray &playlist)
+{
+    QVector<TvGuidePicture> pictures;
+    QSet<QString> usedIds;
     QString pending;
     bool havePending = false;
-
-    const auto consider = [&](const QString &inf, const QString &uri) {
-        if (!tvGuideStreamInfHasPicture(inf))
-            return;
-        qint64 bits = 0;
-        if (!tvGuideReadBandwidth(inf, &bits))
-            return;
-        const QString ref = uri.trimmed();
-        if (ref.isEmpty())
-            return;
-        const QString resolved = QUrl(masterUrl).resolved(QUrl(ref)).toString(QUrl::FullyEncoded);
-        if (resolved.isEmpty())
-            return;
-        if (lowestBits < 0 || bits < lowestBits) {
-            lowestBits = bits;
-            lowestUrl = resolved;
-        }
-        if (bits <= qint64(maxBits) && bits >= bestBits) {
-            bestBits = bits;
-            bestUrl = resolved;
-        }
-    };
-
     const QStringList lines = QString::fromUtf8(playlist).split(QLatin1Char('\n'));
     for (QString line : lines) {
         line = line.trimmed();
@@ -546,15 +618,72 @@ inline QString tvGuidePickPlayUrl(const QString &masterUrl, const QByteArray &pl
             continue;
         if (!havePending)
             continue;
-        consider(pending, line);
+        const QString inf = pending;
         havePending = false;
         pending.clear();
+        if (!tvGuideStreamInfHasPicture(inf))
+            continue;
+        qint64 bits = 0;
+        if (!tvGuideReadBandwidth(inf, &bits))
+            continue;
+        const QString resolved = tvGuideResolveRendition(masterUrl, line);
+        if (resolved.isEmpty())
+            continue;
+        TvGuidePicture picture;
+        picture.bits = bits;
+        picture.url = resolved;
+        tvGuideReadResolution(inf, &picture.width, &picture.height);
+        picture.button = tvGuidePictureButton(picture.height);
+        picture.label = tvGuidePictureLabel(picture.height, picture.bits);
+        QString id = QString::number(picture.height) + QLatin1Char('-') + QString::number(picture.bits);
+        if (usedIds.contains(id)) {
+            int extra = 2;
+            QString next;
+            do {
+                next = id + QLatin1Char('-') + QString::number(extra);
+                ++extra;
+            } while (usedIds.contains(next));
+            id = next;
+        }
+        usedIds.insert(id);
+        picture.id = id;
+        pictures.append(picture);
     }
+    return pictures;
+}
 
-    if (!bestUrl.isEmpty())
-        return bestUrl;
-    if (!lowestUrl.isEmpty())
-        return lowestUrl;
+// Tallest first. The same height is ordered by bitrate, largest first.
+inline QVector<TvGuidePicture> tvGuidePictures(const QString &masterUrl, const QByteArray &playlist)
+{
+    QVector<TvGuidePicture> pictures = tvGuideReadPictures(masterUrl, playlist);
+    std::sort(pictures.begin(), pictures.end(), [](const TvGuidePicture &a, const TvGuidePicture &b) {
+        if (a.height != b.height)
+            return a.height > b.height;
+        if (a.bits != b.bits)
+            return a.bits > b.bits;
+        return a.id < b.id;
+    });
+    return pictures;
+}
+
+// masterUrl is the address that returned playlist, after any redirect.
+// A playlist that is already one size, or that has no usable picture, is
+// returned unchanged. Equal bitrates keep the later row.
+inline QString tvGuidePickPlayUrl(const QString &masterUrl, const QByteArray &playlist, int maxBits)
+{
+    const QVector<TvGuidePicture> pictures = tvGuideReadPictures(masterUrl, playlist);
+    const TvGuidePicture *best = nullptr;
+    const TvGuidePicture *lowest = nullptr;
+    for (const TvGuidePicture &picture : pictures) {
+        if (!lowest || picture.bits < lowest->bits)
+            lowest = &picture;
+        if (picture.bits <= qint64(maxBits) && (!best || picture.bits >= best->bits))
+            best = &picture;
+    }
+    if (best)
+        return best->url;
+    if (lowest)
+        return lowest->url;
     return masterUrl;
 }
 

@@ -220,6 +220,65 @@ TEST(TvGuide, SubstreamPicksOneLighterPicture)
     EXPECT_EQ(tvGuidePickPlayUrl(master, QByteArray(), cap), master);
 }
 
+TEST(TvGuide, FormatsButtonListsPictureSizes)
+{
+    const QString master = QStringLiteral("https://cdn.example/hls/master.m3u8?x=1");
+    const QByteArray ladder = QByteArrayLiteral(
+        "#EXTM3U\n"
+        "#EXT-X-STREAM-INF:BANDWIDTH=7000000,RESOLUTION=1920x1080\n"
+        "hi.m3u8\n"
+        "#EXT-X-STREAM-INF:AVERAGE-BANDWIDTH=400000,BANDWIDTH=2000000,RESOLUTION=854x480\n"
+        "mid.m3u8\n"
+        "#EXT-X-STREAM-INF:BANDWIDTH=450000,RESOLUTION=426x240\n"
+        "low.m3u8\n");
+    const QVector<TvGuidePicture> pictures = tvGuidePictures(master, ladder);
+    ASSERT_EQ(pictures.size(), 3);
+    EXPECT_EQ(pictures.at(0).label, QStringLiteral("1080p 7.0M"));
+    EXPECT_EQ(pictures.at(0).button, QStringLiteral("1080p"));
+    EXPECT_EQ(pictures.at(1).label, QStringLiteral("480p 2.0M"));
+    EXPECT_EQ(pictures.at(1).button, QStringLiteral("480p"));
+    EXPECT_EQ(pictures.at(2).label, QStringLiteral("240p 450k"));
+    EXPECT_EQ(pictures.at(2).button, QStringLiteral("240p"));
+    EXPECT_TRUE(pictures.at(0).url.endsWith(QStringLiteral("/hi.m3u8")));
+    EXPECT_FALSE(pictures.at(0).url.contains(QStringLiteral("x=1")));
+
+    const QString chosen = tvGuidePickPlayUrl(master, ladder, tvGuideSubstreamMaxBits());
+    QString chosenId;
+    for (const TvGuidePicture &picture : pictures) {
+        if (picture.url == chosen)
+            chosenId = picture.id;
+    }
+    EXPECT_EQ(chosenId, pictures.at(1).id);
+
+    const QByteArray skipped = QByteArrayLiteral(
+        "#EXTM3U\n"
+        "#EXT-X-STREAM-INF:BANDWIDTH=128000,CODECS=\"mp4a.40.2\"\n"
+        "audio.m3u8\n"
+        "#EXT-X-I-FRAME-STREAM-INF:BANDWIDTH=2000000,RESOLUTION=640x360,URI=\"iframe.m3u8\"\n"
+        "trap.m3u8\n"
+        "#EXT-X-STREAM-INF:BANDWIDTH=1300000,CODECS=\"avc1.64001e,mp4a.40.2\"\n"
+        "picture.m3u8\n");
+    const QVector<TvGuidePicture> kept = tvGuidePictures(master, skipped);
+    ASSERT_EQ(kept.size(), 1);
+    EXPECT_EQ(kept.at(0).button, QStringLiteral("Picture"));
+    EXPECT_EQ(kept.at(0).label, QStringLiteral("Picture 1.3M"));
+    EXPECT_TRUE(kept.at(0).url.endsWith(QStringLiteral("/picture.m3u8")));
+
+    const QByteArray twins = QByteArrayLiteral(
+        "#EXTM3U\n"
+        "#EXT-X-STREAM-INF:BANDWIDTH=2000000,RESOLUTION=1280x720\n"
+        "a.m3u8\n"
+        "#EXT-X-STREAM-INF:BANDWIDTH=2000000,RESOLUTION=1280x720\n"
+        "b.m3u8\n");
+    const QVector<TvGuidePicture> same = tvGuidePictures(master, twins);
+    ASSERT_EQ(same.size(), 2);
+    EXPECT_NE(same.at(0).id, same.at(1).id);
+    EXPECT_EQ(tvGuidePickPlayUrl(master, twins, tvGuideSubstreamMaxBits()),
+              QStringLiteral("https://cdn.example/hls/b.m3u8"));
+
+    EXPECT_TRUE(tvGuidePictures(master, QByteArray()).isEmpty());
+}
+
 TEST(TvGuide, MenuNeedsThePublicInternet)
 {
     EXPECT_TRUE(tvGuideWanReachable(204));
