@@ -5,6 +5,7 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Changed
+* **Toggle Full Screen uses the main window's full-screen button.** The wall covers the monitor. The layout tools window stays in front of that wall, so it can be closed or used again. Escape leaves full screen.
 * **The toolbar grid buttons stop at 4x4.** The temporary-grid buttons on the main window and on an extra window are 1x1 through 4x4. A saved layout that is already larger stays as it is. 5x5, 6x6, and the larger sizes are still in Layout and grid tools.
 
 ## [3.11.0] - 6 Dec 2026

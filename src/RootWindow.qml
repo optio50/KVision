@@ -120,6 +120,7 @@ ApplicationWindow {
 
         if (visibility === Window.FullScreen) {
             Context.config.fullScreen = true;
+            Qt.callLater(rootWindow.raiseToolsWindow);
         } else if (visibility === Window.Windowed || visibility === Window.Maximized) {
             lastNonMinimizedVisibility = visibility;
             if (active) {
@@ -128,11 +129,17 @@ ApplicationWindow {
         }
     }
 
+    function raiseToolsWindow() {
+        if (toolsWindow.visible)
+            toolsWindow.raise();
+    }
+
     Connections {
         target: Context.config
         function onFullScreenChanged() {
             if (Context.config.fullScreen) {
                 rootWindow.visibility = Window.FullScreen;
+                Qt.callLater(rootWindow.raiseToolsWindow);
             } else {
                 rootWindow.visibility = (rootWindow.lastNonMinimizedVisibility === Window.Maximized) ? Window.Maximized : Window.Windowed;
             }
@@ -1095,6 +1102,11 @@ ApplicationWindow {
         function toggleFullScreen() {
             Context.config.fullScreen = !Context.config.fullScreen;
         }
+    }
+    Shortcut {
+        sequence: "Escape"
+        enabled: Context.config.fullScreen || rootWindow.visibility === Window.FullScreen
+        onActivated: Context.config.fullScreen = false
     }
     Shortcut {
         sequence: StandardKey.Quit

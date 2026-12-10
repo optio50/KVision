@@ -1,5 +1,5 @@
 import QtQuick 2.11
-import QtQuick.Window 2.11
+import QtQuick.Window 2.15
 import QtQuick.Layouts 1.11
 import QtQuick.Controls 2.4
 import Qt.labs.settings 1.0
@@ -9,6 +9,10 @@ import CCTV_Viewer.Utils 1.0
 
 Window {
     id: toolsWindow
+    // A plain window goes behind the wall as soon as the wall is full screen.
+    // A dialog owned by the wall stays in front of it, including over the panel.
+    transientParent: rootWindow
+    flags: Qt.Dialog
     title: qsTr("LNG_00299")
     width: 380
     height: 600
