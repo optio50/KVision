@@ -268,6 +268,11 @@ TEST(YouTube, FrameSlotHandsTheWallAFinishedPicture)
     EXPECT_NE(pictures.shown, pictures.drawing);
 }
 
+TEST(YouTube, TheTileShowsTheMpvPictureWithoutBlending)
+{
+    EXPECT_TRUE(youtubePictureSampleIsExact());
+}
+
 TEST(YouTube, ACopyIsShownOnlyAtTheTileSize)
 {
     EXPECT_TRUE(youtubePictureMatchesTile(960, 540, 960, 540));

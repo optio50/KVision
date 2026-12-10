@@ -35,6 +35,31 @@ extern "C" {
 
 class YoutubePresenter;
 
+namespace {
+
+// The picture thread's texture is sampled by the wall. Nearest keeps the
+// pixels mpv just drew. Linear would blend each pixel with its neighbors.
+void keepExactPicture(QOpenGLFramebufferObject *fbo)
+{
+    if (!youtubePictureSampleIsExact() || !fbo)
+        return;
+    const GLuint name = fbo->texture();
+    if (name == 0)
+        return;
+    QOpenGLContext *context = QOpenGLContext::currentContext();
+    if (!context)
+        return;
+    QOpenGLFunctions *fns = context->functions();
+    if (!fns)
+        return;
+    fns->glBindTexture(GL_TEXTURE_2D, name);
+    fns->glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    fns->glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    fns->glBindTexture(GL_TEXTURE_2D, 0);
+}
+
+}
+
 struct YoutubeMpvItem::Core {
     QMutex mutex;
     mpv_handle *mpv = nullptr;
@@ -224,6 +249,10 @@ private:
         m_w = width;
         m_h = height;
         m_slots = YoutubeFrameSlots();
+        if (m_fbos[0]->isValid())
+            keepExactPicture(m_fbos[0]);
+        if (m_fbos[1]->isValid())
+            keepExactPicture(m_fbos[1]);
         return m_fbos[0]->isValid() && m_fbos[1]->isValid();
     }
 
@@ -264,6 +293,8 @@ private:
             return;
         if (QOpenGLFunctions *fns = m_gl->functions())
             fns->glFinish();
+        // mpv may leave this texture linear. Put nearest back before the wall copies it.
+        keepExactPicture(target);
         {
             QMutexLocker lock(&m_core->mutex);
             m_slots.publish();
@@ -597,6 +628,8 @@ YoutubeMpvItem::YoutubeMpvItem(QQuickItem *parent)
     // mpv draws this framebuffer with the top of the picture at the top.
     // Mirroring it turns the channel upside down.
     setMirrorVertically(false);
+    // mpv already scaled to the tile. Smoothing here blends those pixels again.
+    setSmooth(!youtubePictureSampleIsExact());
 }
 
 YoutubeMpvItem::~YoutubeMpvItem()

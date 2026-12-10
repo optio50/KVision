@@ -58,3 +58,11 @@ inline bool youtubePictureMatchesTile(int tileW, int tileH, int pictureW, int pi
 {
     return tileW >= 16 && tileH >= 16 && pictureW == tileW && pictureH == tileH;
 }
+
+// mpv already scaled the picture to the tile. The copy and the screen sample
+// take those pixels as they are. Blending neighbors is what made the tile duller
+// than the mpv window at the same size.
+inline bool youtubePictureSampleIsExact()
+{
+    return true;
+}
