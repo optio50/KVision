@@ -5,6 +5,7 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Changed
+* **An update starts the new installer when that installer changed.** The copy that was already running does not know about a new package. After the download, if `install.sh` itself changed, the update starts that new copy. That copy installs what it requires and builds.
 * **The Watch TV bar has a Formats button.** It opens a small window with each picture size that channel offers, with its height and bitrate. The window is tall enough for the whole list, up to the screen. The picture that is playing is marked. Choosing a row plays that size. A new channel still starts at the size under two and a half megabits.
 * **The YouTube playback bar has a Formats button.** It replaces Low, Med, and High. The button opens a small window with each picture that page offers, with its size, frame rate, codec, and bitrate. The window is tall enough for the whole list, up to the screen. The picture that is playing is marked. Choosing a row plays that picture and keeps the place in the video. A new video still starts at the medium size.
 * **The YouTube tile keeps the sharpness of the mpv window.** mpv already scales the picture to the tile. The copy onto the tile, and the draw onto the screen, no longer blend neighboring pixels. The format buttons are unchanged.

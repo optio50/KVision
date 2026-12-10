@@ -2,7 +2,7 @@
 # KVision installer for Debian, Ubuntu and Linux Mint.
 #
 #   ./install.sh              install dependencies, build, add yt-dlp for YouTube, add a menu entry
-#   ./install.sh --update     pull the latest version, rebuild, update KVision's yt-dlp, refresh the menu entry, restart the background logger
+#   ./install.sh --update     pull the latest version, start this script again if it changed, rebuild, update KVision's yt-dlp, refresh the menu entry, restart the background logger
 #   ./install.sh --uninstall  remove the menu entry, KVision's yt-dlp, and the build (keeps this folder and your settings)
 #   ./install.sh --no-youtube skip the yt-dlp download (can be combined with --update)
 #
@@ -207,6 +207,34 @@ remove_owned_ytdlp() {
     fi
 }
 
+# The copy that is running already read its package list. A download can replace
+# this file with one that names a new package. Start that file so it installs
+# what it requires. Three starts is the limit, so a file that keeps changing
+# cannot loop.
+installer_hash() {
+    sha256sum "$1" | awk '{ print $1 }'
+}
+
+maybe_restart_installer() {
+    local started=$1 now generation
+    now=$(installer_hash "$ROOT/install.sh")
+    [ -n "$started" ] && [ "$now" != "$started" ] || return 0
+    generation=${KVISION_UPDATE_REEXEC:-0}
+    case $generation in
+        ''|*[!0-9]*) generation=0 ;;
+    esac
+    if [ "$generation" -ge 3 ]; then
+        echo "The installer changed again. Continuing with this copy."
+        return 0
+    fi
+    say "The installer changed. Starting the updated one"
+    generation=$((generation + 1))
+    if [ "$NO_YOUTUBE" -eq 1 ]; then
+        KVISION_UPDATE_REEXEC=$generation exec "$ROOT/install.sh" --no-youtube --update
+    fi
+    KVISION_UPDATE_REEXEC=$generation exec "$ROOT/install.sh" --update
+}
+
 # The background detection logger (a systemd user service, set up from KVision's General settings) keeps running the old
 # build until it is restarted, so restart it after an update. Nothing happens when it is not installed or not running.
 restart_background_logger() {
@@ -244,20 +272,16 @@ do_update() {
     # A release install is a detached tag. Pull only works on a branch, so return
     # to the master branch this clone already has, then fast-forward as usual.
     # Someone already on master, or on another branch, is left there.
+    local started
+    started=$(installer_hash "$ROOT/install.sh")
     if ! git -C "$ROOT" symbolic-ref -q HEAD >/dev/null; then
         say "This folder is on a release tag. Switching back to master"
         git -C "$ROOT" checkout master || fail "Could not switch to master. From this folder run: git checkout master"
+        maybe_restart_installer "$started"
     fi
     say "Fetching the latest version"
     git -C "$ROOT" pull --ff-only || fail "Could not update. Check your internet connection."
-    # This process still has the package list from before the pull. A new
-    # dependency is named in the script that just arrived. Run that script
-    # for the install and the build.
-    if [ "${KVISION_UPDATE_REEXEC:-}" != 1 ]; then
-        local again=()
-        [ "$NO_YOUTUBE" -eq 1 ] && again+=(--no-youtube)
-        KVISION_UPDATE_REEXEC=1 exec "$ROOT/install.sh" "${again[@]}" --update
-    fi
+    maybe_restart_installer "$started"
     install_dependencies
     build
     ensure_ytdlp update
