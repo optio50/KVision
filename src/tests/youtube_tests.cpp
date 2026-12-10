@@ -255,6 +255,49 @@ TEST(YouTube, PictureSizeChoosesACombinedStream)
     EXPECT_EQ(youtubeStreamSpec(liveMed.videoId, liveMed.audioId), QStringLiteral("231+234"));
 }
 
+TEST(YouTube, FormatsButtonListsPicturesAndPlaysTheChosenId)
+{
+    EXPECT_EQ(youtubeFormatButton(1280, 60, QStringLiteral("AV1")), QStringLiteral("1280p60 AV1"));
+    EXPECT_EQ(youtubeFormatLabel(720, 60, QStringLiteral("AV1"), 1615), QStringLiteral("720p60 AV1 1.6M"));
+    EXPECT_EQ(youtubeFormatLabel(480, 30, QStringLiteral("AV1"), 555), QStringLiteral("480p AV1 555k"));
+    EXPECT_EQ(youtubeCodecName(QStringLiteral("av01.0.08M.08")), QStringLiteral("AV1"));
+    EXPECT_EQ(youtubeCodecName(QStringLiteral("vp09.00.40.08")), QStringLiteral("VP9"));
+    EXPECT_EQ(youtubeCodecName(QStringLiteral("avc1.4D4020")), QStringLiteral("AVC"));
+
+    const QByteArray json = QByteArrayLiteral(
+        "{"
+        "\"formats\":["
+        "{\"format_id\":\"249\",\"vcodec\":\"none\",\"acodec\":\"opus\",\"abr\":49,\"url\":\"https://example.com/249\"},"
+        "{\"format_id\":\"397\",\"height\":480,\"fps\":30,\"tbr\":555,\"vcodec\":\"av01.0.04M.08\",\"acodec\":\"none\",\"protocol\":\"https\",\"url\":\"https://example.com/397\"},"
+        "{\"format_id\":\"398\",\"height\":720,\"fps\":59.94,\"tbr\":1615.2,\"vcodec\":\"av01.0.08M.08\",\"acodec\":\"none\",\"protocol\":\"https\",\"url\":\"https://example.com/398\"},"
+        "{\"format_id\":\"398m\",\"height\":720,\"fps\":60,\"tbr\":1615,\"vcodec\":\"av01\",\"acodec\":\"none\",\"protocol\":\"m3u8_native\",\"url\":\"https://example.com/398m\"},"
+        "{\"format_id\":\"299\",\"height\":1080,\"fps\":60,\"tbr\":5747,\"vcodec\":\"avc1.64002A\",\"acodec\":\"none\",\"protocol\":\"https\",\"url\":\"https://example.com/299\"}"
+        "]}");
+    const QVector<YouTubeListedFormat> formats = youtubeFormatsFromJson(json);
+    const QVector<YouTubeVideoChoice> choices = youtubeVideoChoices(formats);
+    ASSERT_EQ(choices.size(), 3);
+    EXPECT_EQ(choices.at(0).id, QStringLiteral("299"));
+    EXPECT_EQ(choices.at(0).label, QStringLiteral("1080p60 AVC 5.7M"));
+    EXPECT_EQ(choices.at(1).id, QStringLiteral("398"));
+    EXPECT_EQ(choices.at(1).button, QStringLiteral("720p60 AV1"));
+    EXPECT_EQ(choices.at(1).label, QStringLiteral("720p60 AV1 1.6M"));
+    EXPECT_EQ(choices.at(2).id, QStringLiteral("397"));
+    EXPECT_EQ(choices.at(2).button, QStringLiteral("480p AV1"));
+
+    const YouTubePicture chosen = youtubePictureById(formats, QStringLiteral("398"));
+    EXPECT_EQ(chosen.videoId, QStringLiteral("398"));
+    EXPECT_EQ(chosen.audioId, QStringLiteral("249"));
+    EXPECT_EQ(youtubeStreamSpec(chosen.videoId, chosen.audioId), QStringLiteral("398+249"));
+    EXPECT_TRUE(youtubePictureById(formats, QStringLiteral("missing")).videoId.isEmpty());
+
+    const QByteArray manifests = QByteArrayLiteral(
+        "{\"formats\":[{\"format_id\":\"96\",\"height\":1080,\"fps\":30,\"vcodec\":\"avc1\",\"acodec\":\"none\","
+        "\"protocol\":\"m3u8_native\",\"url\":\"https://example.com/96\"}]}");
+    const QVector<YouTubeVideoChoice> onlyManifest = youtubeVideoChoices(youtubeFormatsFromJson(manifests));
+    ASSERT_EQ(onlyManifest.size(), 1);
+    EXPECT_EQ(onlyManifest.at(0).id, QStringLiteral("96"));
+}
+
 TEST(YouTube, FrameSlotHandsTheWallAFinishedPicture)
 {
     YoutubeFrameSlots pictures;

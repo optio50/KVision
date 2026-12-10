@@ -1,9 +1,12 @@
 #ifndef YOUTUBEMPV_H
 #define YOUTUBEMPV_H
 
+#include "youtube.h"
+
 #include <QMediaPlayer>
 #include <QQuickFramebufferObject>
 #include <QSharedPointer>
+#include <QVariantList>
 
 #include <atomic>
 
@@ -33,6 +36,8 @@ class YoutubeMpvItem : public QQuickFramebufferObject
     Q_PROPERTY(bool framePresented READ framePresented NOTIFY framePresentedChanged)
     Q_PROPERTY(qint64 lastFrameAtMs READ lastFrameAtMs NOTIFY lastFrameAtMsChanged)
     Q_PROPERTY(int status READ status NOTIFY statusChanged)
+    Q_PROPERTY(QVariantList videoChoices READ videoChoices NOTIFY videoChoicesChanged)
+    Q_PROPERTY(QString videoChoiceId READ videoChoiceId NOTIFY videoChoiceIdChanged)
 
 public:
     explicit YoutubeMpvItem(QQuickItem *parent = nullptr);
@@ -47,8 +52,10 @@ public:
     bool framePresented() const { return m_framePresented; }
     qint64 lastFrameAtMs() const { return m_lastFrameAtMs; }
     int status() const { return m_status; }
+    QVariantList videoChoices() const { return m_videoChoices; }
+    QString videoChoiceId() const { return m_videoChoiceId; }
 
-    Q_INVOKABLE void loadPage(const QString &page, int quality, double resumeMs);
+    Q_INVOKABLE void loadPage(const QString &page, int quality, double resumeMs, const QString &formatId = QString());
     Q_INVOKABLE void stop();
     Q_INVOKABLE void seekMs(double positionMs);
     Q_INVOKABLE qint64 positionMs() const { return m_positionMs; }
@@ -66,6 +73,8 @@ signals:
     void framePresentedChanged();
     void lastFrameAtMsChanged();
     void statusChanged();
+    void videoChoicesChanged();
+    void videoChoiceIdChanged();
 
 private slots:
     void dispatch();
@@ -91,6 +100,8 @@ private:
     void markFrame();
     void beginPick();
     void finishPick(int exitCode);
+    void publishChoices(const QVector<YouTubeListedFormat> &formats, const QString &chosenId);
+    void clearChoices();
     mpv_handle *handle() const;
     static QString ytdlProgram();
 
@@ -105,6 +116,9 @@ private:
     QString m_pendingPage;
     double m_pendingResume = -1;
     int m_pendingQuality = 480;
+    QString m_pendingFormatId;
+    QVariantList m_videoChoices;
+    QString m_videoChoiceId;
     int m_pickGeneration = 0;
     bool m_streamReady = false;
     qreal m_volume = 1;

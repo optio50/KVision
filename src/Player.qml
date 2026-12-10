@@ -180,9 +180,12 @@ FocusScope {
     property bool youtubePending: false
     property int youtubeQuality: 480
     property int youtubeResumeMs: -1
-    // The combined picture that is actually open. Low, Med, and High aim at 360, 480, and 720.
+    // The combined picture that is actually open. A new video starts at Med.
+    // Formats on the playback bar can then pick a real picture from the page.
     property int youtubeOpenedHeight: 0
     property bool youtubeQualitySwitch: false
+    property string youtubeFormatId: ""
+    property var youtubeChoices: []
     // Sound file for a silent picture. Empty when the picture file already has sound.
     property string youtubeAudioUrl: ""
 
@@ -193,6 +196,8 @@ FocusScope {
             youtubeResumeMs = -1;
             youtubeOpenedHeight = 0;
             youtubeQualitySwitch = false;
+            youtubeFormatId = "";
+            youtubeChoices = [];
             youtubeAudioUrl = "";
             if (next === "")
                 youtubeMpv.stop();
@@ -240,23 +245,20 @@ FocusScope {
         youtubeMpv.seekMs(ms);
     }
 
-    function youtubeSetQuality(height) {
-        if (youtubePage === "")
+    function youtubeSelectFormat(id) {
+        if (youtubePage === "" || !id)
             return;
-        if (height !== 360 && height !== 480 && height !== 720)
-            return;
-        if (height === youtubeQuality)
+        if (id === youtubeMpv.videoChoiceId)
             return;
         var resume = -1;
         if (youtubeMpv.durationMs() > 0)
             resume = youtubeMpv.positionMs();
-        youtubeQuality = height;
         youtubePending = true;
         youtubeResumeMs = -1;
         streamAssignedAtMs = Date.now();
         stallBackoffMs = 0;
         stallLastAttemptMs = 0;
-        youtubeMpv.loadPage(youtubePage, height, resume);
+        youtubeMpv.loadPage(youtubePage, youtubeQuality, resume, id);
     }
 
     function streamWithoutLogin(url) {
@@ -826,7 +828,7 @@ FocusScope {
             youtubePending = true;
             youtubeResumeMs = -1;
             streamAssignedAtMs = Date.now();
-            youtubeMpv.loadPage(youtubePage, youtubeQuality, -1);
+            youtubeMpv.loadPage(youtubePage, youtubeQuality, -1, youtubeFormatId);
             return;
         }
         var player = activePlayerIndex === 1 ? qmlAvPlayer1 : qmlAvPlayer2;
@@ -983,7 +985,7 @@ FocusScope {
             stallBackoffMs = 0;
             stallLastAttemptMs = 0;
             console.log("[Player] YouTube channel");
-            youtubeMpv.loadPage(newUrl, youtubeQuality, -1);
+            youtubeMpv.loadPage(newUrl, youtubeQuality, -1, youtubeFormatId);
             return;
         }
         if (youtubePage !== "") {
@@ -2287,6 +2289,16 @@ FocusScope {
                     if (root.activePlayerIndex !== 2 && sourceRect.width > 0) {
                         checkSeamlessSwitch(2);
                     }
+                }
+            }
+
+            Connections {
+                target: youtubeMpv
+                function onVideoChoicesChanged() {
+                    root.youtubeChoices = youtubeMpv.videoChoices;
+                }
+                function onVideoChoiceIdChanged() {
+                    root.youtubeFormatId = youtubeMpv.videoChoiceId;
                 }
             }
 

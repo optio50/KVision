@@ -1,6 +1,7 @@
 import QtQuick 2.11
 import QtQuick.Controls 2.4
 import QtQuick.Layouts 1.11
+import QtQuick.Window 2.15
 import CCTV_Viewer.Hikvision 1.0
 
 Item {
@@ -23,7 +24,10 @@ Item {
     property int playPos: 0
     property int playDur: 0
     property bool playPaused: false
-    property int playQuality: 480
+    property bool formatsOpen: false
+    property var formatRows: []
+    property string formatId: ""
+    property string formatButton: qsTr("Formats")
 
     function begin() {
         page = 0;
@@ -205,33 +209,82 @@ Item {
         playDur = player.youtubeDurationMs();
         playPos = player.youtubePositionMs();
         playPaused = player.youtubePaused();
-        playQuality = player.youtubeQuality;
+        formatRows = player.youtubeChoices || [];
+        formatId = player.youtubeFormatId || "";
+        formatButton = qsTr("Formats");
+        for (var i = 0; i < formatRows.length; i++) {
+            if (formatRows[i].id === formatId && formatRows[i].button) {
+                formatButton = formatRows[i].button;
+                break;
+            }
+        }
     }
 
-    function pickQuality(height) {
+    function pickFormat(id) {
         var player = wall ? wall.tvPlayer() : null;
         if (player)
-            player.youtubeSetQuality(height);
-        playQuality = player ? player.youtubeQuality : height;
+            player.youtubeSelectFormat(id);
+        formatsOpen = false;
+        readPlayback();
         pokeBar();
     }
 
+    function openFormatWindow() {
+        readPlayback();
+        if (formatRows.length === 0)
+            return;
+        var owner = guide.Window.window;
+        if (owner)
+            formatWindow.transientParent = owner;
+        formatWindow.show();
+        formatWindow.raise();
+        formatsOpen = true;
+        pokeBar();
+        Qt.callLater(placeFormatWindow);
+    }
+
+    function placeFormatWindow() {
+        var host = formatWindow.transientParent;
+        if (!host || !formatWindow.visible)
+            return;
+        formatWindow.x = host.x + Math.max(0, (host.width - formatWindow.width) / 2);
+        formatWindow.y = host.y + Math.max(0, (host.height - formatWindow.height) / 2);
+    }
+
+    function scrollFormatList() {
+        for (var i = 0; i < formatRows.length; ++i) {
+            if (formatRows[i].id === formatId) {
+                formatView.positionViewAtIndex(i, ListView.Contain);
+                return;
+            }
+        }
+    }
+
+    onFormatsOpenChanged: {
+        if (!formatsOpen && formatWindow.visible)
+            formatWindow.close();
+    }
+
     function barHeld() {
-        return tvSlider.pressed || tvSlider.hovered
+        return formatsOpen
+                || tvSlider.pressed || tvSlider.hovered
                 || muteMouse.containsMouse || guideMouse.containsMouse || cameraMouse.containsMouse
                 || playMouse.containsMouse || backMouse.containsMouse || fwdMouse.containsMouse
                 || lineMouse.containsMouse
-                || qLowMouse.containsMouse || qMedMouse.containsMouse || qHighMouse.containsMouse;
+                || formatMouse.containsMouse;
     }
 
     onPlayingUrlChanged: {
+        formatsOpen = false;
         if (playingUrl === "")
             barShown = false;
         else
             pokeBar();
     }
     onGuideOpenChanged: {
-        if (!guideOpen)
+        if (guideOpen)
+            formatsOpen = false;
+        else
             pokeBar();
     }
     onHeightChanged: rebuild()
@@ -296,13 +349,61 @@ Item {
         }
     }
 
+    Window {
+        id: formatWindow
+        // A list inside the tile is cut off at the tile's height. This dialog
+        // is owned by the wall, so it stays in front, including while full screen.
+        flags: Qt.Dialog
+        title: qsTr("Video formats")
+        color: "#121214"
+        width: 280
+        height: Math.min(Math.max(guide.formatRows.length, 1) * 28 + 8,
+                         Math.max(36, Screen.desktopAvailableHeight - 48))
+        onVisibleChanged: {
+            if (visible)
+                Qt.callLater(guide.scrollFormatList);
+            else
+                guide.formatsOpen = false;
+        }
+
+        ListView {
+            id: formatView
+            anchors.fill: parent
+            anchors.margins: 4
+            model: guide.formatRows
+            clip: true
+            boundsBehavior: Flickable.StopAtBounds
+            delegate: Item {
+                width: formatView.width
+                height: 28
+                Text {
+                    anchors.fill: parent
+                    anchors.leftMargin: 8
+                    anchors.rightMargin: 8
+                    text: modelData.label
+                    color: modelData.id === guide.formatId ? "#ff7a00" : (rowMouse.containsMouse ? "#ffffff" : "#00f5d4")
+                    font.pixelSize: 13
+                    font.bold: true
+                    verticalAlignment: Text.AlignVCenter
+                    elide: Text.ElideRight
+                }
+                MouseArea {
+                    id: rowMouse
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    onClicked: guide.pickFormat(modelData.id)
+                }
+            }
+        }
+    }
+
     Column {
         id: playbackBar
         visible: wall && !wall.tvGuideOpen && wall.tvPageUrl !== "" && guide.barShown
+        z: 5
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom
-        z: 1
 
         Rectangle {
             width: parent.width
@@ -447,59 +548,26 @@ Item {
                 }
 
                 Item {
-                    Layout.preferredWidth: qLowLabel.implicitWidth + 10
+                    Layout.preferredWidth: formatLabel.implicitWidth + 10
                     Layout.fillHeight: true
                     Text {
-                        id: qLowLabel
+                        id: formatLabel
                         anchors.centerIn: parent
-                        text: qsTr("Low")
-                        color: guide.playQuality === 360 ? "#ff7a00" : (qLowMouse.containsMouse ? "#ffffff" : "#00f5d4")
+                        text: guide.formatButton
+                        color: formatMouse.containsMouse ? "#ffffff" : (guide.formatId !== "" ? "#ff7a00" : "#00f5d4")
                         font.pixelSize: 12
                         font.bold: true
                     }
                     MouseArea {
-                        id: qLowMouse
+                        id: formatMouse
                         anchors.fill: parent
                         hoverEnabled: true
-                        onClicked: guide.pickQuality(360)
-                    }
-                }
-
-                Item {
-                    Layout.preferredWidth: qMedLabel.implicitWidth + 10
-                    Layout.fillHeight: true
-                    Text {
-                        id: qMedLabel
-                        anchors.centerIn: parent
-                        text: qsTr("Med")
-                        color: guide.playQuality === 480 ? "#ff7a00" : (qMedMouse.containsMouse ? "#ffffff" : "#00f5d4")
-                        font.pixelSize: 12
-                        font.bold: true
-                    }
-                    MouseArea {
-                        id: qMedMouse
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        onClicked: guide.pickQuality(480)
-                    }
-                }
-
-                Item {
-                    Layout.preferredWidth: qHighLabel.implicitWidth + 10
-                    Layout.fillHeight: true
-                    Text {
-                        id: qHighLabel
-                        anchors.centerIn: parent
-                        text: qsTr("High")
-                        color: guide.playQuality === 720 ? "#ff7a00" : (qHighMouse.containsMouse ? "#ffffff" : "#00f5d4")
-                        font.pixelSize: 12
-                        font.bold: true
-                    }
-                    MouseArea {
-                        id: qHighMouse
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        onClicked: guide.pickQuality(720)
+                        onClicked: {
+                            if (formatWindow.visible)
+                                formatWindow.close();
+                            else
+                                guide.openFormatWindow();
+                        }
                     }
                 }
             }

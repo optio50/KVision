@@ -1,6 +1,8 @@
 #ifndef YOUTUBE_H
 #define YOUTUBE_H
 
+#include <algorithm>
+
 #include <QDir>
 #include <QFileInfo>
 #include <QJsonArray>
@@ -236,10 +238,24 @@ inline QString youtubeYtdlProgramPath()
 struct YouTubeListedFormat {
     QString id;
     int height = 0;
+    int fps = 0;
     int abr = 0;
+    int kbps = 0;
     QString vcodec;
     QString acodec;
+    QString protocol;
     QString url;
+};
+
+// One picture row for the Formats button. The signed address is not copied here.
+struct YouTubeVideoChoice {
+    QString id;
+    int height = 0;
+    int fps = 0;
+    int kbps = 0;
+    QString codec;
+    QString button;
+    QString label;
 };
 
 // The picture to open, and a sound address when that picture file has none.
@@ -307,15 +323,158 @@ inline QVector<YouTubeListedFormat> youtubeFormatsFromJson(const QByteArray &jso
         YouTubeListedFormat format;
         format.id = id;
         format.height = youtubeJsonInt(row.value(QStringLiteral("height")));
+        format.fps = youtubeJsonInt(row.value(QStringLiteral("fps")));
         format.abr = youtubeJsonInt(row.value(QStringLiteral("abr")));
+        format.kbps = youtubeJsonInt(row.value(QStringLiteral("tbr")));
+        if (format.kbps <= 0)
+            format.kbps = youtubeJsonInt(row.value(QStringLiteral("vbr")));
         format.vcodec = row.value(QStringLiteral("vcodec")).toString();
         format.acodec = row.value(QStringLiteral("acodec")).toString();
+        format.protocol = row.value(QStringLiteral("protocol")).toString();
         format.url = url;
         if (!youtubeHasVideo(format.vcodec) && !youtubeIsAudioOnly(format.vcodec, format.acodec))
             continue;
         list.append(format);
     }
     return list;
+}
+
+inline QString youtubeCodecName(const QString &vcodec)
+{
+    const QString name = vcodec.toLower();
+    if (name.startsWith(QLatin1String("av01")) || name.startsWith(QLatin1String("av1")))
+        return QStringLiteral("AV1");
+    if (name.startsWith(QLatin1String("vp9")) || name.startsWith(QLatin1String("vp09")))
+        return QStringLiteral("VP9");
+    if (name.startsWith(QLatin1String("avc")) || name.startsWith(QLatin1String("h264")))
+        return QStringLiteral("AVC");
+    const int dot = name.indexOf(QLatin1Char('.'));
+    QString head = dot > 0 ? name.left(dot) : name;
+    if (head.size() > 6)
+        head = head.left(6);
+    return head.toUpper();
+}
+
+inline QString youtubeBitrateText(int kbps)
+{
+    if (kbps <= 0)
+        return {};
+    if (kbps >= 1000) {
+        const int tenths = (kbps + 50) / 100;
+        return QString::number(tenths / 10) + QLatin1Char('.') + QString::number(tenths % 10) + QLatin1Char('M');
+    }
+    return QString::number(kbps) + QLatin1Char('k');
+}
+
+inline QString youtubeFormatButton(int height, int fps, const QString &codec)
+{
+    QString text = QString::number(height) + QLatin1Char('p');
+    if (fps >= 50)
+        text += QString::number(fps);
+    if (!codec.isEmpty())
+        text += QLatin1Char(' ') + codec;
+    return text;
+}
+
+inline QString youtubeFormatLabel(int height, int fps, const QString &codec, int kbps)
+{
+    QString text = youtubeFormatButton(height, fps, codec);
+    const QString rate = youtubeBitrateText(kbps);
+    if (!rate.isEmpty())
+        text += QLatin1Char(' ') + rate;
+    return text;
+}
+
+inline bool youtubeIsManifest(const QString &protocol)
+{
+    return protocol.contains(QLatin1String("m3u8"), Qt::CaseInsensitive);
+}
+
+// Pictures the Formats button can offer. A manifest row is left out when the
+// same page also has a direct picture, so the list is not doubled.
+inline QVector<YouTubeVideoChoice> youtubeVideoChoices(const QVector<YouTubeListedFormat> &formats)
+{
+    bool anyDirect = false;
+    for (const YouTubeListedFormat &format : formats) {
+        if (youtubeHasVideo(format.vcodec) && format.height > 0 && !format.url.isEmpty()
+                && !youtubeIsManifest(format.protocol))
+            anyDirect = true;
+    }
+    QVector<YouTubeVideoChoice> list;
+    for (const YouTubeListedFormat &format : formats) {
+        if (!youtubeHasVideo(format.vcodec) || format.height <= 0 || format.url.isEmpty() || format.id.isEmpty())
+            continue;
+        if (anyDirect && youtubeIsManifest(format.protocol))
+            continue;
+        bool seen = false;
+        for (const YouTubeVideoChoice &have : list) {
+            if (have.id == format.id) {
+                seen = true;
+                break;
+            }
+        }
+        if (seen)
+            continue;
+        YouTubeVideoChoice choice;
+        choice.id = format.id;
+        choice.height = format.height;
+        choice.fps = format.fps;
+        choice.kbps = format.kbps;
+        choice.codec = youtubeCodecName(format.vcodec);
+        choice.button = youtubeFormatButton(choice.height, choice.fps, choice.codec);
+        choice.label = youtubeFormatLabel(choice.height, choice.fps, choice.codec, choice.kbps);
+        list.append(choice);
+    }
+    std::sort(list.begin(), list.end(), [](const YouTubeVideoChoice &a, const YouTubeVideoChoice &b) {
+        if (a.height != b.height)
+            return a.height > b.height;
+        if (a.fps != b.fps)
+            return a.fps > b.fps;
+        if (a.kbps != b.kbps)
+            return a.kbps > b.kbps;
+        return a.id < b.id;
+    });
+    return list;
+}
+
+inline void youtubeAttachSound(YouTubePicture &picked, const QVector<YouTubeListedFormat> &formats)
+{
+    if (picked.videoId.isEmpty() || !picked.audioId.isEmpty())
+        return;
+    const YouTubeListedFormat *sound = nullptr;
+    const YouTubeListedFormat *opus249 = nullptr;
+    for (const YouTubeListedFormat &format : formats) {
+        if (!youtubeIsAudioOnly(format.vcodec, format.acodec) || format.url.isEmpty())
+            continue;
+        if (format.id == QLatin1String("249"))
+            opus249 = &format;
+        if (!sound || format.abr >= sound->abr)
+            sound = &format;
+    }
+    const YouTubeListedFormat *chosen = opus249 ? opus249 : sound;
+    if (!chosen)
+        return;
+    picked.audioUrl = chosen->url;
+    picked.audioId = chosen->id;
+}
+
+// The picture with this format id, plus format 249 when that picture has no sound.
+inline YouTubePicture youtubePictureById(const QVector<YouTubeListedFormat> &formats, const QString &videoId)
+{
+    YouTubePicture picked;
+    if (videoId.isEmpty())
+        return picked;
+    for (const YouTubeListedFormat &format : formats) {
+        if (format.id != videoId || !youtubeHasVideo(format.vcodec) || format.url.isEmpty())
+            continue;
+        picked.videoUrl = format.url;
+        picked.videoId = format.id;
+        picked.height = format.height;
+        if (!youtubeHasAudio(format.acodec))
+            youtubeAttachSound(picked, formats);
+        return picked;
+    }
+    return picked;
 }
 
 // Closest picture to the requested height. yt-dlp lists the weaker picture first,
@@ -344,24 +503,8 @@ inline YouTubePicture youtubePickPicture(const QVector<YouTubeListedFormat> &for
     picked.videoUrl = picture->url;
     picked.videoId = picture->id;
     picked.height = picture->height;
-    if (youtubeHasAudio(picture->acodec))
-        return picked;
-
-    const YouTubeListedFormat *sound = nullptr;
-    const YouTubeListedFormat *opus249 = nullptr;
-    for (const YouTubeListedFormat &format : formats) {
-        if (!youtubeIsAudioOnly(format.vcodec, format.acodec) || format.url.isEmpty())
-            continue;
-        if (format.id == QLatin1String("249"))
-            opus249 = &format;
-        if (!sound || format.abr >= sound->abr)
-            sound = &format;
-    }
-    const YouTubeListedFormat *chosen = opus249 ? opus249 : sound;
-    if (chosen) {
-        picked.audioUrl = chosen->url;
-        picked.audioId = chosen->id;
-    }
+    if (!youtubeHasAudio(picture->acodec))
+        youtubeAttachSound(picked, formats);
     return picked;
 }
 

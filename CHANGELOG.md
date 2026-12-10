@@ -5,6 +5,7 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Changed
+* **The YouTube playback bar has a Formats button.** It replaces Low, Med, and High. The button opens a small window with each picture that page offers, with its size, frame rate, codec, and bitrate. The window is tall enough for the whole list, up to the screen. The picture that is playing is marked. Choosing a row plays that picture and keeps the place in the video. A new video still starts at the medium size.
 * **The YouTube tile keeps the sharpness of the mpv window.** mpv already scales the picture to the tile. The copy onto the tile, and the draw onto the screen, no longer blend neighboring pixels. The format buttons are unchanged.
 * **Add camera and Replace camera list the house cameras first.** They are A–Z by the name on the row. A recorder's channels are A–Z by that name, and a number in the name counts as a number, so 2 comes before 10. A pasted stream comes after the cameras. Playback keeps its own order.
 * **Toggle Full Screen uses the main window's full-screen button.** The wall covers the monitor. The layout tools window stays in front of that wall, so it can be closed or used again. Escape leaves full screen.

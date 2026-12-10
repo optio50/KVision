@@ -910,7 +910,7 @@ void YoutubeMpvItem::markFrame()
     }
 }
 
-void YoutubeMpvItem::loadPage(const QString &page, int quality, double resumeMs)
+void YoutubeMpvItem::loadPage(const QString &page, int quality, double resumeMs, const QString &formatId)
 {
     if (page.isEmpty()) {
         stop();
@@ -923,6 +923,7 @@ void YoutubeMpvItem::loadPage(const QString &page, int quality, double resumeMs)
     m_pendingPage = page;
     m_pendingResume = resumeMs;
     m_pendingQuality = quality;
+    m_pendingFormatId = formatId;
     m_streamReady = false;
     m_expecting = true;
     m_loggedHeight = 0;
@@ -1008,7 +1009,10 @@ void YoutubeMpvItem::finishPick(int exitCode)
     m_pickErr += m_pick->readAllStandardError();
     const QString page = m_pendingPage;
     const int quality = m_pendingQuality;
-    const YouTubePicture picture = youtubePickPicture(youtubeFormatsFromJson(m_pickOut), quality);
+    const QVector<YouTubeListedFormat> formats = youtubeFormatsFromJson(m_pickOut);
+    YouTubePicture picture = youtubePictureById(formats, m_pendingFormatId);
+    if (picture.videoId.isEmpty())
+        picture = youtubePickPicture(formats, quality);
     m_pickOut.clear();
     m_pickErr.clear();
     if (page.isEmpty())
@@ -1031,6 +1035,7 @@ void YoutubeMpvItem::finishPick(int exitCode)
         return;
     }
     m_streamReady = true;
+    publishChoices(formats, picture.videoId);
     qInfo() << "[Player] YouTube stream" << spec;
     if (m_core && m_core->render)
         flushPending();
@@ -1064,10 +1069,46 @@ void YoutubeMpvItem::flushPending()
     }
 }
 
+void YoutubeMpvItem::publishChoices(const QVector<YouTubeListedFormat> &formats, const QString &chosenId)
+{
+    QVariantList next;
+    const QVector<YouTubeVideoChoice> choices = youtubeVideoChoices(formats);
+    next.reserve(choices.size());
+    for (const YouTubeVideoChoice &choice : choices) {
+        QVariantMap row;
+        row.insert(QStringLiteral("id"), choice.id);
+        row.insert(QStringLiteral("button"), choice.button);
+        row.insert(QStringLiteral("label"), choice.label);
+        next.append(row);
+    }
+    const bool listChanged = next != m_videoChoices;
+    const bool idChanged = chosenId != m_videoChoiceId;
+    m_videoChoices = next;
+    m_videoChoiceId = chosenId;
+    if (listChanged)
+        emit videoChoicesChanged();
+    if (idChanged)
+        emit videoChoiceIdChanged();
+}
+
+void YoutubeMpvItem::clearChoices()
+{
+    m_pendingFormatId.clear();
+    if (!m_videoChoices.isEmpty()) {
+        m_videoChoices.clear();
+        emit videoChoicesChanged();
+    }
+    if (!m_videoChoiceId.isEmpty()) {
+        m_videoChoiceId.clear();
+        emit videoChoiceIdChanged();
+    }
+}
+
 void YoutubeMpvItem::stop()
 {
     m_pendingPage.clear();
     m_pendingResume = -1;
+    clearChoices();
     m_streamReady = false;
     ++m_pickGeneration;
     if (m_pick) {
