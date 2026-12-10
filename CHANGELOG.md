@@ -5,6 +5,7 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Changed
+* **Add camera and Replace camera list the house cameras first.** They are A–Z by the name on the row. A recorder's channels are A–Z by that name, and a number in the name counts as a number, so 2 comes before 10. A pasted stream comes after the cameras. Playback keeps its own order.
 * **Toggle Full Screen uses the main window's full-screen button.** The wall covers the monitor. The layout tools window stays in front of that wall, so it can be closed or used again. Escape leaves full screen.
 * **The toolbar grid buttons stop at 4x4.** The temporary-grid buttons on the main window and on an extra window are 1x1 through 4x4. A saved layout that is already larger stays as it is. 5x5, 6x6, and the larger sizes are still in Layout and grid tools.
 

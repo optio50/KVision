@@ -228,6 +228,30 @@ function compareText(a, b) {
     return 0;
 }
 
+// "Garage 2" before "Garage 10". A run of digits compares as a number.
+function compareNatural(a, b) {
+    var an = String(a || "").toLowerCase();
+    var bn = String(b || "").toLowerCase();
+    var as = an.match(/\d+|\D+/g) || [];
+    var bs = bn.match(/\d+|\D+/g) || [];
+    var n = as.length > bs.length ? as.length : bs.length;
+    for (var i = 0; i < n; ++i) {
+        var ap = as[i] || "";
+        var bp = bs[i] || "";
+        var ad = /^\d+$/.test(ap);
+        var bd = /^\d+$/.test(bp);
+        if (ad && bd) {
+            var ai = parseInt(ap, 10);
+            var bi = parseInt(bp, 10);
+            if (ai !== bi)
+                return ai - bi;
+        } else if (ap !== bp) {
+            return ap < bp ? -1 : 1;
+        }
+    }
+    return 0;
+}
+
 function channelNumber(cam, fallback) {
     var c = parseInt(cam && (cam.channelId !== undefined ? cam.channelId : cam.channel));
     if (isNaN(c))
@@ -296,6 +320,67 @@ function sortByChannel(cams) {
         return compareText((a && (a.customName || a.name)) || "", (b && (b.customName || b.name)) || "");
     });
     return copy;
+}
+
+// The name shown on an Add camera row. A custom name wins over the shipped name.
+function shownCameraName(cam) {
+    if (!cam)
+        return "";
+    if (cam.customName && String(cam.customName).length > 0)
+        return String(cam.customName);
+    return String(cam.name || "");
+}
+
+// A new array, ordered by the name shown. The same name stays in channel order.
+function sortByShownName(cams) {
+    var copy = [];
+    var src = cams || [];
+    for (var i = 0; i < src.length; ++i)
+        copy.push(src[i]);
+    copy.sort(function(a, b) {
+        var n = compareNatural(shownCameraName(a), shownCameraName(b));
+        if (n !== 0)
+            return n;
+        return channelNumber(a, 0) - channelNumber(b, 0);
+    });
+    return copy;
+}
+
+// Add camera and Replace camera. Cameras on this network first, A–Z.
+// A recorder follows, and its channels are A–Z by the name shown.
+// A pasted stream comes last. The saved list is not changed.
+function sortRecordersForAddCamera(recs) {
+    var local = [];
+    var nvrs = [];
+    var streams = [];
+    var src = recs || [];
+    for (var i = 0; i < src.length; ++i) {
+        var rec = src[i];
+        if (!rec)
+            continue;
+        var copy = {};
+        for (var k in rec) {
+            if (Object.prototype.hasOwnProperty.call(rec, k))
+                copy[k] = rec[k];
+        }
+        copy.cameras = sortByShownName(rec.cameras || []);
+        if (rec.kind === "rtsp" || rec.streamUrl)
+            streams.push(copy);
+        else if (isStandaloneRecorder(rec))
+            local.push(copy);
+        else
+            nvrs.push(copy);
+    }
+    function byShown(a, b) {
+        var n = compareNatural(a.name || a.ip, b.name || b.ip);
+        if (n !== 0)
+            return n;
+        return compareNatural(a.ip, b.ip);
+    }
+    local.sort(byShown);
+    nvrs.sort(byShown);
+    streams.sort(byShown);
+    return local.concat(nvrs).concat(streams);
 }
 
 // Standalone cameras and pasted streams first, A–Z, then NVRs A–Z.
