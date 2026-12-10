@@ -1520,7 +1520,9 @@ Window {
             tileSyncAt = stamps
     }
 
-    function playAtTime(date, msSinceMidnight) {
+    function playAtTime(date, msSinceMidnight, startPlaying) {
+        if (startPlaying === undefined)
+            startPlaying = true
         var d = new Date(date)
         d.setHours(0, 0, 0, 0)
         var targetTime = new Date(d.getTime() + msSinceMidnight)
@@ -1532,7 +1534,10 @@ Window {
                 p.playAtTime(targetTime);
             }
         });
-        isPlaying = true
+        if (!startPlaying) {
+            forEachPlayer(function(p) { if (p.pause) p.pause(); });
+        }
+        isPlaying = startPlaying
         playheadTimeMs = targetTime.getTime()
         playheadHoldMs = playheadTimeMs
         markTilesSynced()
@@ -4513,7 +4518,7 @@ Window {
                                          if (rangeMarkMode) {
                                              markRangeAt(clickedMs)
                                          } else {
-                                             playAtTime(currentDate, clickedMs)
+                                             playAtTime(currentDate, clickedMs, isPlaying)
                                              autoFollowEnabled = true
                                          }
                                      }

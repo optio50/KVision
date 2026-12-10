@@ -937,20 +937,25 @@ void HikvisionArchivePlayer::stepFrame()
 void HikvisionArchivePlayer::resume()
 {
     if (m_lPlayHandle >= 0) {
-        QMetaObject::invokeMethod(m_worker, [this]() {
+        const int speed = m_currentSpeedMultiplier == 0 ? 1 : m_currentSpeedMultiplier;
+        QMetaObject::invokeMethod(m_worker, [this, speed]() {
             LONG handle = m_lPlayHandle;
             LONG port = m_nPort;
             if (handle >= 0) {
                 if (port != -1) {
                     PlayM4_Pause(port, 0);
-                    PlayM4_Play(port, 0);
+                    if (speed == 1)
+                        PlayM4_Play(port, 0);
                     enableDecodedAudio(port);
                 }
                 NET_DVR_PlayBackControl_V40(handle, NET_DVR_PLAYRESTART, nullptr, 0, nullptr, nullptr);
-                NET_DVR_PlayBackControl_V40(handle, NET_DVR_PLAYNORMAL, nullptr, 0, nullptr, nullptr);
+                if (speed == 1)
+                    NET_DVR_PlayBackControl_V40(handle, NET_DVR_PLAYNORMAL, nullptr, 0, nullptr, nullptr);
                 m_isPlaying = true;
-                QMetaObject::invokeMethod(this, [this]() {
+                QMetaObject::invokeMethod(this, [this, speed]() {
                     emit playingChanged();
+                    if (speed != 1)
+                        setPlaybackSpeed(speed);
                 }, Qt::QueuedConnection);
             }
         }, Qt::QueuedConnection);
@@ -1227,8 +1232,15 @@ void HikvisionArchivePlayer::DecCallBack(long nPort, char *pBuf, long nSize, FRA
         }
 
         if (player->m_stepping.load()) {
+            const bool refilled = player->m_refilling.load();
             player->m_stepping = false;
             player->m_refilling = false;
+            // The refill started the stream so one frame could arrive. Stop there.
+            if (refilled) {
+                QMetaObject::invokeMethod(player, [player]() {
+                    player->pause();
+                }, Qt::QueuedConnection);
+            }
         }
 
         // Keep the packed frame. The picture is drawn from these bytes, so they are not

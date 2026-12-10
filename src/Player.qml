@@ -4668,14 +4668,11 @@ FocusScope {
         if (!item) return;
         var seekTime = new Date(quickPlaybackActivationTime.getTime() - (1800 - target) * 1000);
         item.playAtTime(seekTime);
-        if (quickPlaybackSpeed !== 1) {
-            item.setPlaybackSpeed(quickPlaybackSpeed);
-        }
-        if (target >= 1800) {
+        if (target >= 1800 || isQuickPlaybackPaused) {
             isQuickPlaybackPaused = true;
             item.pause();
-        } else if (!isQuickPlaybackPaused) {
-            item.resume();
+        } else if (quickPlaybackSpeed !== 1) {
+            item.setPlaybackSpeed(quickPlaybackSpeed);
         }
     }
 
