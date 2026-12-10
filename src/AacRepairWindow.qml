@@ -199,11 +199,9 @@ Window {
     }
 
     function resultText(row) {
-        if (row.key && win.listed(row.key))
-            return qsTr("repair enabled");
         if (row.state === "problem") return qsTr("needs repair");
-        if (row.state === "ok") return qsTr("ok");
-        if (row.state === "error") return qsTr("could not read");
+        if (row.state === "ok") return qsTr("fine");
+        if (row.state === "error") return qsTr("could not be read");
         return qsTr("no audio");
     }
 
