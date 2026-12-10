@@ -747,7 +747,8 @@ FocusScope {
                 player.color = "black";
                 player.volume = 0;
                 player.avOptions = ({});
-                player.source = "";
+                // Leave the address. Clearing it evaluates the tile while this player is already
+                // leaving, and Qt reports a function call in an invalid context.
                 player.isSubStream = false;
                 player.scale = 1.0;
                 player.x = 0;
