@@ -72,6 +72,15 @@ bool processIsThisProgram(qint64 pid)
 
 namespace EventService {
 
+QString selfExecutableLink()
+{
+    char buf[4096];
+    const ssize_t n = ::readlink("/proc/self/exe", buf, sizeof(buf) - 1);
+    if (n <= 0)
+        return QString();
+    return QString::fromLocal8Bit(buf, int(n));
+}
+
 QString lockPath(const QString &configDir)
 {
     return configDir + QStringLiteral("/kvision-ui.lock");

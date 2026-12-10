@@ -28,7 +28,8 @@
 
 namespace {
 const int kTickMs = 5000;           // how often the loop checks for the UI, reads settings, and reports health
-const int kWatchdogEveryTicks = 2;  // systemd watchdog ping every 10 s (the unit allows 90 s)
+const int kYieldTickMs = 1000;      // while the window holds the streams, notice it closing within a second
+const int kWatchdogEveryTicks = 2;  // systemd watchdog ping every two ticks (the unit allows 90 s)
 
 QCoreApplication *g_app = nullptr;
 
@@ -155,9 +156,16 @@ int runHeadlessEvents(int argc, char *argv[])
     int tick = 0;
     bool started = false;
     QByteArray lastStatusLine;
+    QTimer timer;
 
     auto step = [&]() {
         ++tick;
+        // A cmake --build replaces this file. Restart=always only helps after this process exits.
+        if (EventService::executablePathWasReplaced(EventService::selfExecutableLink())) {
+            qInfo() << "[Headless] this build was replaced. Leaving so the new one can start.";
+            app.quit();
+            return;
+        }
         const Settings s = readSettings(configPath);
         const bool ui = EventService::uiIsRunning(configDir);
 
@@ -178,8 +186,10 @@ int runHeadlessEvents(int argc, char *argv[])
         else
             state = QStringLiteral("yielding");
 
-        // One writer at a time: only hold connections when enabled, no window is open, and this process holds the logger lock.
-        logger.configure(state == QLatin1String("logging"), s.recorders, s.source, configDir, s.sourceOverrides);
+        // One writer at a time. While the window is open the plan is built and the streams stay closed,
+        // so the handoff does not wait on the recorder's camera list. Picture-rule cameras open first.
+        const bool logging = state == QLatin1String("logging");
+        logger.configure(s.enabled, s.recorders, s.source, configDir, s.sourceOverrides, logging, s.pictureRules);
         current = s;
 
         {
@@ -229,9 +239,11 @@ int runHeadlessEvents(int argc, char *argv[])
         lastStatusLine = statusLine;
         if (tick % kWatchdogEveryTicks == 0)
             EventService::notifySystemd("WATCHDOG=1");
+        const int want = state == QLatin1String("yielding") ? kYieldTickMs : kTickMs;
+        if (timer.interval() != want)
+            timer.setInterval(want);
     };
 
-    QTimer timer;
     timer.setInterval(kTickMs);
     QObject::connect(&timer, &QTimer::timeout, &app, step);
     timer.start();

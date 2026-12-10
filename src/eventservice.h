@@ -37,6 +37,16 @@ bool serviceHealth(const QString &configDir, QString *text, bool *restartable = 
 // Systemd readiness/watchdog pings (no-ops when not started by systemd).
 void notifySystemd(const char *message);
 
+// Linux renames a running binary and leaves " (deleted)" on the end of /proc/self/exe.
+// The process is still the old build until it exits.
+inline bool executablePathWasReplaced(const QString &procExe)
+{
+    return procExe.endsWith(QLatin1String(" (deleted)"));
+}
+
+// The raw /proc/self/exe link, including the " (deleted)" mark when this build was replaced.
+QString selfExecutableLink();
+
 }
 
 #endif // EVENTSERVICE_H

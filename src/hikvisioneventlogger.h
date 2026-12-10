@@ -32,8 +32,11 @@ public:
     // Call whenever the switch, the recorder list or the source setting changes. Does nothing when the
     // inputs are the same as last time. The recorder lookups run on a background thread.
     // sourceOverridesJson is {"<recorderIp>#<channel>": "camera" | "recorder"}: a camera's own choice, which beats targetSource.
+    // holdStreams is false while a window already has the cameras: the plan is built and the streams stay closed.
+    // pictureRulesJson names the cameras to open first when the streams are taken ("address#channel").
     Q_INVOKABLE void configure(bool enabled, const QString &recordersJson, const QString &targetSource, const QString &configDir,
-                               const QString &sourceOverridesJson = QString());
+                               const QString &sourceOverridesJson = QString(), bool holdStreams = true,
+                               const QString &pictureRulesJson = QString());
     // Installs and starts (or stops and disables) the systemd user service that keeps logging after KVision is
     // closed. Returns an empty string, or what went wrong.
     Q_INVOKABLE QString setBackgroundService(bool on, const QString &configPath);
@@ -104,11 +107,15 @@ private:
     HikvisionEvents *m_events = nullptr;
     QHash<QString, Entry> m_active; // by the address that is watched
     bool m_enabled = false;
+    bool m_holdStreams = true;
     QString m_recordersJson;
     QString m_targetSource;
     QString m_sourceOverrides;
     QString m_configDir;
+    QString m_pictureRules;
     bool m_configured = false;
+    bool m_readyValid = false;
+    Plan m_ready;
     bool m_planning = false;
     bool m_replan = false;
     QThread *m_thread = nullptr;

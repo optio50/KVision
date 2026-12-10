@@ -4,7 +4,9 @@
 #include "eventservice.h"
 #include "hikvisionevents.h"
 #include "hikvisionmanager.h"
+#include "picturerules.h"
 
+#include <algorithm>
 #include <QDateTime>
 #include <QDebug>
 #include <QJsonArray>
@@ -191,13 +193,18 @@ void HikvisionEventLogger::checkBackground()
 }
 
 void HikvisionEventLogger::configure(bool enabled, const QString &recordersJson, const QString &targetSource,
-                                     const QString &configDir, const QString &sourceOverridesJson)
+                                     const QString &configDir, const QString &sourceOverridesJson, bool holdStreams,
+                                     const QString &pictureRulesJson)
 {
-    if (m_configured && enabled == m_enabled && recordersJson == m_recordersJson
-        && targetSource == m_targetSource && configDir == m_configDir && sourceOverridesJson == m_sourceOverrides)
+    const bool sameInputs = m_configured && enabled == m_enabled && recordersJson == m_recordersJson
+            && targetSource == m_targetSource && configDir == m_configDir && sourceOverridesJson == m_sourceOverrides;
+    m_pictureRules = pictureRulesJson;
+    if (sameInputs && holdStreams == m_holdStreams)
         return;
+    const bool canApplyReady = sameInputs && m_readyValid && enabled;
     m_configured = true;
     m_enabled = enabled;
+    m_holdStreams = holdStreams;
     m_recordersJson = recordersJson;
     m_targetSource = targetSource;
     m_configDir = configDir;
@@ -207,7 +214,15 @@ void HikvisionEventLogger::configure(bool enabled, const QString &recordersJson,
 
     if (!m_enabled) {
         m_retry->stop();
+        m_readyValid = false;
         applyPlan(Plan());
+        return;
+    }
+    if (!m_holdStreams)
+        applyPlan(Plan()); // the window holds the streams; keep the plan, drop ours
+    if (canApplyReady) {
+        if (m_holdStreams)
+            applyPlan(m_ready);
         return;
     }
     startPlan();
@@ -245,7 +260,11 @@ void HikvisionEventLogger::finishPlan(const Plan &plan)
         startPlan(); // the inputs changed while this one was being worked out: its answer is stale
         return;
     }
-    applyPlan(plan);
+    m_ready = plan;
+    m_readyValid = true;
+    // Still yielding: the plan is ready for the moment the window lets go.
+    if (m_holdStreams)
+        applyPlan(plan);
     if (!plan.failedRecorders.isEmpty()) {
         qWarning() << "[EventLogger] could not read the camera list of" << plan.failedRecorders.values()
                    << "- trying again in" << kRetryMs / 1000 << "seconds";
@@ -271,16 +290,25 @@ void HikvisionEventLogger::applyPlan(const Plan &plan)
         m_events->releaseForLog(ip);
         m_active.remove(ip);
     }
-    for (auto it = wanted.constBegin(); it != wanted.constEnd(); ++it) {
-        if (m_active.contains(it.key()))
+    const QVector<PictureRule> rules = parsePictureRules(m_pictureRules);
+    QList<Entry> ordered = plan.entries;
+    std::stable_sort(ordered.begin(), ordered.end(), [&](const Entry &a, const Entry &b) {
+        const auto named = [&](const Entry &e) {
+            const QString chan = QString::number(e.recChannel);
+            return pictureRuleMentions(rules, e.recIp + QLatin1Char('#') + chan)
+                    || pictureRuleMentions(rules, e.ip + QLatin1Char('#') + chan);
+        };
+        return named(a) && !named(b);
+    });
+    for (const Entry &e : ordered) {
+        if (m_active.contains(e.ip))
             continue;
-        const Entry &e = it.value();
         m_events->holdForLog(e.ip, e.http, e.user, e.pass, e.name, e.configDir, e.recIp, e.recChannel, e.recorderMode);
         if (!e.chanInfoJson.isEmpty())
             m_events->setChannelInfo(e.ip, e.chanInfoJson);
         if (!e.lensJson.isEmpty())
             m_events->setLensInfo(e.ip, e.lensJson);
-        m_active.insert(it.key(), e);
+        m_active.insert(e.ip, e);
     }
     qInfo() << "[EventLogger] logging detection events from" << m_active.size() << "connection(s)";
 }

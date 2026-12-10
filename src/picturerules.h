@@ -372,4 +372,17 @@ inline QString askedPictureIndexKey(const QString &sourceKey, qint64 secs, const
     return sourceKey + QLatin1Char('\n') + QString::number(secs) + QLatin1Char('\n') + kind;
 }
 
+
+// True when any list on a row names this recorder-channel key.
+inline bool pictureRuleMentions(const QVector<PictureRule> &rules, const QString &key)
+{
+    if (key.isEmpty())
+        return false;
+    for (const PictureRule &r : rules) {
+        if (r.from == key || r.to.contains(key) || r.audio.contains(key) || r.flash.contains(key))
+            return true;
+    }
+    return false;
+}
+
 #endif

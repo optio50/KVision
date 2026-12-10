@@ -7,6 +7,7 @@
 #include "facebuffer.h"
 #include "windowlock.h"
 #include "headlessevents.h"
+#include "eventservice.h"
 #include "singleinstance.h"
 #include "diagnosepass.h"
 #include "loginguard.h"
@@ -250,6 +251,13 @@ TEST(DiagnosePassword, IsNotTakenFromTheCommandLine)
     const DiagnoseLaunch accepted = diagnoseParseArgs(4, withoutPassword);
     EXPECT_FALSE(diagnoseExtraPositional(static_cast<int>(accepted.positionals.size()), 3));
     EXPECT_EQ(accepted.positionals.size(), 3u);
+}
+
+TEST(HeadlessLogger, AReplacedBuildIsTheDeletedLink)
+{
+    EXPECT_TRUE(EventService::executablePathWasReplaced(QStringLiteral("/home/chromebox/KVision/build/kvision (deleted)")));
+    EXPECT_FALSE(EventService::executablePathWasReplaced(QStringLiteral("/home/chromebox/KVision/build/kvision")));
+    EXPECT_FALSE(EventService::executablePathWasReplaced(QStringLiteral("deleted")));
 }
 
 TEST(HeadlessLogger, DoesNotOpenStreamsTheFirstLoggerHolds)
