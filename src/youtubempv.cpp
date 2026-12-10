@@ -902,6 +902,12 @@ void YoutubeMpvItem::loadPage(const QString &page, int quality, double resumeMs)
     }
     setEnded(false);
     setStatus(QMediaPlayer::LoadingMedia);
+    // The same page keeps the format that is already open. Stop it so the new
+    // quality is the picture that starts.
+    if (mpv_handle *mpv = handle()) {
+        const char *stopArgs[] = {"stop", nullptr};
+        mpv_command(mpv, stopArgs);
+    }
     beginPick();
     // The item may have been hidden until this page. Ask for a draw so the
     // picture target exists before yt-dlp returns.
