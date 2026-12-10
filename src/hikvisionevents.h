@@ -329,7 +329,10 @@ private:
     QString eventPictureKey(const Conn *c, int eventChannel) const;
     void enqueueAsked(const QString &targetKey, qint64 secs, const QString &sourceKey, const QString &sourceKind);
     // The camera's own warning sound, or its flashing light. The light is the right-click command. One try.
-    void triggerCameraAlarm(const QString &ip, int httpPort, const QString &user, const QString &pass, bool audio);
+    void triggerCameraAlarm(const QString &ip, int httpPort, const QString &user, const QString &pass, bool audio,
+                            const QString &fromKey = QString(), const QString &kind = QString(),
+                            const QString &targetKey = QString());
+    void logPictureRule(const QString &action, const QString &fromKey, const QString &kind, const QString &targetKey);
     // Caller holds m_mu. The open connections a rule can ask for a picture.
     QVector<PictureConn> pictureConns() const;
     // A posted snapshot has been handed to the queue, or sent. Clears the "waiting" mark for that camera.

@@ -28,6 +28,7 @@
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QNetworkRequest>
+#include <QPointer>
 #include <QRegularExpression>
 #include <QSet>
 #include <QUrl>
@@ -618,6 +619,12 @@ void HikvisionEvents::parseIncoming(const QString &ip, const QByteArray &chunk, 
             // the target inside the rule. All of them go to the detection log and show the tile's
             // detection frame with that target, like a labelled motion report.
             if (alert.active) {
+                // A face JPEG that arrived in this same read sits in front of this alert. Save it
+                // before this alert's picture takes the buffer.
+                if (c->pendingFace && span.start > c->facePicFrom) {
+                    takeFaceCapturePictures(c, span.start);
+                    c->pendingFace = false;
+                }
                 const QString t = alert.target.isEmpty() ? QStringLiteral("other") : alert.target;
                 logDetection(c, alert.target, alert.logKind, camTime, camChannel,
                              completeZoneWhere(ip, camChannel, alert.logKind, eventWhere(body))); // the log keeps every labelled report
@@ -906,7 +913,6 @@ void HikvisionEvents::takeFaceCapturePictures(Conn *c, int limit)
 
 void HikvisionEvents::notePictureRect(Conn *c, const QString &body, int eventChannel, const QString &cameraTime, const QString &kind)
 {
-    c->pendingFace = false; // a line or intrusion picture belongs to that event, not a face capture
     static const QRegularExpression rectRx(QStringLiteral(
         "<TargetRect>\\s*<X>([\\d.]+)</X>\\s*<Y>([\\d.]+)</Y>\\s*<width>([\\d.]+)</width>\\s*<height>([\\d.]+)</height>"));
     static const QRegularExpression picRx(QStringLiteral("<detectionPicturesNumber>(\\d+)</detectionPicturesNumber>"));
@@ -1090,8 +1096,17 @@ bool HikvisionEvents::rememberStoredPicture(const QString &ip, const QUrl &url, 
     if (url.scheme() != QLatin1String("http") || url.host() != c->ip.section(QLatin1Char(':'), 0, 0).trimmed())
         return false;
     const QString dir = m_logDir;
-    if (!dir.isEmpty() && QFile::exists(picturePath(QFileInfo(dir).absolutePath(), address, secs, lens, kind)))
-        return false; // already have this one
+    if (!dir.isEmpty()) {
+        const QString canonical = picturePath(QFileInfo(dir).absolutePath(), address, secs, lens, kind);
+        const bool face = kind == QLatin1String("Face detection");
+        bool room = !QFile::exists(canonical);
+        if (!room && face) {
+            for (int n = 2; n <= 8 && !room; ++n)
+                room = !QFile::exists(indexedPicturePath(canonical, n));
+        }
+        if (!room)
+            return false; // already have this one; a second face in the same second still has a spare name
+    }
     StoredPicture job;
     job.ip = ip;
     job.url = QString::fromUtf8(url.toEncoded());
@@ -1187,9 +1202,17 @@ void HikvisionEvents::pumpStoredPictures()
                     continue;
                 }
                 const QString dir = m_logDir;
-                if (!dir.isEmpty() && QFile::exists(picturePath(QFileInfo(dir).absolutePath(), queued.address, queued.secs, queued.lens, queued.kind))) {
-                    m_storedPictures.removeAt(i);
-                    continue;
+                if (!dir.isEmpty()) {
+                    const QString canonical = picturePath(QFileInfo(dir).absolutePath(), queued.address, queued.secs, queued.lens, queued.kind);
+                    bool room = !QFile::exists(canonical);
+                    if (!room && queued.kind == QLatin1String("Face detection")) {
+                        for (int n = 2; n <= 8 && !room; ++n)
+                            room = !QFile::exists(indexedPicturePath(canonical, n));
+                    }
+                    if (!room) {
+                        m_storedPictures.removeAt(i);
+                        continue;
+                    }
                 }
                 const int stored = qMax(0, c->pictureFetches - c->snapshotFetches);
                 if (storedEventPictureWaits(snapshotIsWaiting(queued.ip), stored, kMaxPictureDownloads)) {
@@ -1342,7 +1365,16 @@ void HikvisionEvents::savePicture(const QString &address, int lens, const QStrin
         return;
     const QString dirPath = dir + QStringLiteral("/pictures");
     QDir().mkpath(dirPath);
-    const QString path = picturePath(QFileInfo(dir).absolutePath(), address, secs, lens, kind);
+    QString path = picturePath(QFileInfo(dir).absolutePath(), address, secs, lens, kind);
+    if (kind == QLatin1String("Face detection") && QFile::exists(path)) {
+        for (int n = 2; n <= 8; ++n) {
+            const QString spare = indexedPicturePath(path, n);
+            if (!QFile::exists(spare) || n == 8) {
+                path = spare;
+                break;
+            }
+        }
+    }
     const QString part = path + QStringLiteral(".part");
     QFile f(part);
     if (!f.open(QIODevice::WriteOnly)) {
@@ -2186,6 +2218,12 @@ QVariantMap HikvisionEvents::readDetections(int skip, int count, const QString &
                         for (const QString &t : tries) {
                             if (QFile::exists(t)) {
                                 all << t;
+                                for (int n = 2; n <= 8; ++n) {
+                                    const QString extra = indexedPicturePath(t, n);
+                                    if (!QFile::exists(extra))
+                                        break;
+                                    all << extra;
+                                }
                                 break;
                             }
                         }
@@ -2298,14 +2336,19 @@ void HikvisionEvents::maybeAskPicture(const Conn *c, const QString &kind, const 
             if (!alarm.ok) {
                 qWarning() << "[Events] no open connection for"
                            << (audio ? "a warning sound from" : "a flashing light from") << key;
+                logPictureRule(audio ? QStringLiteral("sound refused") : QStringLiteral("light refused"),
+                               from, kind, key);
                 continue;
             }
             const QString ip = alarm.ip;
             const int port = alarm.httpPort;
             const QString user = alarm.user;
             const QString pass = alarm.pass;
-            QMetaObject::invokeMethod(this, [this, ip, port, user, pass, audio]() {
-                triggerCameraAlarm(ip, port, user, pass, audio);
+            const QString ruleFrom = from;
+            const QString ruleKind = kind;
+            const QString ruleKey = key;
+            QMetaObject::invokeMethod(this, [this, ip, port, user, pass, audio, ruleFrom, ruleKind, ruleKey]() {
+                triggerCameraAlarm(ip, port, user, pass, audio, ruleFrom, ruleKind, ruleKey);
             }, Qt::QueuedConnection);
         }
     };
@@ -2366,12 +2409,14 @@ void HikvisionEvents::enqueueAsked(const QString &targetKey, qint64 secs, const 
     }
     const PictureShot shot = resolvePictureShot(conns, targetKey);
     if (!shot.ok) {
+        logPictureRule(QStringLiteral("picture refused"), sourceKey, sourceKind, targetKey);
         if (!m_askedMissed.contains(targetKey)) {
             m_askedMissed.insert(targetKey);
             qWarning() << "[Events] no open connection for a picture from" << targetKey;
         }
         return;
     }
+    logPictureRule(QStringLiteral("picture asked"), sourceKey, sourceKind, targetKey);
     SnapJob job;
     job.ip = shot.connectionIp;
     job.cameraChannel = shot.channel;
@@ -2403,23 +2448,53 @@ int savedAlarmSoundId(const QByteArray &body)
 }
 }
 
-void HikvisionEvents::triggerCameraAlarm(const QString &ip, int httpPort, const QString &user, const QString &pass, bool audio)
+void HikvisionEvents::logPictureRule(const QString &action, const QString &fromKey, const QString &kind, const QString &targetKey)
 {
-    if (m_stopping.load() || ip.isEmpty() || user.isEmpty() || pass.isEmpty())
+    if (action.isEmpty())
         return;
-    if (LoginGuard::instance().isRefused(ip, user, pass))
+    const QString dir = logDirectory();
+    if (dir.isEmpty())
         return;
-    const auto refuse = [ip, user, pass](QNetworkReply *reply) {
+    const QString line = pictureRuleLogLine(QDateTime::currentDateTime(), action, fromKey, kind, targetKey);
+    QMutexLocker lock(&m_logMu);
+    QDir().mkpath(dir);
+    const QString path = dir + QStringLiteral("/PictureRules.log");
+    const QDateTime now = QDateTime::currentDateTime();
+    trimEventLogIfStale(path, now);
+    QFile f(path);
+    if (!f.open(QIODevice::Append | QIODevice::Text))
+        return;
+    QTextStream(&f) << line << QLatin1Char('\n');
+}
+
+void HikvisionEvents::triggerCameraAlarm(const QString &ip, int httpPort, const QString &user, const QString &pass, bool audio,
+                                         const QString &fromKey, const QString &kind, const QString &targetKey)
+{
+    const auto note = [this, fromKey, kind, targetKey, audio](bool sent) {
+        logPictureRule(sent ? (audio ? QStringLiteral("sound sent") : QStringLiteral("light sent"))
+                            : (audio ? QStringLiteral("sound refused") : QStringLiteral("light refused")),
+                       fromKey, kind, targetKey);
+    };
+    if (m_stopping.load() || ip.isEmpty() || user.isEmpty() || pass.isEmpty()) {
+        note(false);
+        return;
+    }
+    if (LoginGuard::instance().isRefused(ip, user, pass)) {
+        note(false);
+        return;
+    }
+    const auto refuse = [ip, user, pass, note](QNetworkReply *reply) {
         const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
         if (LoginGuard::isHttpAuthRefusal(status) || reply->error() == QNetworkReply::AuthenticationRequiredError) {
             LoginGuard::instance().refuse(ip, user, pass);
             qWarning() << "[Events]" << ip << "refused the login for" << (reply->property("alarmAudio").toBool() ? "a warning sound" : "a flashing light")
                        << "(not asked again).";
+            note(false);
             return true;
         }
         return false;
     };
-    const auto putTrigger = [this, ip, httpPort, user, pass, audio, refuse]() {
+    const auto putTrigger = [this, ip, httpPort, user, pass, audio, refuse, note]() {
         QUrl url;
         url.setScheme(QStringLiteral("http"));
         url.setHost(ip);
@@ -2436,29 +2511,51 @@ void HikvisionEvents::triggerCameraAlarm(const QString &ip, int httpPort, const 
         reply->setProperty("evUser", user);
         reply->setProperty("evPass", pass);
         reply->setProperty("alarmAudio", audio);
-        connect(reply, &QNetworkReply::finished, this, [ip, audio, reply, refuse]() {
+        connect(reply, &QNetworkReply::finished, this, [ip, audio, reply, refuse, note]() {
             reply->deleteLater();
             if (refuse(reply))
                 return;
             const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-            if (status == 200)
+            if (status == 200) {
                 qInfo() << "[Events]" << ip << (audio ? "warning sound started" : "flashing light command sent");
-            else
+                note(true);
+            } else {
                 qWarning() << "[Events]" << ip << (audio ? "warning sound" : "flashing light") << "was not accepted (HTTP" << status << ").";
+                note(false);
+            }
         });
     };
     if (!audio) {
         // Same command as right-click Activate Flashing Light: capabilities, then curl PUT.
         // The Qt PUT below stays for the warning sound. Curl blocks, so it runs off this thread.
         const int port = httpPort > 0 ? httpPort : 80;
-        QThread *worker = QThread::create([ip, port, user, pass]() {
+        // Curl blocks. The line is written back on this object, and skipped if the window is already gone.
+        QPointer<HikvisionEvents> self(this);
+        QThread *worker = QThread::create([ip, port, user, pass, self, fromKey, kind, targetKey]() {
             const HikvisionCameraAlarmAnswer a = hikvisionCameraAlarm(ip, port, user, pass, false);
+            QString outcome = QStringLiteral("failed");
             if (a.refused)
-                qWarning() << "[Events]" << ip << "refused the login for a flashing light (not asked again).";
+                outcome = QStringLiteral("refused");
             else if (a.state == QLatin1String("started"))
-                qInfo() << "[Events]" << ip << "flashing light command sent";
-            else
-                qWarning() << "[Events]" << ip << "flashing light was not accepted:" << a.message;
+                outcome = QStringLiteral("started");
+            const QString detail = a.message;
+            QCoreApplication *app = QCoreApplication::instance();
+            if (!app)
+                return;
+            QMetaObject::invokeMethod(app, [self, ip, outcome, detail, fromKey, kind, targetKey]() {
+                if (!self)
+                    return;
+                if (outcome == QLatin1String("refused")) {
+                    qWarning() << "[Events]" << ip << "refused the login for a flashing light (not asked again).";
+                    self->logPictureRule(QStringLiteral("light refused"), fromKey, kind, targetKey);
+                } else if (outcome == QLatin1String("started")) {
+                    qInfo() << "[Events]" << ip << "flashing light command sent";
+                    self->logPictureRule(QStringLiteral("light sent"), fromKey, kind, targetKey);
+                } else {
+                    qWarning() << "[Events]" << ip << "flashing light was not accepted:" << detail;
+                    self->logPictureRule(QStringLiteral("light refused"), fromKey, kind, targetKey);
+                }
+            }, Qt::QueuedConnection);
         });
         QObject::connect(worker, &QThread::finished, worker, &QObject::deleteLater);
         worker->start();
@@ -2477,7 +2574,7 @@ void HikvisionEvents::triggerCameraAlarm(const QString &ip, int httpPort, const 
     reply->setProperty("evUser", user);
     reply->setProperty("evPass", pass);
     reply->setProperty("alarmAudio", true);
-    connect(reply, &QNetworkReply::finished, this, [this, ip, httpPort, user, pass, reply, refuse, putTrigger]() {
+    connect(reply, &QNetworkReply::finished, this, [this, ip, httpPort, user, pass, reply, refuse, putTrigger, note]() {
         reply->deleteLater();
         if (refuse(reply))
             return;
@@ -2498,16 +2595,18 @@ void HikvisionEvents::triggerCameraAlarm(const QString &ip, int httpPort, const 
         testReply->setProperty("evUser", user);
         testReply->setProperty("evPass", pass);
         testReply->setProperty("alarmAudio", true);
-        connect(testReply, &QNetworkReply::finished, this, [ip, testReply, refuse, putTrigger]() {
+        connect(testReply, &QNetworkReply::finished, this, [ip, testReply, refuse, putTrigger, note]() {
             testReply->deleteLater();
             if (refuse(testReply))
                 return;
             const int status = testReply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
             const bool accepted = status == 200 && QJsonDocument::fromJson(testReply->readAll()).object().value(QStringLiteral("statusCode")).toInt() == 1;
-            if (accepted)
+            if (accepted) {
                 qInfo() << "[Events]" << ip << "warning sound started";
-            else
+                note(true);
+            } else {
                 putTrigger();
+            }
         });
     });
 }

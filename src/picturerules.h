@@ -1,10 +1,12 @@
 #ifndef PICTURERULES_H
 #define PICTURERULES_H
 
+#include <QDateTime>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QJsonValue>
+#include <QLocale>
 #include <QPair>
 #include <QString>
 #include <QStringList>
@@ -225,31 +227,19 @@ inline QString pictureAskedKind()
     return QStringLiteral("Asked");
 }
 
-// Prefer the camera's own connection. The recorder connection is used when that camera's own
-// connection is not open. A key with no open connection is not a shot.
+// Prefer the camera's own connection. A recorder connection is not a substitute: the snapshot
+// stays on the camera that was asked. A key with no open camera connection is not a shot.
 inline PictureShot resolvePictureShot(const QVector<PictureConn> &conns, const QString &key)
 {
     QString host;
     int ch = 0;
     if (!pictureKeyParts(key, &host, &ch))
         return PictureShot();
-    PictureShot nvr;
     for (const PictureConn &c : conns) {
         const QString ip = pictureHost(c.ip);
         const QString rec = pictureHost(c.recIp);
-        if (c.recorderMode) {
-            if (ip == host && !nvr.ok) {
-                nvr.ok = true;
-                nvr.connectionIp = c.ip;
-                nvr.channel = ch;
-                nvr.name = c.name;
-                for (const QPair<int, QString> &cn : c.channelNames) {
-                    if (cn.first == ch && !cn.second.isEmpty())
-                        nvr.name = cn.second;
-                }
-            }
+        if (c.recorderMode)
             continue;
-        }
         if (rec != host && ip != host)
             continue;
         if (!c.lenses.isEmpty()) {
@@ -275,7 +265,7 @@ inline PictureShot resolvePictureShot(const QVector<PictureConn> &conns, const Q
             return s;
         }
     }
-    return nvr;
+    return PictureShot();
 }
 
 // The camera's own address for a warning sound or a flashing light. A camera on its own uses
@@ -372,7 +362,6 @@ inline QString askedPictureIndexKey(const QString &sourceKey, qint64 secs, const
     return sourceKey + QLatin1Char('\n') + QString::number(secs) + QLatin1Char('\n') + kind;
 }
 
-
 // True when any list on a row names this recorder-channel key.
 inline bool pictureRuleMentions(const QVector<PictureRule> &rules, const QString &key)
 {
@@ -383,6 +372,33 @@ inline bool pictureRuleMentions(const QVector<PictureRule> &rules, const QString
             return true;
     }
     return false;
+}
+
+// One PictureRules.log line. The stamp is the same shape as Detection.log so the 30-day trim applies.
+// Tabs keep the five fields apart. Plain motion itself is not a line here; only a rule action is.
+inline QString pictureRuleLogLine(const QDateTime &when, const QString &action, const QString &fromKey,
+                                  const QString &kind, const QString &targetKey)
+{
+    auto field = [](QString s) {
+        s.replace(QLatin1Char('\t'), QLatin1Char(' '));
+        s.replace(QLatin1Char('\n'), QLatin1Char(' '));
+        s.replace(QLatin1Char('\r'), QLatin1Char(' '));
+        return s;
+    };
+    return QLocale::c().toString(when, QStringLiteral("dd MMM yyyy HH:mm:ss")) + QLatin1Char('\t')
+            + field(action) + QLatin1Char('\t') + field(fromKey) + QLatin1Char('\t')
+            + field(kind) + QLatin1Char('\t') + field(targetKey);
+}
+
+// Index 1 is the file the second already uses. A later shot in that same second is -2, -3, ...
+// before .jpg, so the first file stays.
+inline QString indexedPicturePath(const QString &canonical, int index)
+{
+    if (index <= 1 || !canonical.endsWith(QLatin1String(".jpg")))
+        return canonical;
+    QString path = canonical;
+    path.insert(path.size() - 4, QLatin1Char('-') + QString::number(index));
+    return path;
 }
 
 #endif

@@ -3,6 +3,9 @@
 
 #include <gtest/gtest.h>
 
+#include <QDate>
+#include <QTime>
+
 namespace {
 
 PictureConn cameraConn(const QString &ip, const QString &recIp, int recChannel, const QString &name)
@@ -104,15 +107,10 @@ TEST(PictureRules, ShotUsesTheCamerasOwnConnection)
     EXPECT_EQ(own.name, QStringLiteral("NVR PTZ"));
 
     const PictureShot via = resolvePictureShot({nvr}, QStringLiteral("192.0.0.99#8"));
-    EXPECT_TRUE(via.ok);
-    EXPECT_EQ(via.connectionIp, QStringLiteral("192.0.0.99"));
-    EXPECT_EQ(via.channel, 8);
-    EXPECT_EQ(via.name, QStringLiteral("NVR PTZ"));
+    EXPECT_FALSE(via.ok);
 
     const PictureShot other = resolvePictureShot({nvr}, QStringLiteral("192.0.0.99#4"));
-    EXPECT_TRUE(other.ok);
-    EXPECT_EQ(other.channel, 4);
-    EXPECT_EQ(other.name, QStringLiteral("NVR"));
+    EXPECT_FALSE(other.ok);
     EXPECT_FALSE(resolvePictureShot({}, QStringLiteral("192.0.0.99#8")).ok);
 }
 
@@ -156,6 +154,37 @@ TEST(PictureRules, AskedPictureLineReadsBack)
     AskedPictureNote bad;
     EXPECT_FALSE(parseAskedPictureLine(QStringLiteral("not a line"), &bad));
     EXPECT_EQ(pictureAskedKind(), QStringLiteral("Asked"));
+}
+
+TEST(PictureRules, ActionLineNamesTheCamera)
+{
+    const QDateTime when(QDate(2026, 12, 8), QTime(17, 53, 35));
+    EXPECT_EQ(pictureRuleLogLine(when, QStringLiteral("light sent"), QStringLiteral("192.0.0.99#12"),
+                                 QStringLiteral("Plain motion"), QStringLiteral("192.0.0.99#2")),
+              QStringLiteral("08 Dec 2026 17:53:35\tlight sent\t192.0.0.99#12\tPlain motion\t192.0.0.99#2"));
+    EXPECT_EQ(pictureRuleLogLine(when, QStringLiteral("picture\tasked"), QStringLiteral("a\nb"),
+                                 QStringLiteral("Line crossing"), QStringLiteral("192.0.0.99#14")),
+              QStringLiteral("08 Dec 2026 17:53:35\tpicture asked\ta b\tLine crossing\t192.0.0.99#14"));
+}
+
+TEST(PictureRules, ASecondFaceShotKeepsTheFirstFile)
+{
+    const QString first = QStringLiteral("/tmp/logs/pictures/192.0.0.4_1700000000-facedetection.jpg");
+    EXPECT_EQ(indexedPicturePath(first, 1), first);
+    EXPECT_EQ(indexedPicturePath(first, 2),
+              QStringLiteral("/tmp/logs/pictures/192.0.0.4_1700000000-facedetection-2.jpg"));
+    EXPECT_EQ(indexedPicturePath(QStringLiteral("nope"), 2), QStringLiteral("nope"));
+}
+
+TEST(PictureRules, ARuleNamesTheLightCamera)
+{
+    const QString json = QStringLiteral(
+        "[{\"from\":\"192.0.0.99#12\",\"to\":[\"192.0.0.99#14\"],\"flash\":[\"192.0.0.99#2\"],\"kinds\":[\"Plain motion\"]}]");
+    const QVector<PictureRule> rules = parsePictureRules(json);
+    EXPECT_TRUE(pictureRuleMentions(rules, QStringLiteral("192.0.0.99#12")));
+    EXPECT_TRUE(pictureRuleMentions(rules, QStringLiteral("192.0.0.99#2")));
+    EXPECT_TRUE(pictureRuleMentions(rules, QStringLiteral("192.0.0.99#14")));
+    EXPECT_FALSE(pictureRuleMentions(rules, QStringLiteral("192.0.0.99#3")));
 }
 
 TEST(PictureRules, OneRowAsksEveryTickedCamera)
