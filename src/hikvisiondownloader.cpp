@@ -1,4 +1,5 @@
 #include "hikvisiondownloader.h"
+#include "downloadclip.h"
 #include "hikvisionmanager.h"
 #include "qmlav/src/qmlavdemuxer.h"
 #include <QDebug>
@@ -691,8 +692,7 @@ void HikvisionDownloader::checkProgress()
     }
 
     int pos = NET_DVR_GetDownloadPos(m_lFileHandle);
-    bool stalledButComplete = (currentSize > 4096) &&
-                              ((pos >= 90 && m_stalledTicks >= 3) || (m_stalledTicks >= 5));
+    const bool stalledButComplete = downloadClipFinished(pos, currentSize, m_stalledTicks) && pos != 100;
 
     if (pos == 100 || pos == 200 || pos < 0 || stalledButComplete) {
         m_timer->stop();
@@ -709,10 +709,9 @@ void HikvisionDownloader::checkProgress()
             m_lastFileSize = finalSize;
         }
 
-        // Position 200 and a negative position are recorder errors. A large temp
-        // file must not turn those into a finished clip.
-        bool isSuccess = pos != 200 && pos >= 0
-            && (finalSize > 0) && (pos == 100 || stalledButComplete || finalSize > 4096);
+        // Position 200 and a negative position are recorder errors. A few kilobytes
+        // and a quiet moment are not a finished clip.
+        const bool isSuccess = downloadClipFinished(pos, finalSize, stalledButComplete ? m_stalledTicks : 0);
 
         if (isSuccess) {
             m_progress = 100;

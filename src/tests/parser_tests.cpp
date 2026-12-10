@@ -8,6 +8,7 @@
 #include "windowlock.h"
 #include "headlessevents.h"
 #include "eventservice.h"
+#include "downloadclip.h"
 #include "singleinstance.h"
 #include "diagnosepass.h"
 #include "loginguard.h"
@@ -258,6 +259,16 @@ TEST(HeadlessLogger, AReplacedBuildIsTheDeletedLink)
     EXPECT_TRUE(EventService::executablePathWasReplaced(QStringLiteral("/home/chromebox/KVision/build/kvision (deleted)")));
     EXPECT_FALSE(EventService::executablePathWasReplaced(QStringLiteral("/home/chromebox/KVision/build/kvision")));
     EXPECT_FALSE(EventService::executablePathWasReplaced(QStringLiteral("deleted")));
+}
+
+TEST(DownloadClip, AQuietFewKilobytesIsNotFinished)
+{
+    EXPECT_TRUE(downloadClipFinished(100, 100000, 0));
+    EXPECT_TRUE(downloadClipFinished(90, 5000, 3));
+    EXPECT_FALSE(downloadClipFinished(20, 5000, 5));
+    EXPECT_FALSE(downloadClipFinished(100, 0, 0));
+    EXPECT_FALSE(downloadClipFinished(200, 100000, 5));
+    EXPECT_FALSE(downloadClipFinished(-1, 100000, 5));
 }
 
 TEST(HeadlessLogger, DoesNotOpenStreamsTheFirstLoggerHolds)
