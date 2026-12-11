@@ -5,12 +5,17 @@
 #include "backupnotice.h"
 #include "curlconfig.h"
 #include "hikvisionmanager.h"
+#include "linkage_switch.h"
 #include "offlinerecorders.h"
 #include "recordersecrets.h"
 
+#include <QCoreApplication>
 #include <QDate>
 #include <QDateTime>
 #include <QDebug>
+#include <QHash>
+#include <QMutex>
+#include <QTimer>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -366,6 +371,94 @@ RuleLinesAnswer noiseFilterOne(const HikvisionBackup::Cam &cam, int mode)
     return a;
 }
 
+// One camera can have its alarm switches put back after a flash or a warning. The timer lives on
+// the window thread. The put itself runs on a short thread, so neither the window nor the quick
+// tools wait for the cycle. A later start for the same camera keeps the original switch document
+// and the later deadline. A refused login is not tried again.
+struct LinkageRestore {
+    QString url;
+    QString user;
+    QString pass;
+    QByteArray saved;
+    int seconds = 0;
+    qint64 deadlineMs = 0;
+};
+
+QMutex g_linkageMu;
+QHash<QString, LinkageRestore> g_linkageHolds;
+QHash<QString, QTimer *> g_linkageTimers;
+
+bool linkageRestorePending(const QString &ip)
+{
+    QMutexLocker lock(&g_linkageMu);
+    return g_linkageHolds.contains(ip);
+}
+
+void putLinkageRestore(const QString &ip)
+{
+    LinkageRestore job;
+    {
+        QMutexLocker lock(&g_linkageMu);
+        if (!g_linkageHolds.contains(ip))
+            return;
+        if (QDateTime::currentMSecsSinceEpoch() + 250 < g_linkageHolds.value(ip).deadlineMs)
+            return;
+        job = g_linkageHolds.take(ip);
+    }
+    QThread *worker = QThread::create([job, ip]() {
+        QByteArray reply;
+        const int code = curlPutJson(job.url, job.user, job.pass, 10, job.saved, &reply);
+        const bool ok = code == 200 && QJsonDocument::fromJson(reply).object().value(QStringLiteral("statusCode")).toInt() == 1;
+        if (code == 401)
+            qWarning() << "[Linkage]" << ip << "refused the login while putting the alarm switches back (not tried again).";
+        else if (!ok)
+            qWarning() << "[Linkage]" << ip << "the alarm switches could not be put back (HTTP" << code << ").";
+    });
+    QObject::connect(worker, &QThread::finished, worker, &QObject::deleteLater);
+    worker->start();
+}
+
+void armLinkageRestore(const QString &ip, const LinkageRestore &incoming)
+{
+    qint64 deadline = 0;
+    {
+        QMutexLocker lock(&g_linkageMu);
+        const qint64 want = QDateTime::currentMSecsSinceEpoch() + qint64(incoming.seconds) * 1000;
+        auto it = g_linkageHolds.find(ip);
+        if (it == g_linkageHolds.end()) {
+            if (incoming.saved.isEmpty())
+                return;
+            LinkageRestore job = incoming;
+            job.deadlineMs = want;
+            g_linkageHolds.insert(ip, job);
+            deadline = want;
+        } else {
+            it->url = incoming.url;
+            it->user = incoming.user;
+            it->pass = incoming.pass;
+            if (!incoming.saved.isEmpty() && it->saved.isEmpty())
+                it->saved = incoming.saved;
+            if (want > it->deadlineMs)
+                it->deadlineMs = want;
+            deadline = it->deadlineMs;
+        }
+    }
+    QCoreApplication *app = QCoreApplication::instance();
+    if (!app)
+        return;
+    const int ms = int(qMax(qint64(0), deadline - QDateTime::currentMSecsSinceEpoch()));
+    QMetaObject::invokeMethod(app, [ip, ms, app]() {
+        QTimer *timer = g_linkageTimers.value(ip);
+        if (!timer) {
+            timer = new QTimer(app);
+            timer->setSingleShot(true);
+            QObject::connect(timer, &QTimer::timeout, app, [ip]() { putLinkageRestore(ip); });
+            g_linkageTimers.insert(ip, timer);
+        }
+        timer->start(ms);
+    }, Qt::QueuedConnection);
+}
+
 // The camera's built-in flashing light (the web page's white light alarm). The camera has it when
 //   GET /ISAPI/Event/triggers/notifications/whiteLightAlarm/capabilities?format=json
 // answers with a "WhiteLightAlarmCap". Start and stop (checked on a real camera, where it flashed):
@@ -411,12 +504,150 @@ RuleLinesAnswer strobeOne(const HikvisionBackup::Cam &cam, int mode, bool siren 
         a.message = QStringLiteral("this camera has a %1").arg(what);
         return a;
     }
-    // The web page's own "Test" button plays the camera's saved sound with
-    //   PUT .../AudioAlarm/<id>/test?format=json   (no body)
-    // where <id> is the chosen alert sound (audioClass "alertAudio": alertAudioID), 12 for a prompt sound, or 12 plus
-    // the custom sound number (15 when that is above 3). Cameras that list isSupportAudioTest answer this call even
-    // when they ignore the app's AudioAlarm/trigger (seen on a DS-2CD2387G3). The trigger call below is the fallback.
+    // A camera that answers disturbParams has the Flashing Alarm and Audio Alarm switches.
+    // While disturbEnabled is true those outputs are off. The switch is turned on, the command
+    // is sent, and the saved switch is put back when the cycle ends. That wait is a timer.
+    // The light uses durationTime, so a 5 second setting does not wait 15. A spoken warning
+    // is 5 seconds, the siren is 3, and a repeat leaves 2 seconds between plays.
+    QByteArray disturbBody;
+    const QString disturbUrl = QStringLiteral("http://%1:%2/ISAPI/System/status/disturbParams?format=json").arg(cam.ip).arg(cam.httpPort);
+    const int disturbCode = curlGet(disturbUrl, cam.user, cam.pass, 8, QString(), &disturbBody);
+    if (disturbCode == 401) {
+        a.refused = true;
+        a.message = QStringLiteral("the camera refused the login (not tried again, so it cannot lock the camera)");
+        return a;
+    }
+    const LinkageSwitch linkage = linkageSwitchFromDisturb(disturbBody, disturbCode);
+    const bool audioCycle = siren && (linkage.holdsAudio || linkageRestorePending(cam.ip));
+    int holdSeconds = 0;
+    QByteArray savedDisturb;
+    bool switchOpened = false;
+    const auto restoreSwitch = [&]() {
+        if (!switchOpened)
+            return true;
+        QByteArray reply;
+        const int code = curlPutJson(disturbUrl, cam.user, cam.pass, 10, savedDisturb, &reply);
+        switchOpened = false;
+        return code == 200 && QJsonDocument::fromJson(reply).object().value(QStringLiteral("statusCode")).toInt() == 1;
+    };
+    const auto openDisturb = [&](const QString &which) -> bool {
+        QJsonObject root = QJsonDocument::fromJson(disturbBody).object();
+        QJsonArray list = root.value(QStringLiteral("disturbChannelList")).toArray();
+        if (list.isEmpty()) {
+            a.message = QStringLiteral("could not read the alarm switch, so the %1 was not started").arg(what);
+            return false;
+        }
+        QJsonObject channel = list.at(0).toObject();
+        channel.insert(QStringLiteral("disturbEnabled"), false);
+        list.replace(0, channel);
+        root.insert(QStringLiteral("disturbChannelList"), list);
+        savedDisturb = QJsonDocument(QJsonDocument::fromJson(disturbBody).object()).toJson(QJsonDocument::Compact);
+        QByteArray openReply;
+        const int openCode = curlPutJson(disturbUrl, cam.user, cam.pass, 10,
+                                          QJsonDocument(root).toJson(QJsonDocument::Compact), &openReply);
+        if (openCode == 401) {
+            a.refused = true;
+            a.message = QStringLiteral("the camera refused the login (not tried again, so it cannot lock the camera)");
+            return false;
+        }
+        if (openCode != 200 || QJsonDocument::fromJson(openReply).object().value(QStringLiteral("statusCode")).toInt() != 1) {
+            a.message = QStringLiteral("could not turn %1 on, so the %2 was not started").arg(which, what);
+            return false;
+        }
+        switchOpened = true;
+        return true;
+    };
+    if (!siren && linkage.holdsLight) {
+        QByteArray lightBody;
+        const int lightCode = curlGet(base + QStringLiteral("?format=json"), cam.user, cam.pass, 8, QString(), &lightBody);
+        holdSeconds = linkageLightSeconds(lightBody, lightCode);
+        if (holdSeconds < 1) {
+            a.message = QStringLiteral("could not read how long the light stays on, so it was not started");
+            return a;
+        }
+        if (!openDisturb(QStringLiteral("Flashing Alarm")))
+            return a;
+    }
+    if (audioCycle) {
+        QByteArray setBody;
+        const int sc = curlGet(base + QStringLiteral("?format=json"), cam.user, cam.pass, 8, QString(), &setBody);
+        if (sc == 401) {
+            a.refused = true;
+            a.message = QStringLiteral("the camera refused the login (not tried again, so it cannot lock the camera)");
+            return a;
+        }
+        holdSeconds = linkageAlarmSeconds(setBody, body, sc, code);
+        if (linkage.holdsAudio) {
+            if (holdSeconds < 1) {
+                a.message = QStringLiteral("could not tell how long this warning plays, so it was not started");
+                return a;
+            }
+            if (!openDisturb(QStringLiteral("Audio Alarm")))
+                return a;
+        }
+    }
+    // The alarm trigger plays the saved clip for alarmTimes. The web test button plays that
+    // clip once and ignores alarmTimes, so it is only the fallback when the trigger is refused
+    // and the switch was already on. A switch we just opened is put back if the trigger fails.
+    struct TriggerAnswer {
+        int http = 0;
+        bool ok = false;
+    };
+    const auto sendTrigger = [&]() -> TriggerAnswer {
+        TriggerAnswer out;
+        const QJsonObject trig{{trigKey, QJsonObject{{QStringLiteral("triggerType"), QStringLiteral("start")}}}};
+        QByteArray reply;
+        out.http = curlPutJson(base + QStringLiteral("/trigger?format=json"), cam.user, cam.pass, 10,
+                               QJsonDocument(trig).toJson(QJsonDocument::Compact), &reply);
+        out.ok = out.http == 200 && QJsonDocument::fromJson(reply).object().value(QStringLiteral("statusCode")).toInt() == 1;
+        return out;
+    };
+    const auto rejectTrigger = [&](int http, const QString &kind) {
+        const bool restored = !switchOpened || restoreSwitch();
+        if (!restored)
+            a.message = QStringLiteral("the %1 did not start, and the alarm switches could not be put back").arg(kind);
+        else if (http == 200)
+            a.message = QStringLiteral("the camera did not accept the command");
+        else if (http == 0)
+            a.message = QStringLiteral("could not connect");
+        else
+            a.message = QStringLiteral("the camera answered HTTP %1").arg(http);
+    };
+    const auto finishStarted = [&]() {
+        if (holdSeconds > 0 && (switchOpened || linkageRestorePending(cam.ip))) {
+            LinkageRestore job;
+            job.url = disturbUrl;
+            job.user = cam.user;
+            job.pass = cam.pass;
+            job.saved = savedDisturb;
+            job.seconds = holdSeconds;
+            armLinkageRestore(cam.ip, job);
+            a.state = QStringLiteral("started");
+            a.message = siren
+                ? QStringLiteral("warning message started. The alarm switches go back after %1 seconds.").arg(holdSeconds)
+                : QStringLiteral("flashing light started. The alarm switches go back after %1 seconds.").arg(holdSeconds);
+            return;
+        }
+        a.state = QStringLiteral("started");
+        a.message = siren ? QStringLiteral("warning message started (the camera plays the sound set on the camera)")
+                          : QStringLiteral("flashing light command accepted by the camera (it stops by itself after its own time)");
+    };
     if (siren) {
+        const TriggerAnswer put = sendTrigger();
+        if (put.http == 401) {
+            restoreSwitch();
+            a.refused = true;
+            a.message = QStringLiteral("the camera refused the login (not tried again, so it cannot lock the camera)");
+            return a;
+        }
+        if (put.ok) {
+            finishStarted();
+            return a;
+        }
+        if (switchOpened) {
+            rejectTrigger(put.http, QStringLiteral("warning"));
+            return a;
+        }
         const QJsonObject cap = QJsonDocument::fromJson(body).object().value(QStringLiteral("AudioAlarmCap")).toObject();
         if (cap.value(QStringLiteral("isSupportAudioTest")).toBool()) {
             QByteArray setBody;
@@ -455,24 +686,21 @@ RuleLinesAnswer strobeOne(const HikvisionBackup::Cam &cam, int mode, bool siren 
                 }
             }
         }
+        rejectTrigger(put.http, QStringLiteral("warning"));
+        return a;
     }
-    const QJsonObject trig{{trigKey, QJsonObject{{QStringLiteral("triggerType"), QStringLiteral("start")}}}};
-    QByteArray reply;
-    const int putCode = curlPutJson(base + QStringLiteral("/trigger?format=json"), cam.user, cam.pass, 10,
-                                    QJsonDocument(trig).toJson(QJsonDocument::Compact), &reply);
-    if (putCode == 401) {
+    const TriggerAnswer put = sendTrigger();
+    if (put.http == 401) {
+        restoreSwitch();
         a.refused = true;
         a.message = QStringLiteral("the camera refused the login (not tried again, so it cannot lock the camera)");
         return a;
     }
-    if (putCode != 200 || QJsonDocument::fromJson(reply).object().value(QStringLiteral("statusCode")).toInt() != 1) {
-        a.message = putCode == 200 ? QStringLiteral("the camera did not accept the command")
-                                   : QStringLiteral("the camera answered HTTP %1").arg(putCode);
+    if (!put.ok) {
+        rejectTrigger(put.http, QStringLiteral("light"));
         return a;
     }
-    a.state = QStringLiteral("started");
-    a.message = siren ? QStringLiteral("warning message started (the camera plays the sound set on the camera)")
-                      : QStringLiteral("flashing light command accepted by the camera (it stops by itself after its own time)");
+    finishStarted();
     return a;
 }
 

@@ -363,17 +363,21 @@ FocusScope {
     property string strobeMenuIp: ""
     property string strobeMenuName: ""
     property bool strobeMenuLoading: false
-    property var strobeKnown: ({})     // camera address -> {has: bool, at: ms}
+    property var strobeKnown: ({})     // camera address -> {has: bool, held: bool, at: ms}
     property int strobeKnownRev: 0
     function strobeHas(ip) {
         var rev = root.strobeKnownRev;
         return !!ip && !!root.strobeKnown[ip] && root.strobeKnown[ip].has;
     }
+    function strobeHeld(ip) {
+        var rev = root.strobeKnownRev;
+        return !!ip && !!root.strobeKnown[ip] && root.strobeKnown[ip].held;
+    }
     function refreshStrobeState(ip) {
         if (!ip || HikvisionBackup.ruleBusy || root.noiseMenuIp !== "" || root.strobeMenuIp !== "")
             return;
         var k = root.strobeKnown[ip];
-        if (k && Date.now() - k.at < 600000) {
+        if (k && !k.held && Date.now() - k.at < 600000) {
             root.refreshWarnState(ip);
             return;
         }
@@ -399,17 +403,21 @@ FocusScope {
     property string warnMenuIp: ""
     property string warnMenuName: ""
     property bool warnMenuLoading: false
-    property var warnKnown: ({})       // camera address -> {has: bool, at: ms}
+    property var warnKnown: ({})       // camera address -> {has: bool, held: bool, at: ms}
     property int warnKnownRev: 0
     function warnHas(ip) {
         var rev = root.warnKnownRev;
         return !!ip && !!root.warnKnown[ip] && root.warnKnown[ip].has;
     }
+    function warnHeld(ip) {
+        var rev = root.warnKnownRev;
+        return !!ip && !!root.warnKnown[ip] && root.warnKnown[ip].held;
+    }
     function refreshWarnState(ip) {
         if (!ip || HikvisionBackup.ruleBusy || root.noiseMenuIp !== "" || root.strobeMenuIp !== "" || root.warnMenuIp !== "")
             return;
         var k = root.warnKnown[ip];
-        if (k && Date.now() - k.at < 600000)
+        if (k && !k.held && Date.now() - k.at < 600000)
             return;
         if (HikvisionBackup.cameraCount() === 0)
             return;
@@ -522,9 +530,9 @@ FocusScope {
                 rootWindow.showNotice(head + message, "#ff3333", 10000);
         }
         function onStrobeResult(ip, state, message) {
-            if (state === "available" || state === "unavailable") {
+            if (state === "available" || state === "unavailable" || state === "held") {
                 var k = root.strobeKnown;
-                k[ip] = { "has": state === "available", "at": Date.now() };
+                k[ip] = { "has": state !== "unavailable", "held": state === "held", "at": Date.now() };
                 root.strobeKnown = k;
                 root.strobeKnownRev++;
             }
@@ -537,13 +545,15 @@ FocusScope {
             var head = qsTr("Flashing light") + "\n" + name + "\n";
             if (state === "started")
                 rootWindow.showNotice(head + message, "#00ff66", 6000);
+            else if (state === "held")
+                rootWindow.showNotice(head + message, "#ff9f43", 10000);
             else
                 rootWindow.showNotice(head + message, "#ff3333", 10000);
         }
         function onWarningResult(ip, state, message) {
-            if (state === "available" || state === "unavailable") {
+            if (state === "available" || state === "unavailable" || state === "held") {
                 var k = root.warnKnown;
-                k[ip] = { "has": state === "available", "at": Date.now() };
+                k[ip] = { "has": state !== "unavailable", "held": state === "held", "at": Date.now() };
                 root.warnKnown = k;
                 root.warnKnownRev++;
             }
@@ -554,6 +564,8 @@ FocusScope {
             var head = qsTr("Warning message") + "\n" + name + "\n";
             if (state === "started")
                 rootWindow.showNotice(head + message, "#00ff66", 6000);
+            else if (state === "held")
+                rootWindow.showNotice(head + message, "#ff9f43", 10000);
             else
                 rootWindow.showNotice(head + message, "#ff3333", 10000);
         }
@@ -2645,7 +2657,7 @@ FocusScope {
 
                             ToolTip.visible: hovered
                             ToolTip.delay: 600
-                            ToolTip.text: qsTr("Make the camera's own flashing light flash now. It runs its programmed cycle and stops by itself (the time is set on the camera, 1 to 60 seconds). Some newer cameras (for example the G3 series) accept the command but have no on-demand strobe, so nothing flashes. Only this camera is changed.")
+                            ToolTip.text: qsTr("Make the camera's own flashing light flash now. It runs for the flash time set on the camera. If Flashing Alarm is off, that switch is turned on for that time and then put back. Only this camera is changed.")
 
                             onTriggered: {
                                 contextMenu.close();
@@ -2681,7 +2693,7 @@ FocusScope {
 
                             ToolTip.visible: hovered
                             ToolTip.delay: 600
-                            ToolTip.text: qsTr("Make the camera play its own warning sound now. It is loud. The sound, volume and number of times are the ones set on the camera (web page: Event > Audio Alarm). Only this camera is changed.")
+                            ToolTip.text: qsTr("Make the camera play its own warning sound now. It is loud. A spoken message is 5 seconds and the siren is 3, with 2 seconds between plays. If Audio Alarm is off, that switch is turned on for that time and then put back. Only this camera is changed.")
 
                             onTriggered: {
                                 contextMenu.close();

@@ -5,6 +5,8 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Fixed
+* **Activate Flashing Light uses the camera's own flash time.** It reads that time before it starts. When Flashing Alarm is off, the switch is turned on for that many seconds and then put back. A five-second setting waits five seconds. A camera without the switch is unchanged. The wait does not hold the window.
+* **Play Warning Message waits out the camera's own cycle.** A spoken message is 5 seconds. The siren is 3 seconds. A repeat leaves 2 seconds between plays, so two spoken plays are 12 seconds. When Audio Alarm is off, the switch is turned on for that long and then put back. The wait does not hold the window. A camera without the switch is unchanged.
 * **Closing a camera while its picture is on screen no longer quits KVision.** The window was handing that picture to the screen at the same moment the decoder was released.
 * **A right-click on a layout button stays on that button.** It no longer acts on the camera tile underneath.
 

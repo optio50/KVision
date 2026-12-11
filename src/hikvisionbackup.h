@@ -64,12 +64,15 @@ public:
     // read and then set the other way, with a read back. The answer comes in noiseFilterResult().
     Q_INVOKABLE void checkNoiseFilter(const QString &ip);
     Q_INVOKABLE void toggleNoiseFilter(const QString &ip);
-    // The camera's built-in flashing light. checkStrobe only asks whether the camera has one; start sends the
-    // camera's own trigger (it stops by itself after its own time). The answer comes in strobeResult().
+    // The camera's built-in flashing light. checkStrobe only asks whether the camera has one.
+    // start sends the camera's own trigger. When Flashing Alarm is off, that switch is turned on for the
+    // camera's own flash time and put back afterwards. The wait does not hold the window.
+    // The answer comes in strobeResult().
     Q_INVOKABLE void checkStrobe(const QString &ip);
     Q_INVOKABLE void startStrobe(const QString &ip);
-    // The camera's warning message (a sound the camera plays: the sound, volume and number of times are the ones set on
-    // the camera). Same idea as the flashing light. The answer comes in warningResult().
+    // The camera's warning message. A spoken message is 5 seconds and the siren is 3, with 2 seconds between
+    // plays. When Audio Alarm is off, that switch is turned on for that long and put back afterwards.
+    // The wait does not hold the window. The answer comes in warningResult().
     Q_INVOKABLE void checkWarning(const QString &ip);
     Q_INVOKABLE void startWarning(const QString &ip);
     // Read only: the camera's clock against this computer's, and its firmware version. The answer comes in
@@ -178,8 +181,10 @@ private:
 };
 
 // The command the right-click "Activate Flashing Light" (siren false) and "Play Warning Message"
-// (siren true) items send. Blocking. One login try. It does not use the camera list or the
-// one-at-a-time switch, so a detection rule can send it while those are busy or not loaded.
+// (siren true) items send. It returns when the camera accepts the command. One login try.
+// A switch that was off is put back on a timer, so that wait does not block. It does not use
+// the camera list or the one-at-a-time switch, so a detection rule can send it while those
+// are busy or not loaded.
 struct HikvisionCameraAlarmAnswer {
     QString state;
     QString message;
