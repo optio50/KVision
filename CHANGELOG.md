@@ -11,6 +11,7 @@ All notable changes to this project will be documented in this file.
 * **A right-click on a layout button stays on that button.** It no longer acts on the camera tile underneath.
 
 ### Changed
+* **The archive timeline wheel stops at three days.** Scrolling out no further leaves the view where it is. Dragging moves to older or newer time and stays on the days that drag covers. A smaller wheel movement zooms by that fraction of a notch. A short or long day keeps the same moment on screen.
 * **The MQTT temperature text shows an up or down arrow.** The arrow compares this reading with the previous one. A move of half a degree, in the unit on the camera, sets the arrow. A smaller move leaves it off. The first reading has no arrow. `{trend}` places it. A text without `{trend}` gets the arrow after the number.
 * **An update starts the new installer when that installer changed.** The copy that was already running does not know about a new package. After the download, if `install.sh` itself changed, the update starts that new copy. That copy installs what it requires and builds.
 * **The Watch TV bar has a Formats button.** It opens a small window with each picture size that channel offers, with its height and bitrate. The window is tall enough for the whole list, up to the screen. The picture that is playing is marked. Choosing a row plays that size. A new channel still starts at the size under two and a half megabits.

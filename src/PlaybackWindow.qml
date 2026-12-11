@@ -1083,18 +1083,13 @@ Window {
                     playheadTimeMs += (1000 * playbackSpeed)
                 else
                     playheadTimeMs -= (1000 * Math.abs(playbackSpeed))
-                if (currentPlayheadMs >= 86400000) {
-                    var dNext = new Date(currentDate.getTime() + 86400000)
-                    dNext.setHours(0, 0, 0, 0)
-                    currentDate = dNext
-                    panOffsetMs -= 86400000
+                var daySpan = playbackWindow.localDaySpanMs(currentDate.getTime())
+                if (currentPlayheadMs >= daySpan) {
+                    playbackWindow.shiftTimelineDay(1)
                     searchRecordingsForDate(currentDate)
                     playAtTime(currentDate, playheadTimeMs - currentDate.getTime())
                 } else if (currentPlayheadMs < 0) {
-                    var dPrev = new Date(currentDate.getTime() - 86400000)
-                    dPrev.setHours(0, 0, 0, 0)
-                    currentDate = dPrev
-                    panOffsetMs += 86400000
+                    playbackWindow.shiftTimelineDay(-1)
                     searchRecordingsForDate(currentDate)
                     playAtTime(currentDate, playheadTimeMs - currentDate.getTime())
                 }
@@ -1668,21 +1663,42 @@ Window {
         downloadDialog.open()
     }
 
+    // Local midnight of the calendar day `direction` days from originMs.
+    function shiftedMidnight(originMs, direction) {
+        var d = new Date(originMs)
+        d.setHours(0, 0, 0, 0)
+        d.setDate(d.getDate() + direction)
+        d.setHours(0, 0, 0, 0)
+        return d
+    }
+
+    // Milliseconds from this local midnight to the next one. A daylight-saving
+    // day is 23 or 25 hours, not always 24.
+    function localDaySpanMs(originMs) {
+        var start = shiftedMidnight(originMs, 0)
+        return shiftedMidnight(start.getTime(), 1).getTime() - start.getTime()
+    }
+
+    // Move the timeline's day by one calendar day and keep the same instant
+    // on screen. The pan changes by that day's real length.
+    function shiftTimelineDay(direction) {
+        var next = shiftedMidnight(currentDate.getTime(), direction)
+        panOffsetMs += currentDate.getTime() - next.getTime()
+        currentDate = next
+    }
+
     function normalizePanOffset() {
         var changed = false
-        while (panOffsetMs < -43200000) {
-            var dPrev = new Date(currentDate.getTime() - 86400000)
-            dPrev.setHours(0, 0, 0, 0)
-            currentDate = dPrev
-            panOffsetMs += 86400000
+        var guard = 0
+        while (panOffsetMs < -43200000 && guard < 400) {
+            shiftTimelineDay(-1)
             changed = true
+            guard++
         }
-        while (panOffsetMs > 86400000 + 43200000) {
-            var dNext = new Date(currentDate.getTime() + 86400000)
-            dNext.setHours(0, 0, 0, 0)
-            currentDate = dNext
-            panOffsetMs -= 86400000
+        while (panOffsetMs > localDaySpanMs(currentDate.getTime()) + 43200000 && guard < 400) {
+            shiftTimelineDay(1)
             changed = true
+            guard++
         }
         if (changed) {
             searchRecordingsForDate(currentDate)
@@ -4138,7 +4154,7 @@ Window {
                                      var monthAvail = rootWindow.monthAvailabilitiesCache[key];
                                      if (Array.isArray(monthAvail) && monthAvail.indexOf(d.getDate()) !== -1) {
                                          var dayStartMs = d.getTime()
-                                         var dayEndMs = dayStartMs + 86400000
+                                         var dayEndMs = playbackWindow.shiftedMidnight(dayStartMs, 1).getTime()
                                          
                                          var x1m = (dayStartMs - sodTime - panOffsetMs) / msPerPixel
                                          var x2m = (dayEndMs - sodTime - panOffsetMs) / msPerPixel
@@ -4181,7 +4197,7 @@ Window {
                                     var camSegments = rootWindow.playbackSegmentsCache[cacheKey]
                                     
                                     var dayStartMs = d.getTime()
-                                    var dayEndMs = dayStartMs + 86400000
+                                    var dayEndMs = playbackWindow.shiftedMidnight(dayStartMs, 1).getTime()
                                     
                                     if (camSegments === undefined) {
                                         var monthKey = cam.ip + "_" + cam.channelId + "_" + d.getFullYear() + "-" + d.getMonth();
@@ -4294,16 +4310,16 @@ Window {
                             ctx.strokeStyle = "#445566"
                             ctx.lineWidth = 2
                             ctx.beginPath()
-                            for (var dayOffset = -5; dayOffset <= 5; dayOffset++) {
-                                var dayMs = dayOffset * 86400000
+                            for (var dayOffset = -8; dayOffset <= 8; dayOffset++) {
+                                var boundary = playbackWindow.shiftedMidnight(sodTime, dayOffset)
+                                var dayMs = boundary.getTime() - sodTime
                                 var dx = (dayMs - panOffsetMs) / msPerPixel
                                 if (dx >= 0 && dx <= width) {
                                     ctx.moveTo(dx, 0)
                                     ctx.lineTo(dx, height)
                                     ctx.fillStyle = "#ffaa00"
                                     ctx.font = "12px sans-serif"
-                                    var d = new Date(currentDate.getTime() + dayMs)
-                                    ctx.fillText(playbackWindow.formatDay(d), dx + 5, 15)
+                                    ctx.fillText(playbackWindow.formatDay(boundary), dx + 5, 15)
                                 }
                             }
                             ctx.stroke()
@@ -4321,7 +4337,7 @@ Window {
                                     ctx.fillRect(hx, height - barsTotalHeight - 15, 1, 15)
                                     var step = zoomHours > 12 ? 2 : (zoomHours > 6 ? 1 : 0.5)
                                     if (h % step === 0) {
-                                        var displayH = ((h % 24) + 24) % 24
+                                        var displayH = new Date(sodTime + hMs).getHours()
                                         ctx.fillText(displayH + ":00", hx + 3, height - barsTotalHeight - 5)
                                     }
                                 }
@@ -4490,6 +4506,7 @@ Window {
                             property real lastMouseX: -1
                             property real pressX: -1
                             property real pressPanOffsetMs: 0
+                            property real pressDateMs: 0
                             property bool isPanning: false
                             property bool isDraggingPlayhead: false
                             property real dragPlayheadMs: 0
@@ -4506,6 +4523,7 @@ Window {
                                 } else if (mouse.button === Qt.LeftButton) {
                                     pressX = mouse.x
                                     pressPanOffsetMs = panOffsetMs
+                                    pressDateMs = currentDate.getTime()
                                     isPanning = false
                                     isDraggingPlayhead = false
                                     autoFollowEnabled = false
@@ -4527,6 +4545,10 @@ Window {
                                      var dxL = mouse.x - pressX
                                      if (Math.abs(dxL) > 5 || isPanning) {
                                          isPanning = true
+                                         // The pan at press belongs to the day at press. Putting
+                                         // that day back first keeps the next mouse move from
+                                         // walking another day.
+                                         currentDate = new Date(pressDateMs)
                                          panOffsetMs = pressPanOffsetMs - dxL * msPerPixel
                                          normalizePanOffset()
                                          searchRecordingsForDate(currentDate)
@@ -4556,23 +4578,27 @@ Window {
                              }
 
                              onWheel: {
+                                 wheel.accepted = true
+                                 if (width <= 0)
+                                     return
+                                 // One ordinary notch is 120. A smaller movement zooms by that
+                                 // fraction. Zero does not zoom. The widest view is three days;
+                                 // older and newer time is reached by dragging.
+                                 var dy = wheel.angleDelta.y
+                                 if (dy === 0 && wheel.pixelDelta)
+                                     dy = wheel.pixelDelta.y
+                                 if (dy === 0)
+                                     return
+                                 var nextHours = Math.max(0.5, Math.min(24 * 3, zoomHours * Math.pow(0.8, dy / 120)))
+                                 if (Math.abs(nextHours - zoomHours) < 0.0001)
+                                     return
                                  autoFollowEnabled = false
-                                 var viewDurationMs = zoomHours * 3600000
-                                 var msPerPixel = viewDurationMs / width
-                                 var msAtMouse = panOffsetMs + (wheel.x * msPerPixel)
-                                 
-                                 if (wheel.angleDelta.y > 0) {
-                                     zoomHours = Math.max(0.5, zoomHours * 0.8)
-                                 } else {
-                                     zoomHours = Math.min(24 * 7, zoomHours * 1.25)
-                                 }
-                                 
-                                 var newMsPerPixel = (zoomHours * 3600000) / width
-                                 panOffsetMs = msAtMouse - (wheel.x * newMsPerPixel)
+                                 var msAtMouse = panOffsetMs + (wheel.x * zoomHours * 3600000 / width)
+                                 zoomHours = nextHours
+                                 panOffsetMs = msAtMouse - (wheel.x * zoomHours * 3600000 / width)
                                  normalizePanOffset()
                                  searchRecordingsForDate(currentDate)
                                  timeline.requestPaint()
-                                 wheel.accepted = true
                              }
                         }
                     }
