@@ -6,6 +6,7 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 * **Closing a camera while its picture is on screen no longer quits KVision.** The window was handing that picture to the screen at the same moment the decoder was released.
+* **A right-click on a layout button stays on that button.** It no longer acts on the camera tile underneath.
 
 ### Changed
 * **An update starts the new installer when that installer changed.** The copy that was already running does not know about a new package. After the download, if `install.sh` itself changed, the update starts that new copy. That copy installs what it requires and builds.

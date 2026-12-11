@@ -1737,6 +1737,11 @@ ApplicationWindow {
             anchors.right: parent.right
             height: rootWindow.toolbarPx(44)
             hoverEnabled: true
+            acceptedButtons: Qt.LeftButton | Qt.RightButton
+            onPressed: {
+                if (mouse.button === Qt.RightButton)
+                    mouse.accepted = true
+            }
             onContainsMouseChanged: {
                 if (containsMouse) {
                     keepVisibleTimer.stop();
@@ -2470,6 +2475,14 @@ ApplicationWindow {
                                 if (rootWindow.scratchLayout && layoutsCollectionModel.get(layoutIndex) === rootWindow.scratchLayout) return;
                                 rootWindow.savedLayoutIndex = -1;
                                 rootWindow.selectLayout(layoutIndex);
+                            }
+
+                            // Right-click is taken here. A button that ignores it hits the tile underneath.
+                            MouseArea {
+                                anchors.fill: parent
+                                acceptedButtons: Qt.RightButton
+                                z: 2
+                                onPressed: mouse.accepted = true
                             }
                         }
                     }
