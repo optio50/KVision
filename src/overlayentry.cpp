@@ -1,4 +1,5 @@
 #include "overlayentry.h"
+#include "overlaytrend.h"
 #include "loginguard.h"
 
 #include "mqttonce.h"
@@ -104,17 +105,9 @@ void OverlayEntry::setStatus(const QString &s)
     emit statusChanged();
 }
 
-QString OverlayEntry::formatText(double celsius, const QString &templ, const QString &unit, int decimals)
+QString OverlayEntry::formatText(double celsius, const QString &templ, const QString &unit, int decimals, const QString &trend)
 {
-    const bool f = unit.compare(QStringLiteral("F"), Qt::CaseInsensitive) == 0;
-    const double v = f ? celsius * 9.0 / 5.0 + 32.0 : celsius;
-    QString num = QString::number(v, 'f', qBound(0, decimals, 3));
-    if (num.startsWith(QLatin1String("-0")) && num.toDouble() == 0.0)
-        num = num.mid(1); // "-0" and "-0.0" read as nonsense on a thermometer
-    QString t = templ.isEmpty() ? QStringLiteral("{temp} {unit}") : templ;
-    t.replace(QStringLiteral("{temp}"), num);
-    t.replace(QStringLiteral("{unit}"), f ? QStringLiteral("F") : QStringLiteral("C"));
-    return t;
+    return overlayFormatText(celsius, templ, unit, decimals, trend);
 }
 
 double OverlayEntry::parseValue(const QString &payload, const QString &field, bool *ok)
@@ -343,7 +336,12 @@ void OverlayEntry::clearSlotLocked()
 
 void OverlayEntry::apply(const QVariantMap &settings, int firstDelayMs)
 {
+    const bool topicChanged = !m_s.isEmpty()
+        && (m_s.value(QStringLiteral("topic")).toString() != settings.value(QStringLiteral("topic")).toString()
+            || m_s.value(QStringLiteral("field")).toString() != settings.value(QStringLiteral("field")).toString());
     m_s = settings;
+    if (topicChanged)
+        m_hasPrev = false;
     m_timer->stop();
     m_busy = false; // a round still under way finishes by itself and releases the camera
     if (!m_s.value(QStringLiteral("enabled")).toBool()) {
@@ -365,6 +363,7 @@ void OverlayEntry::showStale(const QVariantMap &settings)
         t = QStringLiteral("{temp} {unit}");
     const bool f = m_s.value(QStringLiteral("unit")).toString().compare(QStringLiteral("F"), Qt::CaseInsensitive) == 0;
     t.replace(QStringLiteral("{temp}"), QStringLiteral("--"));
+    t.replace(QStringLiteral("{trend}"), QString());
     t.replace(QStringLiteral("{unit}"), f ? QStringLiteral("F") : QStringLiteral("C"));
     m_lastText.clear();
     readCamera(t, true);
@@ -405,8 +404,14 @@ void OverlayEntry::runOnce(bool writeIt)
                 emit testDone(false, QString(), msg);
             return;
         }
-        const QString text = formatText(c, m_s.value(QStringLiteral("template")).toString(), m_s.value(QStringLiteral("unit")).toString(),
-                                        m_s.value(QStringLiteral("decimals")).toInt());
+        const QString unit = m_s.value(QStringLiteral("unit")).toString();
+        const QString trend = overlayTrendMark(m_prevCelsius, m_hasPrev, c, unit);
+        const QString text = formatText(c, m_s.value(QStringLiteral("template")).toString(), unit,
+                                        m_s.value(QStringLiteral("decimals")).toInt(), trend);
+        if (writeIt) {
+            m_prevCelsius = c;
+            m_hasPrev = true;
+        }
         if (!writeIt) {
             idle();
             // The broker's number is always read as Celsius; with Fahrenheit chosen the text shows the converted number.

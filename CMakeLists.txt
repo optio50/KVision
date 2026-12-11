@@ -323,6 +323,7 @@ if(NOT ANDROID)
             src/tests/hwdecode_tests.cpp
             src/tests/vaapi_handoff_tests.cpp
             src/tests/linkage_switch_tests.cpp
+            src/tests/overlay_trend_tests.cpp
             src/tests/liveaudio_tests.cpp
             src/tests/tempsensor_tests.cpp
             src/rtspaudiocompat.cpp src/rtspaudiocompat.h

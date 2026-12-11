@@ -42,8 +42,11 @@ public:
     Q_INVOKABLE void showStale(const QVariantMap &settings);
     // Reads the value and shows what would be written, without writing anything. Result goes to testDone.
     Q_INVOKABLE void test(const QVariantMap &settings);
-    // The text for a value in Celsius: the template with {temp} and {unit} replaced.
-    Q_INVOKABLE static QString formatText(double celsius, const QString &templ, const QString &unit, int decimals);
+    // The text for a value in Celsius. {temp} and {unit} are replaced. trend is the
+    // up or down arrow; {trend} places it, and a template without that token gets it
+    // after the number.
+    Q_INVOKABLE static QString formatText(double celsius, const QString &templ, const QString &unit, int decimals,
+                                          const QString &trend = QString());
     // The number in an MQTT message: a plain number, or the field of a JSON object. ok says whether one was found.
     static double parseValue(const QString &payload, const QString &field, bool *ok = nullptr);
 
@@ -69,6 +72,8 @@ private:
     QVariantMap m_s;
     QString m_status;
     QString m_lastText;      // what was last written, so an unchanged value is not written again
+    double m_prevCelsius = 0; // the previous broker reading, in Celsius
+    bool m_hasPrev = false;
     bool m_busy = false;
     QString m_holdHost;
     bool m_holding = false; // this entry has the camera's address "locked" (see acquireHost)

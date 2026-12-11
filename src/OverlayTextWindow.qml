@@ -305,7 +305,7 @@ Window {
 
             Text {
                 Layout.fillWidth: true
-                text: qsTr("Shows values from an MQTT broker, such as the outside temperature, in a camera's on-screen text overlays and keeps them up to date. Each entry is one topic going into one text overlay of one camera. Fill in the form and press Add for each one. KVision changes only the text of the overlays you choose, and only when the text has changed. A text overlay that the camera has not set up yet is created; its old text is replaced.")
+                text: qsTr("Shows values from an MQTT broker, such as the outside temperature, in a camera's on-screen text overlays and keeps them up to date. Each entry is one topic going into one text overlay of one camera. Fill in the form and press Add for each one. KVision changes only the text of the overlays you choose, and only when the text has changed. A text overlay that the camera has not set up yet is created; its old text is replaced. An up or down arrow follows the previous reading. A move of half a degree, in the unit chosen here, sets the arrow.")
                 color: "#8898a6"
                 font.pixelSize: 11
                 wrapMode: Text.Wrap
@@ -463,7 +463,7 @@ Window {
                     selectByMouse: true
                     ToolTip.visible: hovered
                     ToolTip.delay: 600
-                    ToolTip.text: qsTr("{temp} is the number and {unit} is C or F, for example: Outside {temp} {unit}")
+                    ToolTip.text: qsTr("{temp} is the number and {unit} is C or F, for example: Outside {temp} {unit}. {trend} places the up or down arrow. Without it, the arrow is added after the number.")
                 }
 
                 Text { text: qsTr("Show in"); color: "#eeeeee"; font.pixelSize: 12 }
