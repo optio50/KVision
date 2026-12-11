@@ -641,24 +641,39 @@ Window {
             "recorderName": rec.name || rec.ip
         };
         
-        var seekKey = rec.ip + "_" + cam.channelId;
-        var tempSeek = Object.assign({}, pendingInitialSeek);
-        tempSeek[seekKey] = true;
-        pendingInitialSeek = tempSeek;
+        // A camera added while another is already playing joins that moment.
+        // The newest-recording search is only for the first camera in an empty
+        // window, and for a detection event that named its own time.
+        var alreadyWatching = false;
+        for (var n = 0; n < activePlayersList.length; n++) {
+            if (activePlayersList[n]) {
+                alreadyWatching = true;
+                break;
+            }
+        }
+        var joinCurrentTime = alreadyWatching && initialStartMs <= 0;
+        if (!joinCurrentTime) {
+            var seekKey = rec.ip + "_" + cam.channelId;
+            var tempSeek = Object.assign({}, pendingInitialSeek);
+            tempSeek[seekKey] = true;
+            pendingInitialSeek = tempSeek;
 
-        startFastSeekSearch({
-            "ip": rec.ip,
-            "port": rec.sdkPort || rec.port || 8000,
-            "sdkPort": rec.sdkPort || rec.port || 8000,
-            "httpPort": rec.httpPort || (rec.port == 8000 ? 80 : rec.port) || 80,
-            "rtspPort": rec.rtspPort || 554,
-            "username": rec.username,
-            "password": rec.password,
-            "channelId": cam.channelId
-        });
+            startFastSeekSearch({
+                "ip": rec.ip,
+                "port": rec.sdkPort || rec.port || 8000,
+                "sdkPort": rec.sdkPort || rec.port || 8000,
+                "httpPort": rec.httpPort || (rec.port == 8000 ? 80 : rec.port) || 80,
+                "rtspPort": rec.rtspPort || 554,
+                "username": rec.username,
+                "password": rec.password,
+                "channelId": cam.channelId
+            });
+        }
 
         activePlayersList = list;
         updateActiveCameraProperties();
+        if (joinCurrentTime)
+            searchRecordingsForDate(currentDate);
         timeline.requestPaint();
     }
 
