@@ -2484,7 +2484,7 @@ FocusScope {
                                 }
 
                                 SelectableLabel {
-                                text: qsTr("To choose differently for one camera behind a recorder, open the list below. It also sets where each camera shows a detection frame. A camera is read from one place only, so nothing is logged twice.")
+                                text: qsTr("The list below has two columns. Detection frame chooses which cameras draw a frame on the tile. Event source chooses where a camera behind a recorder is read from. A camera is read from one place only, so nothing is logged twice.")
                                 textColor: "#6f7f8c"
                                 font.pixelSize: 10
                                 wrapMode: TextEdit.Wrap
@@ -2495,7 +2495,7 @@ FocusScope {
                                     text: qsTr("Choose cameras and event source...")
                                     ToolTip.visible: hovered
                                     ToolTip.delay: 600
-                                    ToolTip.text: qsTr("For each camera: whether it shows a detection frame, and where its detection events come from (the camera or the NVR)")
+                                    ToolTip.text: qsTr("Detection frame is the tick for the tile. Event source is where a camera behind a recorder is read from.")
                                     onClicked: {
                                         var w = detectionFramesComponent.createObject(rootWindow);
                                         if (w)

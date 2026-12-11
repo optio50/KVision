@@ -11,16 +11,25 @@ import CCTV_Viewer.Utils 1.0
 Window {
     id: win
 
-    width: 640
-    height: 560
-    minimumWidth: 520
-    minimumHeight: 260
+    width: 820
+    height: 620
+    minimumWidth: 700
+    minimumHeight: 320
     color: "#0f151b"
     title: qsTr("Detection frame and event source per camera")
     flags: Qt.Window | Qt.WindowStaysOnTopHint
 
-    // One row per recorder (a header) and one per camera.
+    // The tick column and the source column. A recorder's buttons use the same
+    // widths, so the ticks sit under All on / All off and the choice sits under Camera / NVR.
+    readonly property int frameColumn: 230
+    readonly property int sourceColumn: 230
+    readonly property int columnGap: 36
+
+    // rows is every camera, for the switches. ownRows stays with the buttons for
+    // cameras that have their own connection. nvrRows is the recorder list that scrolls.
     property var rows: []
+    property var ownRows: []
+    property var nvrRows: []
 
     function parseList(text) {
         try {
@@ -65,21 +74,31 @@ Window {
         own.sort(win.byName);
         nvrs.sort(win.byName);
 
-        var out = [];
+        var ownOut = [];
+        var nvrOut = [];
         // A camera with its own connection is one box, dual-lens included, in name order.
         for (var g = 0; g < own.length; ++g)
-            out.push({ header: false, standalone: true, key: own[g].ip, label: own[g].name, group: own[g].ip });
+            ownOut.push({ header: false, standalone: true, key: own[g].ip, label: own[g].name, group: own[g].ip });
         for (var n = 0; n < nvrs.length; ++n) {
             var nvr = nvrs[n];
             var channels = Utils.sortByChannel(nvr.cams);
-            out.push({ header: true, label: nvr.name, group: nvr.ip });
+            nvrOut.push({ header: true, label: nvr.name, group: nvr.ip });
             for (var j = 0; j < channels.length; ++j) {
                 var ch = parseInt(channels[j].channelId);
-                out.push({ header: false, standalone: false, key: nvr.ip + "#" + ch, group: nvr.ip,
-                           label: qsTr("Ch. %1  %2").arg(ch).arg(channels[j].customName || channels[j].name || qsTr("Camera %1").arg(ch)) });
+                nvrOut.push({ header: false, standalone: false, key: nvr.ip + "#" + ch, group: nvr.ip,
+                              label: qsTr("Ch. %1  %2").arg(ch).arg(channels[j].customName || channels[j].name || qsTr("Camera %1").arg(ch)) });
             }
         }
-        win.rows = out;
+        win.ownRows = ownOut;
+        win.nvrRows = nvrOut;
+        win.rows = ownOut.concat(nvrOut);
+    }
+
+    function rowsHeight(list) {
+        var h = 0;
+        for (var i = 0; i < list.length; ++i)
+            h += list[i].header ? 84 : 36;
+        return h;
     }
 
     function isOn(row, offText, nvrText) {
@@ -169,9 +188,191 @@ Window {
         win.destroy();
     }
 
-    ColumnLayout {
+    Component {
+        id: rowLine
+        Item {
+            id: rowItem
+            width: ListView.view.width
+            height: modelData.header ? 84 : 36
+
+            Rectangle {
+                anchors.fill: parent
+                color: modelData.header ? "#162028" : (index % 2 === 0 ? "#1a2632" : "#10161c")
+            }
+
+            // Re-read whenever either list changes.
+            readonly property bool frameOn: !modelData.header && win.isOn(modelData, generalSettings.targetOffCameras, generalSettings.targetNvrOnCameras)
+
+            RowLayout {
+                anchors.fill: parent
+                anchors.leftMargin: 8
+                anchors.rightMargin: 8
+                spacing: 8
+                visible: modelData.header
+
+                Text {
+                    text: modelData.label
+                    color: "#00f5d4"
+                    font { pixelSize: 12; bold: true }
+                    Layout.fillWidth: true
+                    Layout.alignment: Qt.AlignVCenter
+                    elide: Text.ElideRight
+                }
+                ColumnLayout {
+                    Layout.preferredWidth: win.frameColumn
+                    Layout.minimumWidth: win.frameColumn
+                    Layout.maximumWidth: win.frameColumn
+                    spacing: 4
+
+                    Text {
+                        Layout.fillWidth: true
+                        text: qsTr("Detection frame")
+                        color: "#8898a6"
+                        font.pixelSize: 11
+                        horizontalAlignment: Text.AlignHCenter
+                    }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 6
+                        Button { text: qsTr("All on"); Layout.fillWidth: true; onClicked: win.setMany(modelData.group, true) }
+                        Button { text: qsTr("All off"); Layout.fillWidth: true; onClicked: win.setMany(modelData.group, false) }
+                    }
+                }
+                Item {
+                    Layout.preferredWidth: win.columnGap
+                    Layout.minimumWidth: win.columnGap
+                    Layout.maximumWidth: win.columnGap
+                    Layout.fillHeight: true
+                    Rectangle {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        anchors.top: parent.top
+                        anchors.bottom: parent.bottom
+                        width: 1
+                        color: "#4a5c6a"
+                    }
+                }
+                ColumnLayout {
+                    Layout.preferredWidth: win.sourceColumn
+                    Layout.minimumWidth: win.sourceColumn
+                    Layout.maximumWidth: win.sourceColumn
+                    spacing: 4
+
+                    Text {
+                        Layout.fillWidth: true
+                        text: qsTr("Event source")
+                        color: "#8898a6"
+                        font.pixelSize: 11
+                        horizontalAlignment: Text.AlignHCenter
+                    }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 6
+                        Button {
+                            text: qsTr("Camera")
+                            Layout.fillWidth: true
+                            onClicked: win.setSourceMany(modelData.group, "camera")
+                        }
+                        Button {
+                            text: qsTr("NVR")
+                            Layout.fillWidth: true
+                            onClicked: win.setSourceMany(modelData.group, "recorder")
+                        }
+                    }
+                }
+            }
+
+            RowLayout {
+                anchors.fill: parent
+                anchors.leftMargin: 8
+                anchors.rightMargin: 8
+                spacing: 8
+                visible: !modelData.header
+
+                Text {
+                    Layout.fillWidth: true
+                    leftPadding: modelData.standalone === true ? 0 : 16
+                    text: modelData.label
+                    color: "#d0d6dc"
+                    font.pixelSize: 12
+                    elide: Text.ElideRight
+                }
+
+                Item {
+                    Layout.preferredWidth: win.frameColumn
+                    Layout.minimumWidth: win.frameColumn
+                    Layout.maximumWidth: win.frameColumn
+                    Layout.fillHeight: true
+
+                    CheckBox {
+                        anchors.centerIn: parent
+                        checked: rowItem.frameOn
+                        onToggled: win.setOne(modelData, checked)
+                        ToolTip.visible: hovered
+                        ToolTip.delay: 600
+                        ToolTip.text: qsTr("Draw the detection frame and label on this camera's tile. The detection log keeps every report either way.")
+                    }
+                }
+
+                Item {
+                    Layout.preferredWidth: win.columnGap
+                    Layout.minimumWidth: win.columnGap
+                    Layout.maximumWidth: win.columnGap
+                    Layout.fillHeight: true
+                    Rectangle {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        anchors.top: parent.top
+                        anchors.bottom: parent.bottom
+                        width: 1
+                        color: "#4a5c6a"
+                    }
+                }
+
+                Item {
+                    Layout.preferredWidth: win.sourceColumn
+                    Layout.minimumWidth: win.sourceColumn
+                    Layout.maximumWidth: win.sourceColumn
+                    Layout.fillHeight: true
+
+                    Text {
+                        anchors.centerIn: parent
+                        visible: modelData.standalone === true
+                        text: qsTr("Stand Alone Camera")
+                        color: "#6f7f8c"
+                        font.pixelSize: 11
+                    }
+
+                    ComboBox {
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.verticalCenter: parent.verticalCenter
+                        visible: modelData.standalone !== true
+                        height: 26
+                        font.pixelSize: 11
+                        model: [qsTr("Camera"), qsTr("NVR")]
+                        currentIndex: win.sourceOf(modelData.key, generalSettings.targetSourceOverrides) === "recorder" ? 1 : 0
+                        onActivated: win.setSource(modelData.key, index === 1 ? "recorder" : "camera")
+                        ToolTip.visible: hovered
+                        ToolTip.delay: 600
+                        ToolTip.text: qsTr("Where this camera's detection events are read from. One place only, so nothing is logged twice.")
+                    }
+                }
+            }
+        }
+    }
+
+    Flickable {
+        id: scroller
         anchors.fill: parent
         anchors.margins: 12
+        contentWidth: width
+        contentHeight: page.implicitHeight
+        clip: true
+        boundsBehavior: Flickable.StopAtBounds
+        ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+
+        ColumnLayout {
+        id: page
+        width: scroller.width
         spacing: 8
 
         Text {
@@ -185,7 +386,15 @@ Window {
 
         Text {
             Layout.fillWidth: true
-            text: qsTr("Tick the cameras that should show a frame and label when they detect something. The detection log keeps every report whatever is ticked here. For a camera behind a recorder you can also choose where its events come from: the camera's own connection or the recorder's.")
+            text: qsTr("Detection frame")
+            color: "#00f5d4"
+            font.pixelSize: 13
+            font.bold: true
+        }
+
+        Text {
+            Layout.fillWidth: true
+            text: qsTr("The tick draws the frame and label on that camera's tile. The detection log keeps every report whether the tick is on or off.")
             color: "#8898a6"
             font.pixelSize: 11
             wrapMode: Text.Wrap
@@ -193,87 +402,84 @@ Window {
 
         RowLayout {
             Layout.fillWidth: true
+            Layout.leftMargin: 8
+            Layout.rightMargin: 8
             spacing: 8
 
-            Button { text: qsTr("All on"); onClicked: win.setMany("", true) }
-            Button { text: qsTr("All off"); onClicked: win.setMany("", false) }
-            Item { Layout.fillWidth: true }
+            Text {
+                Layout.fillWidth: true
+                Layout.alignment: Qt.AlignVCenter
+                text: qsTr("Cameras with their own connection")
+                color: "#6f7f8c"
+                font.pixelSize: 11
+                elide: Text.ElideRight
+                wrapMode: Text.Wrap
+            }
+            ColumnLayout {
+                Layout.preferredWidth: win.frameColumn
+                Layout.minimumWidth: win.frameColumn
+                Layout.maximumWidth: win.frameColumn
+                spacing: 4
+
+                Text {
+                    Layout.fillWidth: true
+                    text: qsTr("Detection frame")
+                    color: "#8898a6"
+                    font.pixelSize: 11
+                    horizontalAlignment: Text.AlignHCenter
+                }
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 6
+                    Button { text: qsTr("All on"); Layout.fillWidth: true; onClicked: win.setMany("", true) }
+                    Button { text: qsTr("All off"); Layout.fillWidth: true; onClicked: win.setMany("", false) }
+                }
+            }
+            Item {
+                Layout.preferredWidth: win.columnGap
+                Layout.minimumWidth: win.columnGap
+                Layout.maximumWidth: win.columnGap
+            }
+            Item {
+                Layout.preferredWidth: win.sourceColumn
+                Layout.minimumWidth: win.sourceColumn
+                Layout.maximumWidth: win.sourceColumn
+            }
         }
 
         ListView {
-            id: view
             Layout.fillWidth: true
-            Layout.fillHeight: true
-            clip: true
-            model: win.rows
-            ScrollBar.vertical: ScrollBar {}
+            Layout.preferredHeight: win.rowsHeight(win.ownRows)
+            visible: win.ownRows.length > 0
+            interactive: false
+            model: win.ownRows
+            delegate: rowLine
+        }
 
-            delegate: Item {
-                width: view.width
-                height: modelData.header ? 34 : 28
+        Text {
+            Layout.fillWidth: true
+            text: qsTr("Event source")
+            color: "#00f5d4"
+            font.pixelSize: 13
+            font.bold: true
+        }
 
-                Rectangle {
-                    anchors.fill: parent
-                    color: modelData.header ? "#162028" : (index % 2 === 0 ? "#1a2632" : "#10161c")
-                }
+        Text {
+            Layout.fillWidth: true
+            text: qsTr("A camera behind a recorder is read from the camera or from the NVR. One place only, so nothing is logged twice. A camera with its own connection always uses that connection.")
+            color: "#8898a6"
+            font.pixelSize: 11
+            wrapMode: Text.Wrap
+        }
 
-                // Re-read whenever either list changes.
-                readonly property bool on: !modelData.header && win.isOn(modelData, generalSettings.targetOffCameras, generalSettings.targetNvrOnCameras)
-
-                RowLayout {
-                    anchors.fill: parent
-                    anchors.leftMargin: modelData.header ? 0 : (modelData.standalone ? 0 : 16)
-                    spacing: 8
-                    visible: modelData.header
-
-                    Text {
-                        text: modelData.label
-                        color: "#00f5d4"
-                        font { pixelSize: 12; bold: true }
-                        Layout.fillWidth: true
-                        elide: Text.ElideRight
-                    }
-                    Button { text: qsTr("All on"); onClicked: win.setMany(modelData.group, true) }
-                    Button { text: qsTr("All off"); onClicked: win.setMany(modelData.group, false) }
-                    Button {
-                        text: qsTr("All from camera")
-                        onClicked: win.setSourceMany(modelData.group, "camera")
-                    }
-                    Button {
-                        text: qsTr("All from NVR")
-                        onClicked: win.setSourceMany(modelData.group, "recorder")
-                    }
-                }
-
-                // Where this camera's detection reports come from (cameras behind a recorder only).
-                ComboBox {
-                    id: sourceBox
-                    visible: !modelData.header && !modelData.standalone
-                    anchors.right: parent.right
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: 150
-                    height: 26
-                    font.pixelSize: 11
-                    model: [qsTr("Reports: camera"), qsTr("Reports: NVR")]
-                    currentIndex: modelData.header || modelData.standalone ? 0
-                                  : (win.sourceOf(modelData.key, generalSettings.targetSourceOverrides) === "recorder" ? 1 : 0)
-                    onActivated: win.setSource(modelData.key, index === 1 ? "recorder" : "camera")
-                    ToolTip.visible: hovered
-                    ToolTip.delay: 600
-                    ToolTip.text: qsTr("Where the detection events for this camera come from: the camera's own connection, or the NVR's. Each camera is read from one place only, so nothing is logged twice.")
-                }
-
-                CheckBox {
-                    visible: !modelData.header
-                    anchors.left: parent.left
-                    anchors.leftMargin: modelData.standalone ? 0 : 16
-                    anchors.right: modelData.standalone ? parent.right : sourceBox.left
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: modelData.label
-                    checked: parent.on
-                    onToggled: win.setOne(modelData, checked)
-                }
-            }
+        ListView {
+            Layout.fillWidth: true
+            Layout.preferredHeight: win.rowsHeight(win.nvrRows)
+            visible: win.nvrRows.length > 0
+            interactive: false
+            model: win.nvrRows
+            delegate: rowLine
+        }
         }
     }
 }
