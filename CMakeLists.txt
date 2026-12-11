@@ -321,6 +321,7 @@ if(NOT ANDROID)
             src/tests/recordersecrets_tests.cpp
             src/tests/playback_tests.cpp
             src/tests/hwdecode_tests.cpp
+            src/tests/vaapi_handoff_tests.cpp
             src/tests/liveaudio_tests.cpp
             src/tests/tempsensor_tests.cpp
             src/rtspaudiocompat.cpp src/rtspaudiocompat.h

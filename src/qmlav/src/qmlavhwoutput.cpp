@@ -1,5 +1,6 @@
 #include "qmlavhwoutput.h"
 #include "hwdecode_decision.h"
+#include "vaapi_handoff_lock.h"
 
 #if defined(__linux__) && !defined(__ANDROID__)
 #include <va/va_x11.h>
@@ -195,31 +196,39 @@ QVariant QmlAVHWOutput_VAAPI_GLX::handle(const AVFramePtr &avFrame)
         m_glXReleaseTexImageEXT(m_glxDisplay, m_glXPixmap, GLX_FRONT_EXT);
     }
 
-    vaSyncSurface(vaDisplay, vaSurface);
+    // The driver waits inside these calls with its own lock released. A decoder
+    // context free on another thread has to wait until this handoff returns.
+    bool handed = false;
+    duringVaapiHandoff([&] {
+        vaSyncSurface(vaDisplay, vaSurface);
 
-    // Measured before the copy, so a wider row never reaches the window.
-    if (graphicsRowIsWider(vaDisplay, vaSurface, avFrame->width, avFrame->height,
-                           &m_rowW, &m_rowH, &m_rowWider)) {
-        // The player names the camera and prints that once.
-        m_handleFailed = true;
-        return {};
-    }
-
-    uint status = vaPutSurface(vaDisplay, vaSurface, m_x11Pixmap,
-                               0, 0, avFrame->width, avFrame->height,
-                               0, 0, avFrame->width, avFrame->height,
-                               nullptr, 0, VA_FRAME_PICTURE | VA_SRC_BT601);
-    if (status != VA_STATUS_SUCCESS) {
-        // One line for every tile. The driver gave no reason, and each tile
-        // then opens again on the processor.
-        static std::atomic<bool> announced{false};
-        if (!announced.exchange(true)) {
-            std::fprintf(stderr, "Live pictures stayed on the processor. "
-                                 "The graphics chip would not hand a frame to the window.\n");
+        // Measured before the copy, so a wider row never reaches the window.
+        if (graphicsRowIsWider(vaDisplay, vaSurface, avFrame->width, avFrame->height,
+                               &m_rowW, &m_rowH, &m_rowWider)) {
+            // The player names the camera and prints that once.
+            m_handleFailed = true;
+            return;
         }
-        m_handleFailed = true;
+
+        const uint status = vaPutSurface(vaDisplay, vaSurface, m_x11Pixmap,
+                                         0, 0, avFrame->width, avFrame->height,
+                                         0, 0, avFrame->width, avFrame->height,
+                                         nullptr, 0, VA_FRAME_PICTURE | VA_SRC_BT601);
+        if (status != VA_STATUS_SUCCESS) {
+            // One line for every tile. The driver gave no reason, and each tile
+            // then opens again on the processor.
+            static std::atomic<bool> announced{false};
+            if (!announced.exchange(true)) {
+                std::fprintf(stderr, "Live pictures stayed on the processor. "
+                                     "The graphics chip would not hand a frame to the window.\n");
+            }
+            m_handleFailed = true;
+            return;
+        }
+        handed = true;
+    });
+    if (!handed)
         return {};
-    }
 
     XSync(m_glxDisplay, False);
 

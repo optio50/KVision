@@ -1,4 +1,5 @@
 #include "qmlavdecoder.h"
+#include "vaapi_handoff_lock.h"
 #include "audioopen.h"
 #include "qmlavdemuxer.h"
 #include "qmlavoptions.h"
@@ -37,7 +38,7 @@ QmlAVDecoder::QmlAVDecoder(QmlAVMediaContextHolder *context, Type type, bool sta
 QmlAVDecoder::~QmlAVDecoder()
 {
     m_thread.requestInterrupt(true);
-    avcodec_free_context(&m_avCodecCtx);
+    duringVaapiContextFree([&] { avcodec_free_context(&m_avCodecCtx); });
 }
 
 bool QmlAVDecoder::open(const AVStream *avStream, const QmlAVOptions &avOptions)
@@ -60,7 +61,7 @@ bool QmlAVDecoder::open(const AVStream *avStream, const QmlAVOptions &avOptions)
         if (ret < 0) {
             logWarning() << QString("Unable fill codec context: \"%1\" (%2)").arg(av_err2str(ret)).arg(ret);
             if (dropCodecAfterFailedOpen(false))
-                avcodec_free_context(&m_avCodecCtx);
+                duringVaapiContextFree([&] { avcodec_free_context(&m_avCodecCtx); });
             return false;
         }
 
@@ -76,12 +77,12 @@ bool QmlAVDecoder::open(const AVStream *avStream, const QmlAVOptions &avOptions)
             logWarning() << QString("Unable initialize codec context: \"%1\" (%2)").arg(av_err2str(ret)).arg(ret);
             // The codec refused the hardware device. Drop it and open the same stream in software, once.
             if (retryWithoutHardware()) {
-                avcodec_free_context(&m_avCodecCtx);
+                duringVaapiContextFree([&] { avcodec_free_context(&m_avCodecCtx); });
                 return open(avStream, avOptions);
             }
             // Audio has no hardware retry. Drop the context so a later volume rise can try again.
             if (dropCodecAfterFailedOpen(false))
-                avcodec_free_context(&m_avCodecCtx);
+                duringVaapiContextFree([&] { avcodec_free_context(&m_avCodecCtx); });
             return false;
         }
 
