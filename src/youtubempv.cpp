@@ -287,7 +287,9 @@ private:
             {MPV_RENDER_PARAM_INVALID, nullptr}
         };
         mpv_render_context_render(m_ctx, params);
-        mpv_render_context_report_swap(m_ctx);
+        // This picture is still off screen. Reporting the swap here tells mpv
+        // the monitor already showed it, so the next frame is timed wrong.
+        // The window shows this texture on its own refresh.
         // The tile changed while this frame was drawn. Leave it unpublished.
         if (!known || !m_running.load() || m_tile.load(std::memory_order_acquire) != packed)
             return;
@@ -465,8 +467,9 @@ public:
             fns->glClearColor(0.f, 0.f, 0.f, 1.f);
             fns->glClear(GL_COLOR_BUFFER_BIT);
             fns->glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-            fns->glFinish();
         }
+        // The picture thread already finished this texture. Waiting again here
+        // holds the cameras past the screen refresh, so the tile misses frames.
         if (m_window)
             m_window->resetOpenGLState();
     }
@@ -573,7 +576,8 @@ private:
             {MPV_RENDER_PARAM_INVALID, nullptr}
         };
         mpv_render_context_render(ctx, params);
-        mpv_render_context_report_swap(ctx);
+        // The window has not presented this frame yet. Reporting the swap here
+        // makes mpv time the next one to a flip that has not happened.
         // The scene graph blends this texture. A solid alpha makes that blend a copy.
         fbo->bind();
         if (QOpenGLContext *current = QOpenGLContext::currentContext()) {
@@ -630,6 +634,33 @@ YoutubeMpvItem::YoutubeMpvItem(QQuickItem *parent)
     setMirrorVertically(false);
     // mpv already scaled to the tile. Smoothing here blends those pixels again.
     setSmooth(!youtubePictureSampleIsExact());
+}
+
+void YoutubeMpvItem::itemChange(ItemChange change, const ItemChangeData &value)
+{
+    QQuickFramebufferObject::itemChange(change, value);
+    if (change != ItemSceneChange)
+        return;
+    if (m_displayWindow)
+        disconnect(m_displayWindow, &QQuickWindow::frameSwapped, this, &YoutubeMpvItem::onDisplayRefresh);
+    m_displayWindow = value.window;
+    if (!m_displayWindow)
+        return;
+    // The notice arrives on the render thread. The redraw is queued onto this item.
+    connect(m_displayWindow, &QQuickWindow::frameSwapped, this, &YoutubeMpvItem::onDisplayRefresh,
+            Qt::QueuedConnection);
+}
+
+void YoutubeMpvItem::onDisplayRefresh()
+{
+    if (!m_alive.load())
+        return;
+    const QByteArray platform = QGuiApplication::platformName().toUtf8();
+    const bool intoTile = youtubeDrawsIntoTheTile(youtubePicturePath(platform.constData()));
+    if (!youtubeRedrawOnRefresh(m_framePresented, m_paused, m_ended, intoTile))
+        return;
+    // The frame already drawn is shown again. This is the refresh between pictures.
+    update();
 }
 
 YoutubeMpvItem::~YoutubeMpvItem()

@@ -336,6 +336,15 @@ TEST(YouTube, TheTileShowsTheMpvPictureWithoutBlending)
     EXPECT_TRUE(youtubePictureSampleIsExact());
 }
 
+TEST(YouTube, APlayingPictureIsRedrawnOnTheDisplayRefresh)
+{
+    EXPECT_TRUE(youtubeRedrawOnRefresh(true, false, false, false));
+    EXPECT_FALSE(youtubeRedrawOnRefresh(true, true, false, false));
+    EXPECT_FALSE(youtubeRedrawOnRefresh(true, false, true, false));
+    EXPECT_FALSE(youtubeRedrawOnRefresh(false, false, false, false));
+    EXPECT_FALSE(youtubeRedrawOnRefresh(true, false, false, true));
+}
+
 TEST(YouTube, ACopyIsShownOnlyAtTheTileSize)
 {
     EXPECT_TRUE(youtubePictureMatchesTile(960, 540, 960, 540));

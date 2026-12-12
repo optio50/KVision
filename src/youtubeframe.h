@@ -66,3 +66,14 @@ inline bool youtubePictureSampleIsExact()
 {
     return true;
 }
+
+// The panel refreshes faster than the video. A 29.97 fps picture on a 60 Hz
+// screen is shown again on the refreshes between pictures. That second show
+// is what keeps the motion on the screen clock. A paused or finished picture
+// stays as it is. A picture drawn in the tile already runs on the window
+// thread, so it does not ask for another pass.
+inline bool youtubeRedrawOnRefresh(bool pictureOnScreen, bool paused, bool ended,
+                                   bool drawsIntoTheTile)
+{
+    return pictureOnScreen && !paused && !ended && !drawsIntoTheTile;
+}

@@ -9,6 +9,7 @@ All notable changes to this project will be documented in this file.
 * **NTD is a default news channel.** Watch TV, then YouTube, lists NTD with the other news channels. It plays the English live stream at 480p. A YouTube channel opened afterwards is unchanged.
 
 ### Fixed
+* **A YouTube picture stays on the screen's refresh.** A 480p picture is 29.97 frames a second. The monitor is 60 Hz, and mpv shows each frame again on the next refresh. KVision was counting the frame as shown while it was still off screen, and the copy waited on the graphics chip before the cameras could finish. The frame is no longer counted until the screen has it, and the picture already drawn is shown again on each refresh. The 480p picture is unchanged.
 * **Tick plays.** The clip was too short for Linux playback, so it was silent. The same tick is kept, with silence after it so it can be heard.
 * **The cameras chosen for the detection sound stay chosen.** Adding the volume setting had cleared that list once. The list is read before a new setting is saved.
 * **Adding a camera during archive playback keeps the time on screen.** The new picture starts at that moment. The day and the timeline stay where they were. The first camera in an empty archive window still starts near the newest recording.

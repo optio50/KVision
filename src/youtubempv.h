@@ -4,6 +4,7 @@
 #include "youtube.h"
 
 #include <QMediaPlayer>
+#include <QPointer>
 #include <QQuickFramebufferObject>
 #include <QSharedPointer>
 #include <QVariantList>
@@ -65,6 +66,9 @@ public:
     void setMuted(bool muted);
     void setPaused(bool paused);
 
+protected:
+    void itemChange(ItemChange change, const ItemChangeData &value) override;
+
 signals:
     void volumeChanged();
     void mutedChanged();
@@ -79,6 +83,7 @@ signals:
 private slots:
     void dispatch();
     void onRenderUpdate();
+    void onDisplayRefresh();
     void flushPending();
 
 private:
@@ -108,6 +113,7 @@ private:
     static QString ytdlProgram();
 
     QSharedPointer<Core> m_core;
+    QPointer<QQuickWindow> m_displayWindow;
     QOffscreenSurface *m_surface = nullptr;
     std::atomic<QOpenGLContext *> m_shareContext{nullptr};
     std::atomic<bool> m_presenterOn{false};
