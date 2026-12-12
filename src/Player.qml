@@ -2453,7 +2453,7 @@ FocusScope {
             property bool activeFramePresented: root.youtubePage !== "" ? youtubeMpv.framePresented : (activePlayerIndex === 1 ? qmlAvPlayer1.framePresented : qmlAvPlayer2.framePresented)
             property bool activeHasVideo: root.youtubePage !== "" ? youtubeMpv.framePresented : (activePlayerIndex === 1 ? qmlAvPlayer1.hasVideo : qmlAvPlayer2.hasVideo)
             // No picture yet is normal while a stream is opening. The red sign is a failed open or a stream that ended.
-            property bool isError: activeStatus === MediaPlayer.InvalidMedia || (root.youtubePage === "" && activeStatus === MediaPlayer.EndOfMedia)
+            property bool isError: (root.youtubePage !== "" && !youtubeMpv.playerPresent) || activeStatus === MediaPlayer.InvalidMedia || (root.youtubePage === "" && activeStatus === MediaPlayer.EndOfMedia)
             // Buffered is not a picture. The decoder holds mid-GOP frames until a keyframe, and the badge stays up for that wait.
             property bool pictureReady: root.youtubePage !== ""
                     ? youtubeMpv.framePresented
@@ -2461,6 +2461,8 @@ FocusScope {
             property string themeColor: isError ? "#e74c3c" : "#00f5d4"
             property string themeIcon: isError ? "\u26A0" : "\u21BB"
             property string statusText: {
+                if (root.youtubePage !== "" && !youtubeMpv.playerPresent)
+                    return qsTr("YouTube was left out of this install. Cameras are unaffected.")
                 if (root.youtubePage !== "" && !youtubeMpv.framePresented)
                     return qsTr("Starting the channel...");
                 if (!isError && !activeFramePresented)

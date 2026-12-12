@@ -130,7 +130,11 @@ pkg_check_modules(LIBAV REQUIRED
     libswresample
     libavdevice
 )
-pkg_check_modules(MPV REQUIRED IMPORTED_TARGET mpv)
+# YouTube in Watch TV. The cameras build and run without it.
+pkg_check_modules(MPV IMPORTED_TARGET mpv)
+if(NOT MPV_FOUND)
+    message(STATUS "libmpv was not found. YouTube in Watch TV is left out. Cameras are unaffected.")
+endif()
 pkg_check_modules(X11LIB REQUIRED IMPORTED_TARGET x11)
 include_directories(${LIBAV_INCLUDE_DIRS})
 
@@ -163,7 +167,7 @@ set(PROJ_FILES
     src/tvguidecatalog.cpp src/tvguidecatalog.h
     src/youtubechannels.cpp src/youtubechannels.h
     src/youtuberesolve.cpp src/youtuberesolve.h
-    src/youtubempv.cpp src/youtubempv.h
+    src/youtubempv.h
     src/clipboard.h
     src/singleapplication.h
     src/singleinstance.h
@@ -232,17 +236,27 @@ set(QML_IMPORT_PATH "${CMAKE_SOURCE_DIR}/src/imports" CACHE STRING "Additional i
 
 add_subdirectory(src/qmlav)
 
+if(MPV_FOUND)
+    list(APPEND PROJ_FILES src/youtubempv.cpp)
+else()
+    list(APPEND PROJ_FILES src/youtubempv_stub.cpp)
+endif()
+
 add_executable(kvision ${PROJ_FILES} ${QMLAV_FILES})
 
 target_include_directories(kvision PRIVATE ${QMLAV_INCLUDE} "${CMAKE_SOURCE_DIR}/src")
 
 target_compile_definitions(kvision
-    PRIVATE $<$<OR:$<CONFIG:Debug>,$<CONFIG:RelWithDebInfo>>:QT_QML_DEBUG>)
+    PRIVATE $<$<OR:$<CONFIG:Debug>,$<CONFIG:RelWithDebInfo>>:QT_QML_DEBUG>
+            $<$<BOOL:${MPV_FOUND}>:KVISION_HAVE_MPV>)
 
 foreach (ITEM ${QT_LINK_DEPENDENCIES})
     target_link_libraries(kvision PRIVATE Qt${QT_VERSION_MAJOR}::${ITEM})
 endforeach()
-target_link_libraries(kvision PRIVATE ${QMLAV_LINK_DEPENDENCIES} PkgConfig::MPV PkgConfig::X11LIB)
+target_link_libraries(kvision PRIVATE ${QMLAV_LINK_DEPENDENCIES} PkgConfig::X11LIB)
+if(MPV_FOUND)
+    target_link_libraries(kvision PRIVATE PkgConfig::MPV)
+endif()
 target_include_directories(kvision PRIVATE "${CMAKE_SOURCE_DIR}/src/hikvision_sdk/inc")
 target_link_directories(kvision PRIVATE "${CMAKE_SOURCE_DIR}/src/hikvision_sdk/lib")
 target_link_libraries(kvision PRIVATE hcnetsdk PlayCtrl)

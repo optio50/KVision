@@ -39,6 +39,7 @@ class YoutubeMpvItem : public QQuickFramebufferObject
     Q_PROPERTY(int status READ status NOTIFY statusChanged)
     Q_PROPERTY(QVariantList videoChoices READ videoChoices NOTIFY videoChoicesChanged)
     Q_PROPERTY(QString videoChoiceId READ videoChoiceId NOTIFY videoChoiceIdChanged)
+    Q_PROPERTY(bool playerPresent READ playerPresent CONSTANT)
 
 public:
     explicit YoutubeMpvItem(QQuickItem *parent = nullptr);
@@ -55,6 +56,15 @@ public:
     int status() const { return m_status; }
     QVariantList videoChoices() const { return m_videoChoices; }
     QString videoChoiceId() const { return m_videoChoiceId; }
+    // False when this build has no mpv library. YouTube is left out. Cameras still run.
+    bool playerPresent() const
+    {
+#ifdef KVISION_HAVE_MPV
+        return true;
+#else
+        return false;
+#endif
+    }
 
     Q_INVOKABLE void loadPage(const QString &page, int quality, double resumeMs, const QString &formatId = QString());
     Q_INVOKABLE void stop();

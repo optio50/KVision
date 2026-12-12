@@ -9,6 +9,8 @@
 # Only the dependency step uses sudo. KVision itself is installed for the current user.
 # A yt-dlp you already have is left alone. The download is the official standalone
 # binary in ~/.local/share/kvision/. If that download fails, KVision still installs.
+# The mpv library is only for YouTube in Watch TV. If it cannot be installed,
+# KVision still installs and says so. Cameras are unaffected.
 set -euo pipefail
 
 ROOT=$(CDPATH= cd -- "$(dirname -- "$(readlink -f "$0")")" && pwd)
@@ -21,6 +23,8 @@ LOG=$ROOT/install.log
 YTDLP_DIR=$DATA_HOME/kvision
 YTDLP_BIN=$YTDLP_DIR/yt-dlp
 NO_YOUTUBE=0
+# Printed again at the end when YouTube's library could not be installed.
+YOUTUBE_PLAYER_NOTE=
 
 PACKAGES=(
     build-essential cmake git pkg-config
@@ -32,8 +36,12 @@ PACKAGES=(
     qml-module-qt-labs-folderlistmodel qml-module-qtmultimedia
     qml-module-qtgraphicaleffects libqt5multimedia5-plugins qtwayland5
     ffmpeg libavcodec-dev libavformat-dev libavutil-dev libswscale-dev
-    libswresample-dev libavdevice-dev libva-dev libgl-dev libglx-dev libx11-dev libmpv-dev
+    libswresample-dev libavdevice-dev libva-dev libgl-dev libglx-dev libx11-dev
 )
+
+# YouTube in Watch TV. Kept off the required list so a failure here cannot
+# roll back the camera packages or stop the install.
+WATCH_TV_PACKAGES=(libmpv-dev)
 
 say()  { printf '\n\033[1;36m==> %s\033[0m\n' "$*"; }
 fail() { printf '\n\033[1;31mError:\033[0m %s\n' "$*" >&2; exit 1; }
@@ -55,11 +63,35 @@ install_dependencies() {
     done
     if [ "${#missing[@]}" -eq 0 ]; then
         say "All required packages are already installed"
+        install_watch_tv_library
         return
     fi
     say "Installing ${#missing[@]} missing packages (your password is needed once)"
     sudo apt-get update
     sudo apt-get install -y "${missing[@]}" || fail "Package installation failed. Check your internet connection and that the 'universe' repository is enabled (sudo add-apt-repository universe), then run ./install.sh again."
+    install_watch_tv_library
+}
+
+# The camera packages are already installed. This library is only the YouTube
+# player. A failure is reported and the install continues.
+install_watch_tv_library() {
+    local missing=() p
+    for p in "${WATCH_TV_PACKAGES[@]}"; do
+        [ -n "$p" ] || continue
+        dpkg-query -W -f='${db:Status-Status}' "$p" 2>/dev/null | grep -qx installed || missing+=("$p")
+    done
+    if [ "${#missing[@]}" -gt 0 ]; then
+        say "Installing YouTube support for Watch TV"
+        if ! sudo apt-get install -y "${missing[@]}"; then
+            YOUTUBE_PLAYER_NOTE="YouTube in Watch TV was left out. The mpv library did not install. KVision is installed. Cameras are unaffected."
+            echo "$YOUTUBE_PLAYER_NOTE"
+            return 0
+        fi
+    fi
+    if ! command -v pkg-config >/dev/null 2>&1 || ! pkg-config --exists mpv; then
+        YOUTUBE_PLAYER_NOTE="YouTube in Watch TV was left out. The mpv library was not found. KVision is installed. Cameras are unaffected."
+        echo "$YOUTUBE_PLAYER_NOTE"
+    fi
 }
 
 build() {
@@ -260,6 +292,9 @@ finish() {
     elif [ -x "$YTDLP_BIN" ] && [ ! -L "$YTDLP_BIN" ]; then
         yver=$("$YTDLP_BIN" --version 2>/dev/null | head -n 1 || true)
         echo "YouTube uses $YTDLP_BIN${yver:+ ($yver)}."
+    fi
+    if [ -n "$YOUTUBE_PLAYER_NOTE" ]; then
+        echo "$YOUTUBE_PLAYER_NOTE"
     fi
 }
 
