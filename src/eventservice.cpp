@@ -30,12 +30,16 @@ QString unitPath()
 }
 
 // Runs systemctl --user and returns its exit code (-1 if it could not run); output goes to `out` when given.
+// A start that is waiting on the logger uses --no-block, so this wait is only for systemctl itself.
 int systemctl(const QStringList &args, QString *out = nullptr)
 {
     QProcess p;
     p.start(QStringLiteral("systemctl"), QStringList{QStringLiteral("--user")} + args);
     if (!p.waitForFinished(8000)) {
         p.kill();
+        p.waitForFinished(2000);
+        if (out)
+            *out = QStringLiteral("systemctl did not finish");
         return -1;
     }
     if (out)
@@ -150,10 +154,12 @@ QString setServiceEnabled(bool on, const QString &configPath)
             return QStringLiteral("systemctl --user daemon-reload failed (is systemd running for this user?)");
     }
     QString out;
-    if (systemctl({QStringLiteral("enable"), QStringLiteral("--now"), QLatin1String(kUnitName)}, &out) != 0)
+    if (systemctl({QStringLiteral("enable"), QLatin1String(kUnitName)}, &out) != 0)
+        return QStringLiteral("could not enable the background service: ") + out;
+    // A changed program path has to replace the running logger. An unchanged one is only started.
+    // Neither call waits for the logger to be ready.
+    if (systemctl(backgroundServiceJobArgs(!same) << QLatin1String(kUnitName), &out) != 0)
         return QStringLiteral("could not start the background service: ") + out;
-    if (!same)
-        systemctl({QStringLiteral("restart"), QLatin1String(kUnitName)}); // pick up a changed program path
     return QString();
 }
 
@@ -163,7 +169,7 @@ QString restartService(const QString &configPath)
     if (!err.isEmpty())
         return err;
     QString out;
-    if (systemctl({QStringLiteral("restart"), QLatin1String(kUnitName)}, &out) != 0)
+    if (systemctl(backgroundServiceJobArgs(true) << QLatin1String(kUnitName), &out) != 0)
         return QStringLiteral("could not restart the background service: ") + out;
     return QString();
 }
@@ -194,7 +200,13 @@ bool serviceHealth(const QString &configDir, QString *text, bool *restartable)
 
     if (!haveFile || age > 45) {
         // No fresh report: ask systemd whether the service is even there.
-        if (systemctl({QStringLiteral("is-active"), QStringLiteral("--quiet"), QLatin1String(kUnitName)}) != 0) {
+        QString active;
+        const int rc = systemctl({QStringLiteral("is-active"), QLatin1String(kUnitName)}, &active);
+        if (backgroundServiceIsStarting(active)) {
+            t = QStringLiteral("Background logging: starting...");
+            return true;
+        }
+        if (rc != 0) {
             t = QStringLiteral("Background logging: not running");
             if (restartable)
                 *restartable = true;

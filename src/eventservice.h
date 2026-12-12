@@ -2,6 +2,7 @@
 #define EVENTSERVICE_H
 
 #include <QString>
+#include <QStringList>
 #include <QVariantMap>
 
 // Shared pieces of the background (headless) detection logger: where its files live, the "UI is running"
@@ -42,6 +43,25 @@ void notifySystemd(const char *message);
 inline bool executablePathWasReplaced(const QString &procExe)
 {
     return procExe.endsWith(QLatin1String(" (deleted)"));
+}
+
+// start or restart, without waiting for the logger to report ready. The window used to wait
+// eight seconds and then kill systemctl. On a busy computer the logger is not ready by then,
+// so the start was abandoned and nothing was left when the window closed.
+inline QStringList backgroundServiceJobArgs(bool restart)
+{
+    QStringList args;
+    args << (restart ? QStringLiteral("restart") : QStringLiteral("start"));
+    args << QStringLiteral("--no-block");
+    return args;
+}
+
+// systemd's is-active text. A service that is still coming up is not down, and must not be
+// started a second time.
+inline bool backgroundServiceIsStarting(const QString &state)
+{
+    const QString s = state.trimmed();
+    return s == QLatin1String("activating") || s == QLatin1String("reloading");
 }
 
 // The raw /proc/self/exe link, including the " (deleted)" mark when this build was replaced.

@@ -271,6 +271,24 @@ TEST(DownloadClip, AQuietFewKilobytesIsNotFinished)
     EXPECT_FALSE(downloadClipFinished(-1, 100000, 5));
 }
 
+TEST(HeadlessLogger, AStartDoesNotWaitForTheLoggerToBeReady)
+{
+    EXPECT_EQ(EventService::backgroundServiceJobArgs(false),
+              (QStringList{QStringLiteral("start"), QStringLiteral("--no-block")}));
+    EXPECT_EQ(EventService::backgroundServiceJobArgs(true),
+              (QStringList{QStringLiteral("restart"), QStringLiteral("--no-block")}));
+}
+
+TEST(HeadlessLogger, ALoggerThatIsStillStartingIsNotDown)
+{
+    EXPECT_TRUE(EventService::backgroundServiceIsStarting(QStringLiteral("activating")));
+    EXPECT_TRUE(EventService::backgroundServiceIsStarting(QStringLiteral(" reloading ")));
+    EXPECT_FALSE(EventService::backgroundServiceIsStarting(QStringLiteral("active")));
+    EXPECT_FALSE(EventService::backgroundServiceIsStarting(QStringLiteral("inactive")));
+    EXPECT_FALSE(EventService::backgroundServiceIsStarting(QStringLiteral("failed")));
+    EXPECT_FALSE(EventService::backgroundServiceIsStarting(QString()));
+}
+
 TEST(HeadlessLogger, DoesNotOpenStreamsTheFirstLoggerHolds)
 {
     // No lock of its own. Seeing no window is not enough.
