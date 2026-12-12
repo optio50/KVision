@@ -1352,8 +1352,11 @@ FocusScope {
     function playDetectionSound() {
         if (typeof DetectionSound === "undefined" || !root.soundWanted)
             return;
-        if (DetectionSound.claim(root.soundKey()))
+        if (DetectionSound.claim(root.soundKey())) {
             DetectionSound.play(generalSettings.detectionSound);
+            root.lastSoundAt = Date.now();
+            root.soundMarkOn = true;
+        }
     }
 
     // The address to listen to. A standalone camera is its own recorder; a camera behind a recorder
@@ -1550,6 +1553,7 @@ FocusScope {
             root.targetWatching = false;
             root.targetType = "";
             root.targetSource = "";
+            root.soundMarkOn = false;
         }
     }
     property string watchedIp: ""
@@ -1606,6 +1610,7 @@ FocusScope {
             root.targetCamFor = "";
             root.targetType = "";
             root.targetSource = "";
+            root.soundMarkOn = false;
             root.trackingFlag = false;
             root.followLogged = false;
             root.siblingType = "";
@@ -1860,6 +1865,8 @@ FocusScope {
     // The frame is hidden by comparing the clock with the time of the last report, so it does not
     // depend on one long timer interval. (A 30 s one-shot timer was seen to fire after about 19 s.)
     property double lastTargetReport: 0
+    property double lastSoundAt: 0
+    property bool soundMarkOn: false
     property double lastSmartAt: 0 // when the last line, intrusion, entrance or exit report arrived
     readonly property int smartCarryMs: 10000 // a smart report holds the label against plain motion this long
     readonly property int targetHoldMs: ((typeof generalSettings !== "undefined") ? generalSettings.targetHoldSeconds : 10) * 1000
@@ -1868,14 +1875,19 @@ FocusScope {
         id: targetHideTimer
         interval: 500
         repeat: true
-        running: root.targetType !== ""
+        running: root.targetType !== "" || root.soundMarkOn
         onTriggered: {
-            var age = Date.now() - root.lastTargetReport;
-            if (age >= root.targetHoldMs) {
+            var now = Date.now();
+            var age = now - root.lastTargetReport;
+            if (root.targetType !== "" && age >= root.targetHoldMs) {
                 console.debug("[Target] tile " + root.index + " frame cleared after " + age + " ms (hold " + root.targetHoldMs + " ms)");
                 root.targetType = "";
                 root.targetSource = "";
             }
+            // The speaker stays for the frame's hold. A later report that keeps the frame up keeps the speaker too.
+            var frameStillUp = root.targetType !== "" && (now - root.lastTargetReport) < root.targetHoldMs;
+            if (root.soundMarkOn && !frameStillUp && (now - root.lastSoundAt) >= root.targetHoldMs)
+                root.soundMarkOn = false;
         }
     }
 
@@ -2580,6 +2592,22 @@ FocusScope {
                 }
             }
 
+        }
+
+        // The volume speaker, in yellow, after this tile played the detection sound.
+        // It uses the same hold as the detection frame.
+        Image {
+            id: detectionSoundMark
+            z: 11
+            anchors.right: parent.right
+            anchors.top: parent.top
+            anchors.margins: Math.round(6 * targetFrame.labelScale)
+            width: Math.max(14, Math.round(18 * targetFrame.labelScale))
+            height: width
+            visible: root.soundMarkOn
+            sourceSize: Qt.size(32, 32)
+            fillMode: Image.PreserveAspectFit
+            source: "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ffe14a' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><polygon points='11 5 6 9 2 9 2 15 6 15 11 19 11 5'></polygon><path d='M19.07 4.93a10 10 0 0 1 0 14.14M15.54 8.46a5 5 0 0 1 0 7.07'></path></svg>"
         }
 
         Rectangle {
