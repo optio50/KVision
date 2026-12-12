@@ -2715,7 +2715,7 @@ FocusScope {
 
                         GroupBox {
                             id: pictureRulesGroup
-                            title: qsTr("Picture from another camera")
+                            title: qsTr("Action from another camera")
                             Layout.fillWidth: true
                             Layout.preferredHeight: pictureRulesCol.implicitHeight + 36
 
@@ -3053,6 +3053,15 @@ FocusScope {
                                         property int ruleIndex: index
                                         property var fromChoice: pictureRulesCol.choicesFor(modelData.from)
 
+                                        Rectangle {
+                                            visible: index > 0
+                                            Layout.fillWidth: true
+                                            Layout.topMargin: 6
+                                            Layout.bottomMargin: 6
+                                            height: 1
+                                            color: "#2a3540"
+                                        }
+
                                         RowLayout {
                                             Layout.fillWidth: true
                                             spacing: 6
@@ -3206,7 +3215,7 @@ FocusScope {
                                         spacing: 10
 
                                         SelectableLabel {
-                                            text: qsTr("Snapshot takes one picture. Audio alarm plays the camera's own warning sound. Flashing alarm starts the camera's own light, which stops by itself. The camera that reported the event does not take its own picture.")
+                                            text: qsTr("Snapshot takes one picture. Audio Message plays the camera's own warning sound. Flashing alarm starts the camera's own light, which stops by itself. The camera that reported the event does not take its own picture.")
                                             textColor: "#8898a6"
                                             font.pixelSize: 11
                                             wrapMode: TextEdit.Wrap
@@ -3218,7 +3227,7 @@ FocusScope {
                                             spacing: 8
                                             Item { Layout.fillWidth: true }
                                             SelectableLabel { text: qsTr("Snapshot"); textColor: "#00f5d4"; font.pixelSize: 11; Layout.preferredWidth: 90 }
-                                            SelectableLabel { text: qsTr("Audio alarm"); textColor: "#00f5d4"; font.pixelSize: 11; Layout.preferredWidth: 100 }
+                                            SelectableLabel { text: qsTr("Audio Message"); textColor: "#00f5d4"; font.pixelSize: 11; Layout.preferredWidth: 120 }
                                             SelectableLabel { text: qsTr("Flashing alarm"); textColor: "#00f5d4"; font.pixelSize: 11; Layout.preferredWidth: 120 }
                                         }
 
@@ -3252,7 +3261,7 @@ FocusScope {
                                                             onClicked: pictureRulesCol.setAsk(askWindow.ruleIndex, "to", camKey, checked)
                                                         }
                                                         CheckBox {
-                                                            Layout.preferredWidth: 100
+                                                            Layout.preferredWidth: 120
                                                             checked: pictureRulesCol.asList(pictureRulesCol.rules[askWindow.ruleIndex] && pictureRulesCol.rules[askWindow.ruleIndex].audio).indexOf(camKey) >= 0
                                                             onClicked: pictureRulesCol.setAsk(askWindow.ruleIndex, "audio", camKey, checked)
                                                         }
