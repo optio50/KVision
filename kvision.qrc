@@ -89,5 +89,8 @@
         <file>sounds/detect-delete.wav</file>
         <file>sounds/detect-bell.wav</file>
         <file>sounds/detect-bubble.wav</file>
+        <file>sounds/detect-alarm.wav</file>
+        <file>sounds/detect-warning.wav</file>
+        <file>sounds/detect-buzzer.wav</file>
     </qresource>
 </RCC>

@@ -8,7 +8,7 @@
 DetectionSound::DetectionSound(QObject *parent)
     : QObject(parent)
 {
-    const char *ids[] = {"pop", "ping", "tick", "drop", "chime", "delete", "bell", "bubble"};
+    const char *ids[] = {"pop", "ping", "tick", "drop", "chime", "delete", "bell", "bubble", "alarm", "warning", "buzzer"};
     for (const char *id : ids) {
         auto *effect = new QSoundEffect(this);
         effect->setSource(QUrl(QStringLiteral("qrc:/sounds/detect-") + QLatin1String(id) + QStringLiteral(".wav")));

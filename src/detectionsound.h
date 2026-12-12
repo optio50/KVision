@@ -10,7 +10,9 @@ inline QString detectionSoundId(const QString &saved)
     const QString id = saved.trimmed().toLower();
     if (id == QLatin1String("pop") || id == QLatin1String("ping") || id == QLatin1String("tick")
             || id == QLatin1String("drop") || id == QLatin1String("chime") || id == QLatin1String("delete")
-            || id == QLatin1String("bell") || id == QLatin1String("bubble"))
+            || id == QLatin1String("bell") || id == QLatin1String("bubble")
+            || id == QLatin1String("alarm") || id == QLatin1String("warning")
+            || id == QLatin1String("buzzer"))
         return id;
     return QStringLiteral("ping");
 }

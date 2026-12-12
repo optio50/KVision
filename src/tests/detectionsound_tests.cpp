@@ -15,6 +15,9 @@ TEST(DetectionSound, UnknownChoicePlaysPing)
     EXPECT_EQ(QStringLiteral("delete"), detectionSoundId(QStringLiteral(" Delete ")));
     EXPECT_EQ(QStringLiteral("bell"), detectionSoundId(QStringLiteral("Bell")));
     EXPECT_EQ(QStringLiteral("bubble"), detectionSoundId(QStringLiteral(" bubble ")));
+    EXPECT_EQ(QStringLiteral("alarm"), detectionSoundId(QStringLiteral(" Alarm ")));
+    EXPECT_EQ(QStringLiteral("warning"), detectionSoundId(QStringLiteral("Warning")));
+    EXPECT_EQ(QStringLiteral("buzzer"), detectionSoundId(QStringLiteral(" buzzer ")));
     EXPECT_EQ(5000, detectionSoundGapMs());
 }
 

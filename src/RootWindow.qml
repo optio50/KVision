@@ -330,7 +330,7 @@ ApplicationWindow {
         // the first time a new one is missing, and a list declared later is still empty, so that write
         // would clear the ticked cameras.
         property string targetSoundOnCameras: "[]"
-        // Pop, ping, tick, drop, chime, delete, bell, or bubble. Anything else plays ping.
+        // Pop, ping, tick, drop, chime, delete, bell, bubble, alarm, warning, or buzzer. Anything else plays ping.
         property string detectionSound: "ping"
         // KVision's own alert volume, 0 to 100. 22 is the quiet level. The computer's main volume still applies.
         property int detectionSoundVolume: 22
@@ -818,7 +818,8 @@ ApplicationWindow {
             if (diskDetectionSound !== "pop" && diskDetectionSound !== "ping" && diskDetectionSound !== "tick"
                     && diskDetectionSound !== "drop" && diskDetectionSound !== "chime"
                     && diskDetectionSound !== "delete" && diskDetectionSound !== "bell"
-                    && diskDetectionSound !== "bubble")
+                    && diskDetectionSound !== "bubble" && diskDetectionSound !== "alarm"
+                    && diskDetectionSound !== "warning" && diskDetectionSound !== "buzzer")
                 diskDetectionSound = "ping";
             if (generalSettings.detectionSound !== diskDetectionSound) {
                 generalSettings.detectionSound = diskDetectionSound;

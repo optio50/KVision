@@ -2447,12 +2447,12 @@ FocusScope {
 
                                     ComboBox {
                                         id: detectionSoundBox
-                                        Layout.preferredWidth: 160
-                                        model: [qsTr("Pop"), qsTr("Ping"), qsTr("Tick"), qsTr("Drop"), qsTr("Chime"), qsTr("Delete"), qsTr("Bell"), qsTr("Bubble")]
-                                        currentIndex: ["pop", "ping", "tick", "drop", "chime", "delete", "bell", "bubble"].indexOf(generalSettings.detectionSound) < 0
+                                        Layout.preferredWidth: 200
+                                        model: [qsTr("Pop"), qsTr("Ping"), qsTr("Tick"), qsTr("Drop"), qsTr("Chime"), qsTr("Delete"), qsTr("Bell"), qsTr("Bubble"), qsTr("Alarm"), qsTr("Warning"), qsTr("Buzzer")]
+                                        currentIndex: ["pop", "ping", "tick", "drop", "chime", "delete", "bell", "bubble", "alarm", "warning", "buzzer"].indexOf(generalSettings.detectionSound) < 0
                                                       ? 1
-                                                      : ["pop", "ping", "tick", "drop", "chime", "delete", "bell", "bubble"].indexOf(generalSettings.detectionSound)
-                                        onActivated: generalSettings.detectionSound = ["pop", "ping", "tick", "drop", "chime", "delete", "bell", "bubble"][index]
+                                                      : ["pop", "ping", "tick", "drop", "chime", "delete", "bell", "bubble", "alarm", "warning", "buzzer"].indexOf(generalSettings.detectionSound)
+                                        onActivated: generalSettings.detectionSound = ["pop", "ping", "tick", "drop", "chime", "delete", "bell", "bubble", "alarm", "warning", "buzzer"][index]
                                     }
 
                                     Button {
