@@ -2447,8 +2447,8 @@ FocusScope {
 
                                     ComboBox {
                                         id: detectionSoundBox
-                                        Layout.preferredWidth: 200
-                                        model: [qsTr("Pop"), qsTr("Ping"), qsTr("Tick"), qsTr("Drop"), qsTr("Chime"), qsTr("Delete"), qsTr("Bell"), qsTr("Bubble"), qsTr("Alarm"), qsTr("Warning"), qsTr("Buzzer")]
+                                        Layout.preferredWidth: 240
+                                        model: [qsTr("Pop"), qsTr("Ping"), qsTr("Tick"), qsTr("Drop"), qsTr("Chime"), qsTr("Delete"), qsTr("Bell"), qsTr("Bubble"), qsTr("Alarm"), qsTr("Warning"), qsTr("Whoop Whoop")]
                                         currentIndex: ["pop", "ping", "tick", "drop", "chime", "delete", "bell", "bubble", "alarm", "warning", "buzzer"].indexOf(generalSettings.detectionSound) < 0
                                                       ? 1
                                                       : ["pop", "ping", "tick", "drop", "chime", "delete", "bell", "bubble", "alarm", "warning", "buzzer"].indexOf(generalSettings.detectionSound)
