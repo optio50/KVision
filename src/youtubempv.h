@@ -99,6 +99,8 @@ private:
     void setEnded(bool ended);
     void markFrame();
     void beginPick();
+    void beginDirect();
+    void usePageHook();
     void finishPick(int exitCode);
     void publishChoices(const QVector<YouTubeListedFormat> &formats, const QString &chosenId);
     void clearChoices();

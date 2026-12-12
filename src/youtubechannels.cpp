@@ -50,6 +50,11 @@ bool YouTubeChannels::isPage(const QString &url) const
     return youtubeIsPage(url);
 }
 
+bool YouTubeChannels::isDirect(const QString &url) const
+{
+    return youtubeIsDirectStream(url);
+}
+
 bool YouTubeChannels::isVideoSection(const QString &url) const
 {
     return youtubeIsVideoSection(url);

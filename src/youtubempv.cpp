@@ -942,10 +942,50 @@ void YoutubeMpvItem::loadPage(const QString &page, int quality, double resumeMs,
         const char *stopArgs[] = {"stop", nullptr};
         mpv_command(mpv, stopArgs);
     }
-    beginPick();
+    if (youtubeIsDirectStream(page))
+        beginDirect();
+    else
+        beginPick();
     // The item may have been hidden until this page. Ask for a draw so the
-    // picture target exists before yt-dlp returns.
+    // picture target exists before the stream opens.
     update();
+}
+
+void YoutubeMpvItem::usePageHook()
+{
+    mpv_handle *mpv = handle();
+    if (!mpv)
+        return;
+    // A news playlist turns the hook off and caps the picture. A YouTube page
+    // needs both back, or the next channel stays on that cap.
+    if (mpv_set_property_string(mpv, "ytdl", "yes") < 0
+            || mpv_set_property_string(mpv, "hls-bitrate", "max") < 0)
+        qInfo() << "[Player] YouTube playback was not restored.";
+}
+
+void YoutubeMpvItem::beginDirect()
+{
+    ++m_pickGeneration;
+    if (m_pick && m_pick->state() != QProcess::NotRunning) {
+        m_pick->setProperty("generation", -1);
+        m_pick->kill();
+    }
+    mpv_handle *mpv = handle();
+    const QByteArray rate = QByteArray::number(youtubeDirectBitrate());
+    // yt-dlp would replace this playlist and drop the cap that keeps 480p.
+    if (!mpv
+            || mpv_set_property_string(mpv, "ytdl", "no") < 0
+            || mpv_set_property_string(mpv, "hls-bitrate", rate.constData()) < 0) {
+        m_expecting = false;
+        setStatus(QMediaPlayer::InvalidMedia);
+        qInfo() << "[Player] News stream did not start.";
+        return;
+    }
+    clearChoices();
+    m_streamReady = true;
+    qInfo() << "[Player] News stream";
+    if (m_core && m_core->render)
+        flushPending();
 }
 
 void YoutubeMpvItem::beginPick()
@@ -974,6 +1014,7 @@ void YoutubeMpvItem::beginPick()
         m_pick->kill();
         m_pick->waitForFinished(1000);
     }
+    usePageHook();
     const QString bin = ytdlProgram();
     if (bin.isEmpty() || m_pendingPage.isEmpty()) {
         m_expecting = false;

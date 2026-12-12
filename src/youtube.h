@@ -554,6 +554,28 @@ inline bool youtubeOrdinaryHttpsStaysStopped(const QString &pageUrl, bool mediaI
     return text.startsWith(QLatin1String("http://")) || text.startsWith(QLatin1String("https://"));
 }
 
+// The English NTD playlist. The picture address inside it is not stable.
+inline QString youtubeNtdMaster()
+{
+    return QStringLiteral(
+        "https://amg17596-amg17596c1-ntdtv-worldwide-3276.playouts.now.amagi.tv/playlist/amg17596-newtangdynastytelevision-ntdtv-ntdtvworldwide/playlist.m3u8");
+}
+
+// Highest rate the player may open for that playlist. The 848x480 picture peaks
+// near 1.7 Mbit/s. The next picture is 720p near 3.3 Mbit/s.
+inline int youtubeDirectBitrate()
+{
+    return 2000000;
+}
+
+inline bool youtubeIsDirectStream(const QString &raw)
+{
+    QString text = raw.trimmed();
+    if (text.endsWith(QLatin1Char('/')))
+        text.chop(1);
+    return text == youtubeNtdMaster();
+}
+
 inline QVector<YouTubeChannel> youtubeBuiltins()
 {
     const struct Row {
@@ -580,6 +602,14 @@ inline QVector<YouTubeChannel> youtubeBuiltins()
         channel.builtin = true;
         list.append(channel);
     }
+    YouTubeChannel ntd;
+    ntd.id = QStringLiteral("ntd");
+    ntd.name = QStringLiteral("NTD");
+    ntd.group = QStringLiteral("News");
+    ntd.url = youtubeNtdMaster();
+    ntd.enabled = true;
+    ntd.builtin = true;
+    list.append(ntd);
     return list;
 }
 

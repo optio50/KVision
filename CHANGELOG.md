@@ -4,6 +4,9 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+* **NTD is a default news channel.** Watch TV, then YouTube, lists NTD with the other news channels. It plays the English live stream at 480p. A YouTube channel opened afterwards is unchanged.
+
 ### Fixed
 * **Adding a camera during archive playback keeps the time on screen.** The new picture starts at that moment. The day and the timeline stay where they were. The first camera in an empty archive window still starts near the newest recording.
 * **Activate Flashing Light uses the camera's own flash time.** It reads that time before it starts. When Flashing Alarm is off, the switch is turned on for that many seconds and then put back. A five-second setting waits five seconds. A camera without the switch is unchanged. The wait does not hold the window.

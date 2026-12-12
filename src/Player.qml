@@ -966,7 +966,7 @@ FocusScope {
             return;
         }
 
-        if (YouTubeChannels.isPage(newUrl)) {
+        if (YouTubeChannels.isPage(newUrl) || YouTubeChannels.isDirect(newUrl)) {
             if (youtubePage === newUrl && activeStreamUrl === newUrl)
                 return;
             setYouTubePage(newUrl);
@@ -984,7 +984,7 @@ FocusScope {
             streamAssignedAtMs = Date.now();
             stallBackoffMs = 0;
             stallLastAttemptMs = 0;
-            console.log("[Player] YouTube channel");
+            console.log(YouTubeChannels.isDirect(newUrl) ? "[Player] News stream" : "[Player] YouTube channel");
             youtubeMpv.loadPage(newUrl, youtubeQuality, -1, youtubeFormatId);
             return;
         }

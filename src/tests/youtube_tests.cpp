@@ -74,7 +74,7 @@ TEST(YouTube, FirstMediaLineIsThePicture)
 TEST(YouTube, NewsDefaultsIncludeSkyAndATickSurvivesReload)
 {
     const QVector<YouTubeChannel> fresh = youtubeBuiltins();
-    ASSERT_EQ(fresh.size(), 7);
+    ASSERT_EQ(fresh.size(), 8);
     EXPECT_EQ(findId(fresh, QStringLiteral("sky")).name, QStringLiteral("Sky News"));
     EXPECT_EQ(findId(fresh, QStringLiteral("sky")).url, QStringLiteral("https://www.youtube.com/@SkyNews/live"));
     EXPECT_EQ(findId(fresh, QStringLiteral("aljazeera")).name, QStringLiteral("Al Jazeera English"));
@@ -85,16 +85,17 @@ TEST(YouTube, NewsDefaultsIncludeSkyAndATickSurvivesReload)
     QVector<YouTubeChannel> edited = fresh;
     ASSERT_TRUE(youtubeSetEnabled(edited, QStringLiteral("sky"), false));
     EXPECT_FALSE(youtubeRemove(edited, QStringLiteral("sky")));
-    EXPECT_EQ(edited.size(), 7);
+    EXPECT_EQ(edited.size(), 8);
 
     const QVector<YouTubeChannel> loaded = youtubeApplySaved(youtubeSaveJson(edited));
     EXPECT_FALSE(findId(loaded, QStringLiteral("sky")).enabled);
     EXPECT_TRUE(findId(loaded, QStringLiteral("nbc")).enabled);
     EXPECT_TRUE(findId(loaded, QStringLiteral("france24")).enabled);
-    EXPECT_EQ(loaded.size(), 7);
+    EXPECT_TRUE(findId(loaded, QStringLiteral("ntd")).enabled);
+    EXPECT_EQ(loaded.size(), 8);
 
     const QVector<YouTubeChannel> menu = youtubeMenu(loaded);
-    EXPECT_EQ(menu.size(), 6);
+    EXPECT_EQ(menu.size(), 7);
     const QStringList groups = youtubeGroups(loaded);
     EXPECT_EQ(groups.at(0), QStringLiteral("News"));
     EXPECT_EQ(groups.at(1), QStringLiteral("Classic TV"));
@@ -112,7 +113,7 @@ TEST(YouTube, AUserChannelCanBeRemovedAndADuplicateIsRefused)
               QStringLiteral("That channel is already in the list."));
     EXPECT_TRUE(youtubeAdd(list, QStringLiteral("Example"), QStringLiteral("Classic TV"),
                            QStringLiteral("https://www.youtube.com/@Example/live"), QStringLiteral("u-1")).isEmpty());
-    EXPECT_EQ(list.size(), 8);
+    EXPECT_EQ(list.size(), 9);
     EXPECT_FALSE(list.last().builtin);
     EXPECT_TRUE(list.last().enabled);
 
@@ -120,12 +121,31 @@ TEST(YouTube, AUserChannelCanBeRemovedAndADuplicateIsRefused)
     EXPECT_EQ(findId(loaded, QStringLiteral("u-1")).name, QStringLiteral("Example"));
     EXPECT_EQ(findId(loaded, QStringLiteral("u-1")).group, QStringLiteral("Classic TV"));
     EXPECT_TRUE(youtubeRemove(list, QStringLiteral("u-1")));
-    EXPECT_EQ(list.size(), 7);
+    EXPECT_EQ(list.size(), 8);
     EXPECT_FALSE(youtubeRemove(list, QStringLiteral("u-1")));
 
     const QByteArray junk = QByteArrayLiteral("[{\"id\":\"not-a-builtin\",\"builtin\":true,\"enabled\":false}]");
-    EXPECT_EQ(youtubeApplySaved(junk).size(), 7);
+    EXPECT_EQ(youtubeApplySaved(junk).size(), 8);
     EXPECT_TRUE(findId(youtubeApplySaved(junk), QStringLiteral("sky")).enabled);
+}
+
+TEST(YouTube, NtdPlaysThe480PictureFromThePlaylist)
+{
+    const YouTubeChannel ntd = findId(youtubeBuiltins(), QStringLiteral("ntd"));
+    EXPECT_EQ(ntd.name, QStringLiteral("NTD"));
+    EXPECT_EQ(ntd.group, QStringLiteral("News"));
+    EXPECT_EQ(ntd.url, youtubeNtdMaster());
+    EXPECT_TRUE(ntd.enabled);
+    EXPECT_TRUE(ntd.builtin);
+    EXPECT_TRUE(youtubeIsDirectStream(ntd.url));
+    EXPECT_TRUE(youtubeIsDirectStream(QStringLiteral("  ") + ntd.url + QStringLiteral("/")));
+    EXPECT_FALSE(youtubeIsPage(ntd.url));
+    EXPECT_FALSE(youtubeIsDirectStream(QStringLiteral("https://www.youtube.com/@SkyNews/live")));
+    EXPECT_FALSE(youtubeIsDirectStream(QStringLiteral("https://example.com/live.m3u8")));
+    EXPECT_EQ(youtubeDirectBitrate(), 2000000);
+    QVector<YouTubeChannel> list = youtubeBuiltins();
+    EXPECT_FALSE(youtubeRemove(list, QStringLiteral("ntd")));
+    EXPECT_EQ(list.size(), 8);
 }
 
 TEST(YouTube, AVideosTabListsTwentyFiveAtATime)

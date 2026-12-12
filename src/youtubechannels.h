@@ -21,6 +21,7 @@ public:
     QVariantList menuChannels() const;
     QStringList groups() const;
     Q_INVOKABLE bool isPage(const QString &url) const;
+    Q_INVOKABLE bool isDirect(const QString &url) const;
     Q_INVOKABLE bool isVideoSection(const QString &url) const;
     Q_INVOKABLE void setEnabled(const QString &id, bool enabled);
     Q_INVOKABLE QString add(const QString &name, const QString &group, const QString &url);
