@@ -1214,10 +1214,14 @@ FocusScope {
     property string targetType: ""
     property string targetSource: "" // MOTION, LINE, INTRUSION, ENTER, EXIT or FACE: the kind of report behind the frame
     property bool targetWatching: false
-    readonly property bool targetWanted: (typeof generalSettings !== "undefined") && generalSettings.showTargetIndicator
-                                          && root.isHikvision && !root.isQuickPlayback && root.recorderIp !== ""
-                                          && root.visible && !root.liveSuspended && root.source !== "" && !root.recorderOffline
-                                          && root.targetSwitchedOn() && root.savedLoginFor(root.recorderIp) !== null
+    // The watch runs for the frame, for the sound, or for both. The frame is drawn only when the frame is wanted.
+    readonly property bool targetWatchBase: (typeof generalSettings !== "undefined") && root.isHikvision && !root.isQuickPlayback
+                                             && root.recorderIp !== "" && root.visible && !root.liveSuspended
+                                             && root.source !== "" && !root.recorderOffline
+                                             && root.savedLoginFor(root.recorderIp) !== null
+    readonly property bool frameWanted: root.targetWatchBase && generalSettings.showTargetIndicator && root.targetSwitchedOn()
+    readonly property bool soundWanted: root.targetWatchBase && root.soundSwitchedOn()
+    readonly property bool targetWanted: root.frameWanted || root.soundWanted
     // The camera this tile is looking at: for a camera behind a recorder (NVR) it is looked up from
     // the recorder, once, and remembered.
     property var targetCam: null
@@ -1301,6 +1305,55 @@ FocusScope {
         if (root.isStandaloneCamera)
             return !root.targetOffFor(root.recorderIp);
         return root.nvrOnList().indexOf(root.nvrKey()) >= 0;
+    }
+
+    // The sound starts off for every camera. A camera with its own connection uses its address, so both
+    // lenses share one tick and one wait. A camera behind a recorder uses recorder and channel.
+    function soundOnList() {
+        if (typeof generalSettings === "undefined")
+            return [];
+        try {
+            var l = JSON.parse(generalSettings.targetSoundOnCameras || "[]");
+            return Array.isArray(l) ? l : [];
+        } catch (e) {
+            return [];
+        }
+    }
+
+    function soundKey() {
+        if (root.isStandaloneCamera)
+            return root.recorderIp;
+        return root.nvrKey();
+    }
+
+    function soundSwitchedOn() {
+        if (root.recorderIp === "" || typeof generalSettings === "undefined")
+            return false;
+        return root.soundOnList().indexOf(root.soundKey()) >= 0;
+    }
+
+    function soundEnabledHere() {
+        return root.soundSwitchedOn();
+    }
+
+    function toggleSoundHere() {
+        if (root.recorderIp === "" || typeof generalSettings === "undefined")
+            return;
+        var l = root.soundOnList().slice();
+        var key = root.soundKey();
+        var at = l.indexOf(key);
+        if (at >= 0)
+            l.splice(at, 1);
+        else
+            l.push(key);
+        generalSettings.targetSoundOnCameras = JSON.stringify(l);
+    }
+
+    function playDetectionSound() {
+        if (typeof DetectionSound === "undefined" || !root.soundWanted)
+            return;
+        if (DetectionSound.claim(root.soundKey()))
+            DetectionSound.play(generalSettings.detectionSound);
     }
 
     // The address to listen to. A standalone camera is its own recorder; a camera behind a recorder
@@ -1490,7 +1543,8 @@ FocusScope {
             root.watchedIp = cam.ip;
         } else if (!root.targetWanted && root.targetWatching) {
             console.debug("[Target] tile " + root.index + " STOPPED watching: visible=" + root.visible + " source=" + (root.source !== "")
-                        + " standalone=" + root.isStandaloneCamera + " on=" + root.targetSwitchedOn()
+                        + " standalone=" + root.isStandaloneCamera + " frameOn=" + root.targetSwitchedOn()
+                        + " soundOn=" + root.soundSwitchedOn()
                         + " login=" + (root.savedLoginFor(root.recorderIp) !== null) + " setting=" + generalSettings.showTargetIndicator);
             HikvisionEvents.unwatch(root.watchedIp);
             root.targetWatching = false;
@@ -1500,6 +1554,12 @@ FocusScope {
     }
     property string watchedIp: ""
     onTargetWantedChanged: updateTargetWatch()
+    onFrameWantedChanged: {
+        if (!root.frameWanted) {
+            root.targetType = "";
+            root.targetSource = "";
+        }
+    }
 
     // A camera behind a recorder is found through the recorder. If the recorder was not answering (unplugged, rebooting, just
     // switched back from Offline) the watch could not start; ask again every 20 seconds until it does. Nothing here waits for
@@ -1581,19 +1641,30 @@ FocusScope {
             if (root.targetWatching && ip === root.watchedIp && root.reportIsMine(channel)) {
                 // A line, intrusion, entrance or exit report is what the user cares about, so for a few seconds after
                 // one, a plain motion report (which is often somebody elsewhere in the picture) does not change the
-                // label. The detection log keeps every report, so nothing is lost.
+                // label. The detection log keeps every report, so nothing is lost. The sound still follows the
+                // 5 second wait: a later report from the same camera can play once that wait has passed.
                 if (source === "MOTION" && root.targetType !== "" && Date.now() - root.lastSmartAt <= root.smartCarryMs) {
-                    root.lastTargetReport = Date.now();
+                    if (root.frameWanted)
+                        root.lastTargetReport = Date.now();
+                    if (root.soundWanted)
+                        root.playDetectionSound();
                     return;
                 }
                 if (source !== "MOTION")
                     root.lastSmartAt = Date.now();
-                root.targetSource = source;
-                root.targetType = targetType;
-                root.lastTargetReport = Date.now();
-                HikvisionEvents.logFrame(ip, root.targetCaption(" - "), root.index, root.cameraNameInfo);
+                if (root.frameWanted) {
+                    root.targetSource = source;
+                    root.targetType = targetType;
+                    root.lastTargetReport = Date.now();
+                    HikvisionEvents.logFrame(ip, root.targetCaption(" - "), root.index, root.cameraNameInfo);
+                }
+                if (root.soundWanted)
+                    root.playDetectionSound();
             } else if (root.targetWatching && ip === root.watchedIp && root.lensChannel > 0 && channel > 0 && channel !== root.lensChannel) {
                 // The other lens of this camera saw something. A PTZ lens is told where to point by it.
+                // The sound uses the camera, not the lens, so this shares the wait with the lens that saw it.
+                if (root.soundWanted)
+                    root.playDetectionSound();
                 root.siblingType = targetType;
                 root.siblingAt = Date.now();
                 // Already off park and moving: there is no new "leave", so the position reports are the follow.

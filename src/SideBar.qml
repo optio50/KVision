@@ -2433,6 +2433,63 @@ FocusScope {
                                     }
                                 }
 
+                                SelectableLabel {
+                                    text: qsTr("Detection sound")
+                                    textColor: "#8898a6"
+                                    font.pixelSize: 11
+                                    wrapMode: TextEdit.Wrap
+                                    Layout.fillWidth: true
+                                }
+
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 8
+
+                                    ComboBox {
+                                        id: detectionSoundBox
+                                        Layout.preferredWidth: 160
+                                        model: [qsTr("Pop"), qsTr("Ping"), qsTr("Tick"), qsTr("Drop"), qsTr("Chime"), qsTr("Delete"), qsTr("Bell"), qsTr("Bubble")]
+                                        currentIndex: ["pop", "ping", "tick", "drop", "chime", "delete", "bell", "bubble"].indexOf(generalSettings.detectionSound) < 0
+                                                      ? 1
+                                                      : ["pop", "ping", "tick", "drop", "chime", "delete", "bell", "bubble"].indexOf(generalSettings.detectionSound)
+                                        onActivated: generalSettings.detectionSound = ["pop", "ping", "tick", "drop", "chime", "delete", "bell", "bubble"][index]
+                                    }
+
+                                    Button {
+                                        text: qsTr("Play")
+                                        ToolTip.visible: hovered
+                                        ToolTip.delay: 600
+                                        ToolTip.text: qsTr("Play the chosen sound once. This does not start a camera's 5 second wait.")
+                                        onClicked: DetectionSound.play(generalSettings.detectionSound)
+                                    }
+                                }
+
+                                SelectableLabel {
+                                    text: qsTr("Alert volume %1%").arg(detectionVolumeSlider.value.toFixed(0))
+                                    textColor: "#8898a6"
+                                    font.pixelSize: 11
+                                    wrapMode: TextEdit.Wrap
+                                    Layout.fillWidth: true
+                                }
+
+                                Slider {
+                                    id: detectionVolumeSlider
+                                    Layout.fillWidth: true
+                                    from: 0
+                                    to: 100
+                                    stepSize: 1
+                                    value: generalSettings.detectionSoundVolume
+                                    onMoved: generalSettings.detectionSoundVolume = value
+                                }
+
+                                SelectableLabel {
+                                    text: qsTr("This is KVision's own volume for the detection sound. It is the same on any Linux system that can play sound. The computer's main volume still applies, so a muted output stays silent. Each camera is switched on from its right-click menu, or from the list below. A camera plays this sound when it reports something that would draw a frame, and it still plays when that frame is off. The same camera waits 5 seconds before it plays again.")
+                                    textColor: "#6f7f8c"
+                                    font.pixelSize: 10
+                                    wrapMode: TextEdit.Wrap
+                                    Layout.fillWidth: true
+                                }
+
                             }
                         }
 
@@ -2484,7 +2541,7 @@ FocusScope {
                                 }
 
                                 SelectableLabel {
-                                text: qsTr("The list below has two columns. Detection frame chooses which cameras draw a frame on the tile. Event source chooses where a camera behind a recorder is read from. A camera is read from one place only, so nothing is logged twice.")
+                                text: qsTr("The list below has three columns. Detection frame chooses which cameras draw a frame on the tile. Detection sound chooses which cameras play the sound. Event source chooses where a camera behind a recorder is read from. A camera is read from one place only, so nothing is logged twice.")
                                 textColor: "#6f7f8c"
                                 font.pixelSize: 10
                                 wrapMode: TextEdit.Wrap
@@ -2492,10 +2549,10 @@ FocusScope {
                                 }
 
                                 Button {
-                                    text: qsTr("Choose cameras and event source...")
+                                    text: qsTr("Choose cameras, sound, and event source...")
                                     ToolTip.visible: hovered
                                     ToolTip.delay: 600
-                                    ToolTip.text: qsTr("Detection frame is the tick for the tile. Event source is where a camera behind a recorder is read from.")
+                                    ToolTip.text: qsTr("Detection frame is the tick for the tile. Detection sound is the tick that plays the chosen sound. Event source is where a camera behind a recorder is read from.")
                                     onClicked: {
                                         var w = detectionFramesComponent.createObject(rootWindow);
                                         if (w)

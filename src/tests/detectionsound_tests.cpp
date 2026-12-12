@@ -1,0 +1,47 @@
+#include "detectionsound.h"
+
+#include <gtest/gtest.h>
+
+TEST(DetectionSound, UnknownChoicePlaysPing)
+{
+    EXPECT_EQ(QStringLiteral("ping"), detectionSoundId(QString()));
+    EXPECT_EQ(QStringLiteral("ping"), detectionSoundId(QStringLiteral("Ping")));
+    EXPECT_EQ(QStringLiteral("ping"), detectionSoundId(QStringLiteral("  PING ")));
+    EXPECT_EQ(QStringLiteral("ping"), detectionSoundId(QStringLiteral("nope")));
+    EXPECT_EQ(QStringLiteral("pop"), detectionSoundId(QStringLiteral(" POP ")));
+    EXPECT_EQ(QStringLiteral("tick"), detectionSoundId(QStringLiteral("tick")));
+    EXPECT_EQ(QStringLiteral("drop"), detectionSoundId(QStringLiteral("drop")));
+    EXPECT_EQ(QStringLiteral("chime"), detectionSoundId(QStringLiteral("chime")));
+    EXPECT_EQ(QStringLiteral("delete"), detectionSoundId(QStringLiteral(" Delete ")));
+    EXPECT_EQ(QStringLiteral("bell"), detectionSoundId(QStringLiteral("Bell")));
+    EXPECT_EQ(QStringLiteral("bubble"), detectionSoundId(QStringLiteral(" bubble ")));
+    EXPECT_EQ(5000, detectionSoundGapMs());
+}
+
+TEST(DetectionSound, VolumeStaysInsideTheFile)
+{
+    EXPECT_EQ(22, detectionSoundLevelDefault());
+    EXPECT_EQ(22, detectionSoundLevel(-1));
+    EXPECT_EQ(22, detectionSoundLevel(101));
+    EXPECT_EQ(0, detectionSoundLevel(0));
+    EXPECT_EQ(22, detectionSoundLevel(22));
+    EXPECT_EQ(100, detectionSoundLevel(100));
+    EXPECT_DOUBLE_EQ(0.0, detectionSoundGain(0));
+    EXPECT_DOUBLE_EQ(0.22, detectionSoundGain(22));
+    EXPECT_DOUBLE_EQ(1.0, detectionSoundGain(100));
+    EXPECT_DOUBLE_EQ(0.22, detectionSoundGain(1000));
+}
+
+TEST(DetectionSound, ACameraWaitsFiveSeconds)
+{
+    DetectionSoundClock clock;
+    EXPECT_FALSE(clock.claim(QString(), 1000));
+    EXPECT_TRUE(clock.claim(QStringLiteral("10.0.0.1"), 1000));
+    EXPECT_FALSE(clock.claim(QStringLiteral("10.0.0.1"), 5999));
+    EXPECT_TRUE(clock.claim(QStringLiteral("10.0.0.1"), 6000));
+    EXPECT_TRUE(clock.claim(QStringLiteral("10.0.0.2"), 1000));
+    EXPECT_TRUE(clock.claim(QStringLiteral("10.0.0.1#3"), 1500));
+    EXPECT_FALSE(clock.claim(QStringLiteral("10.0.0.1#3"), 6499));
+    EXPECT_TRUE(clock.claim(QStringLiteral("10.0.0.1#3"), 6500));
+    EXPECT_TRUE(clock.claim(QStringLiteral("10.0.0.1"), 500));
+}

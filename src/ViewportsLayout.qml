@@ -1866,10 +1866,12 @@ FocusScope {
                         // State of the per-camera detection indicator, read when the menu opens.
                         property bool targetOn: false
                         property bool targetAvailable: false
+                        property bool soundOn: false
                         onAboutToShow: {
                             var p = playerPool.activePlayersMap[model.index];
                             targetAvailable = !!p && p.isHikvision && !p.isQuickPlayback;
                             targetOn = !!p && p.targetEnabledHere();
+                            soundOn = !!p && p.soundEnabledHere();
                         }
                         
                         topPadding: 5
@@ -2411,6 +2413,49 @@ FocusScope {
                                 if (player) {
                                     player.toggleTargetHere();
                                 }
+                            }
+                        }
+
+                        MenuItem {
+                            id: soundMenuItem
+                            text: (contextMenu.soundOn ? "\u2713 " : "    ") + qsTr("Detection sound")
+                            visible: true
+                            enabled: model.url !== "" && String(model.url).indexOf("hikvision://") !== -1 && contextMenu.targetAvailable
+                            leftPadding: 12
+
+                            contentItem: Text {
+                                text: soundMenuItem.text
+                                font { pixelSize: 11; bold: true }
+                                color: soundMenuItem.enabled ? (soundMenuItem.hovered ? "#00f5d4" : "#eeeeee") : "#555555"
+                                horizontalAlignment: Text.AlignLeft
+                                verticalAlignment: Text.AlignVCenter
+                            }
+                            background: Rectangle {
+                                implicitWidth: 150
+                                implicitHeight: 32
+                                color: soundMenuItem.hovered ? "#2a3540" : "transparent"
+                                border.color: soundMenuItem.hovered ? "#00f5d4" : "transparent"
+                                border.width: 1
+                                radius: 4
+                            }
+
+                            ToolTip.visible: hovered
+                            ToolTip.delay: 600
+                            ToolTip.text: qsTr("Play the detection sound on this camera. The sound is chosen in the settings. This camera waits 5 seconds before it plays again.")
+
+                            onHoveredChanged: {
+                                if (hovered) {
+                                    streamSubMenu.close();
+                                    watchTvSubMenu.close();
+                                    quickToolsSubMenu.close();
+                                    vcaSubMenu.close();
+                                }
+                            }
+
+                            onTriggered: {
+                                var player = playerPool.activePlayersMap[model.index];
+                                if (player)
+                                    player.toggleSoundHere();
                             }
                         }
 

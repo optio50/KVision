@@ -324,6 +324,17 @@ ApplicationWindow {
         onPictureFaceDetectionChanged: rootWindow.applyDetectionFilters()
         property string targetOffCameras: "[]" // JSON list of camera addresses with the indicator switched off
         property string targetNvrOnCameras: "[]" // JSON list of "recorderIp#channel" entries switched on for cameras behind a recorder
+        // Cameras that play the detection sound. A camera with its own connection is its address.
+        // A camera behind a recorder is "recorderIp#channel". Empty means every camera is quiet.
+        // This list stays with the other camera lists, above any new setting. Qt writes every setting
+        // the first time a new one is missing, and a list declared later is still empty, so that write
+        // would clear the ticked cameras.
+        property string targetSoundOnCameras: "[]"
+        // Pop, ping, tick, drop, chime, delete, bell, or bubble. Anything else plays ping.
+        property string detectionSound: "ping"
+        // KVision's own alert volume, 0 to 100. 22 is the quiet level. The computer's main volume still applies.
+        property int detectionSoundVolume: 22
+        onDetectionSoundVolumeChanged: if (typeof DetectionSound !== "undefined") DetectionSound.setLevel(detectionSoundVolume)
         // Right-click > VCA > Target Boxes on a live Hikvision tile: KVision draws the camera's tracked targets
         // (read from its smart data, as iVMS-4200 does). JSON list of "recorderIp#channel".
         property string vcaTargetsOnCameras: "[]"
@@ -802,6 +813,29 @@ ApplicationWindow {
             var diskTargetOff = String(Context.readSetting("", "targetOffCameras", "[]"));
             if (generalSettings.targetOffCameras !== diskTargetOff) {
                 generalSettings.targetOffCameras = diskTargetOff;
+            }
+            var diskDetectionSound = String(Context.readSetting("", "detectionSound", "ping")).trim().toLowerCase();
+            if (diskDetectionSound !== "pop" && diskDetectionSound !== "ping" && diskDetectionSound !== "tick"
+                    && diskDetectionSound !== "drop" && diskDetectionSound !== "chime"
+                    && diskDetectionSound !== "delete" && diskDetectionSound !== "bell"
+                    && diskDetectionSound !== "bubble")
+                diskDetectionSound = "ping";
+            if (generalSettings.detectionSound !== diskDetectionSound) {
+                generalSettings.detectionSound = diskDetectionSound;
+            }
+            var diskSoundVolume = parseInt(Context.readSetting("", "detectionSoundVolume", 22));
+            if (!(diskSoundVolume >= 0 && diskSoundVolume <= 100))
+                diskSoundVolume = 22;
+            if (generalSettings.detectionSoundVolume !== diskSoundVolume) {
+                generalSettings.detectionSoundVolume = diskSoundVolume;
+            } else if (typeof DetectionSound !== "undefined") {
+                DetectionSound.setLevel(diskSoundVolume);
+            }
+            var diskSoundOn = String(Context.readSetting("", "targetSoundOnCameras", "[]"));
+            if (!diskSoundOn)
+                diskSoundOn = "[]";
+            if (generalSettings.targetSoundOnCameras !== diskSoundOn) {
+                generalSettings.targetSoundOnCameras = diskSoundOn;
             }
             var diskShowTarget = Context.readSetting("", "showTargetIndicator", false);
             if (generalSettings.showTargetIndicator !== diskShowTarget) {
@@ -2894,6 +2928,10 @@ ApplicationWindow {
         Context.writeSetting("", "targetOffCameras", generalSettings.targetOffCameras);
         if (rootWindow.nvrListReady)
             Context.writeSetting("", "targetNvrOnCameras", generalSettings.targetNvrOnCameras);
+        Context.writeSetting("", "detectionSound", generalSettings.detectionSound);
+        Context.writeSetting("", "detectionSoundVolume", generalSettings.detectionSoundVolume);
+        if (rootWindow.nvrListReady)
+            Context.writeSetting("", "targetSoundOnCameras", generalSettings.targetSoundOnCameras);
         Context.writeSetting("", "talkMicrophone", generalSettings.talkMicrophone);
         Context.writeSetting("", "talkGain", generalSettings.talkGain);
         Context.writeSetting("", "talkBoostDb", generalSettings.talkBoostDb);

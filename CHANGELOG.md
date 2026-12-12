@@ -5,9 +5,12 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Added
+* **A camera can play a short sound when it detects something.** The sounds are Pop, Ping, Tick, Drop, Chime, Delete, Bell, and Bubble. Delete is a short click. Bell is two notes. Bubble rises and pops. Ping is the one it starts with. The detection settings choose which one, and they have a volume for it. That volume starts at the quiet level. It is KVision's own control, so it is the same on any Linux system that can play sound. The computer's main volume still applies. Each camera is switched on from its right-click menu, or from the detection frame window. The sound starts off. It plays on a report that would draw the frame, and it still plays when that frame is off. The same camera waits 5 seconds before it plays again. Two pictures of that camera share the wait. The background logger does not play it.
 * **NTD is a default news channel.** Watch TV, then YouTube, lists NTD with the other news channels. It plays the English live stream at 480p. A YouTube channel opened afterwards is unchanged.
 
 ### Fixed
+* **Tick plays.** The clip was too short for Linux playback, so it was silent. The same tick is kept, with silence after it so it can be heard.
+* **The cameras chosen for the detection sound stay chosen.** Adding the volume setting had cleared that list once. The list is read before a new setting is saved.
 * **Adding a camera during archive playback keeps the time on screen.** The new picture starts at that moment. The day and the timeline stay where they were. The first camera in an empty archive window still starts near the newest recording.
 * **Activate Flashing Light uses the camera's own flash time.** It reads that time before it starts. When Flashing Alarm is off, the switch is turned on for that many seconds and then put back. A five-second setting waits five seconds. A camera without the switch is unchanged. The wait does not hold the window.
 * **Play Warning Message waits out the camera's own cycle.** A spoken message is 5 seconds. The siren is 3 seconds. A repeat leaves 2 seconds between plays, so two spoken plays are 12 seconds. When Audio Alarm is off, the switch is turned on for that long and then put back. The wait does not hold the window. A camera without the switch is unchanged.

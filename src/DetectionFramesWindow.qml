@@ -5,23 +5,25 @@ import QtQuick.Controls 2.4
 import CCTV_Viewer.Core 1.0
 import CCTV_Viewer.Utils 1.0
 
-// One place to switch the detection frame on or off for every camera, instead of right-clicking each tile.
-// It writes the same two lists the tile's right-click item writes (targetOffCameras for cameras with their own
-// connection, targetNvrOnCameras for cameras behind a recorder), so the two always agree.
+// One place to switch the detection frame and the detection sound for every camera, instead of
+// right-clicking each tile. The frame lists are the same ones the tile's right-click item writes
+// (targetOffCameras for cameras with their own connection, targetNvrOnCameras for cameras behind a
+// recorder). The sound list is targetSoundOnCameras. A camera is quiet until that tick is on.
 Window {
     id: win
 
-    width: 820
+    width: 1080
     height: 620
-    minimumWidth: 700
+    minimumWidth: 960
     minimumHeight: 320
     color: "#0f151b"
-    title: qsTr("Detection frame and event source per camera")
+    title: qsTr("Detection frame, sound, and event source per camera")
     flags: Qt.Window | Qt.WindowStaysOnTopHint
 
-    // The tick column and the source column. A recorder's buttons use the same
+    // The tick columns and the source column. A recorder's buttons use the same
     // widths, so the ticks sit under All on / All off and the choice sits under Camera / NVR.
     readonly property int frameColumn: 230
+    readonly property int soundColumn: 200
     readonly property int sourceColumn: 230
     readonly property int columnGap: 36
 
@@ -163,6 +165,41 @@ Window {
         }
     }
 
+    function soundList() {
+        return win.parseList(generalSettings.targetSoundOnCameras);
+    }
+
+    function isSoundOn(row) {
+        return win.soundList().indexOf(row.key) >= 0;
+    }
+
+    // The sound starts off. A listed camera plays it, whether it has its own connection or sits behind a recorder.
+    function setSoundMany(group, on) {
+        var own = group === "";
+        var list = win.soundList();
+        for (var i = 0; i < win.rows.length; ++i) {
+            var r = win.rows[i];
+            if (r.header || r.standalone !== own || (!own && r.group !== group))
+                continue;
+            var at = list.indexOf(r.key);
+            if (on && at < 0)
+                list.push(r.key);
+            else if (!on && at >= 0)
+                list.splice(at, 1);
+        }
+        generalSettings.targetSoundOnCameras = JSON.stringify(list);
+    }
+
+    function setSoundOne(row, on) {
+        var list = win.soundList();
+        var at = list.indexOf(row.key);
+        if (on && at < 0)
+            list.push(row.key);
+        else if (!on && at >= 0)
+            list.splice(at, 1);
+        generalSettings.targetSoundOnCameras = JSON.stringify(list);
+    }
+
     function setOne(row, on) {
         var off = win.parseList(generalSettings.targetOffCameras);
         var nvr = win.parseList(generalSettings.targetNvrOnCameras);
@@ -202,6 +239,7 @@ Window {
 
             // Re-read whenever either list changes.
             readonly property bool frameOn: !modelData.header && win.isOn(modelData, generalSettings.targetOffCameras, generalSettings.targetNvrOnCameras)
+            readonly property bool soundOn: !modelData.header && win.isSoundOn(modelData)
 
             RowLayout {
                 anchors.fill: parent
@@ -236,6 +274,39 @@ Window {
                         spacing: 6
                         Button { text: qsTr("All on"); Layout.fillWidth: true; onClicked: win.setMany(modelData.group, true) }
                         Button { text: qsTr("All off"); Layout.fillWidth: true; onClicked: win.setMany(modelData.group, false) }
+                    }
+                }
+                Item {
+                    Layout.preferredWidth: win.columnGap
+                    Layout.minimumWidth: win.columnGap
+                    Layout.maximumWidth: win.columnGap
+                    Layout.fillHeight: true
+                    Rectangle {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        anchors.top: parent.top
+                        anchors.bottom: parent.bottom
+                        width: 1
+                        color: "#4a5c6a"
+                    }
+                }
+                ColumnLayout {
+                    Layout.preferredWidth: win.soundColumn
+                    Layout.minimumWidth: win.soundColumn
+                    Layout.maximumWidth: win.soundColumn
+                    spacing: 4
+
+                    Text {
+                        Layout.fillWidth: true
+                        text: qsTr("Detection sound")
+                        color: "#8898a6"
+                        font.pixelSize: 11
+                        horizontalAlignment: Text.AlignHCenter
+                    }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 6
+                        Button { text: qsTr("All on"); Layout.fillWidth: true; onClicked: win.setSoundMany(modelData.group, true) }
+                        Button { text: qsTr("All off"); Layout.fillWidth: true; onClicked: win.setSoundMany(modelData.group, false) }
                     }
                 }
                 Item {
@@ -328,6 +399,36 @@ Window {
                 }
 
                 Item {
+                    Layout.preferredWidth: win.soundColumn
+                    Layout.minimumWidth: win.soundColumn
+                    Layout.maximumWidth: win.soundColumn
+                    Layout.fillHeight: true
+
+                    CheckBox {
+                        anchors.centerIn: parent
+                        checked: rowItem.soundOn
+                        onToggled: win.setSoundOne(modelData, checked)
+                        ToolTip.visible: hovered
+                        ToolTip.delay: 600
+                        ToolTip.text: qsTr("Play the detection sound on this camera. The same camera waits 5 seconds before it plays again.")
+                    }
+                }
+
+                Item {
+                    Layout.preferredWidth: win.columnGap
+                    Layout.minimumWidth: win.columnGap
+                    Layout.maximumWidth: win.columnGap
+                    Layout.fillHeight: true
+                    Rectangle {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        anchors.top: parent.top
+                        anchors.bottom: parent.bottom
+                        width: 1
+                        color: "#4a5c6a"
+                    }
+                }
+
+                Item {
                     Layout.preferredWidth: win.sourceColumn
                     Layout.minimumWidth: win.sourceColumn
                     Layout.maximumWidth: win.sourceColumn
@@ -378,7 +479,7 @@ Window {
         Text {
             Layout.fillWidth: true
             visible: !generalSettings.showTargetIndicator
-            text: qsTr("The detection frame is switched off in the settings, so no camera shows one. Turn it on there first.")
+            text: qsTr("The detection frame is switched off in the settings, so no camera shows one. Turn it on there first. The sound tick still plays the chosen sound.")
             color: "#e0a040"
             font.pixelSize: 11
             wrapMode: Text.Wrap
@@ -394,7 +495,7 @@ Window {
 
         Text {
             Layout.fillWidth: true
-            text: qsTr("The tick draws the frame and label on that camera's tile. The detection log keeps every report whether the tick is on or off.")
+            text: qsTr("The tick draws the frame and label on that camera's tile. The detection log keeps every report whether the tick is on or off. Detection sound plays the sound chosen in the settings. It starts off. The same camera waits 5 seconds before it plays again.")
             color: "#8898a6"
             font.pixelSize: 11
             wrapMode: Text.Wrap
@@ -433,6 +534,31 @@ Window {
                     spacing: 6
                     Button { text: qsTr("All on"); Layout.fillWidth: true; onClicked: win.setMany("", true) }
                     Button { text: qsTr("All off"); Layout.fillWidth: true; onClicked: win.setMany("", false) }
+                }
+            }
+            Item {
+                Layout.preferredWidth: win.columnGap
+                Layout.minimumWidth: win.columnGap
+                Layout.maximumWidth: win.columnGap
+            }
+            ColumnLayout {
+                Layout.preferredWidth: win.soundColumn
+                Layout.minimumWidth: win.soundColumn
+                Layout.maximumWidth: win.soundColumn
+                spacing: 4
+
+                Text {
+                    Layout.fillWidth: true
+                    text: qsTr("Detection sound")
+                    color: "#8898a6"
+                    font.pixelSize: 11
+                    horizontalAlignment: Text.AlignHCenter
+                }
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 6
+                    Button { text: qsTr("All on"); Layout.fillWidth: true; onClicked: win.setSoundMany("", true) }
+                    Button { text: qsTr("All off"); Layout.fillWidth: true; onClicked: win.setSoundMany("", false) }
                 }
             }
             Item {

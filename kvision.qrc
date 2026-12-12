@@ -81,5 +81,13 @@
         <file>src/AuxiliaryLimitWarning.qml</file>
         <file>src/SnapshotSavedDialog.qml</file>
         <file>src/AddCameraDialog.qml</file>
+        <file>sounds/detect-pop.wav</file>
+        <file>sounds/detect-ping.wav</file>
+        <file>sounds/detect-tick.wav</file>
+        <file>sounds/detect-drop.wav</file>
+        <file>sounds/detect-chime.wav</file>
+        <file>sounds/detect-delete.wav</file>
+        <file>sounds/detect-bell.wav</file>
+        <file>sounds/detect-bubble.wav</file>
     </qresource>
 </RCC>
