@@ -1078,6 +1078,22 @@ void HikvisionArchivePlayer::PlayDataCallBack(LONG lPlayHandle, DWORD dwDataType
             return;
         }
 
+        if (sysHeadReceived) {
+            // The next recording file begins with a new header, and the camera
+            // sends that file at 1x. The decoder is still open from the file
+            // before, so it has to be closed before this header can be opened
+            // and the selected speed put back.
+            PlayM4_Stop(activePort);
+            if (!PlayM4_CloseStream(activePort)) {
+                qWarning() << "[HikArchive] PlayM4_CloseStream before the next file failed:"
+                           << PlayM4_GetLastError(activePort);
+            }
+            if (!PlayM4_SetStreamOpenMode(activePort, STREAME_FILE)) {
+                qWarning() << "[HikArchive] PlayM4_SetStreamOpenMode before the next file failed:"
+                           << PlayM4_GetLastError(activePort);
+            }
+        }
+
         if (!PlayM4_OpenStream(activePort, pBuffer, dwBufSize, 4 * 1024 * 1024)) {
             DWORD playErr = PlayM4_GetLastError(activePort);
             qWarning() << "[HikArchive] PlayM4_OpenStream FAILED. PlayM4 error:" << playErr;
