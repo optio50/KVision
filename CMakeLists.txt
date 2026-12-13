@@ -346,6 +346,7 @@ if(NOT ANDROID)
             src/tests/tvguide_tests.cpp
             src/tests/youtube_tests.cpp
             src/tests/picturerules_tests.cpp
+            src/tests/snapshotpicture_tests.cpp
             src/tests/detectionsound_tests.cpp
             src/ffmpeglog.cpp
         )

@@ -2072,6 +2072,18 @@ FocusScope {
             if (ok && nvrIp === root.recorderIp && playerHoverArea.isHovered)
                 root.checkAimLens();
         }
+        function onMainPictureSaved(path, ok) {
+            if (path === "" || path !== root.pendingMainSnapshot)
+                return;
+            root.pendingMainSnapshot = "";
+            if (ok) {
+                console.log("Saved main-stream snapshot to", path);
+                root.showSnapshotDialog(path);
+                return;
+            }
+            console.log("Camera snapshot was not available. Saving the picture on screen.");
+            root.captureCurrentFrameAndNotify("LIVE", false);
+        }
     }
 
     Timer {
@@ -2093,8 +2105,87 @@ FocusScope {
     }
 
     function takeSnapshot(forceHD) {
-        var typeStr = root.isQuickPlayback ? "QUICK_PLAYBACK" : "LIVE";
-        captureCurrentFrameAndNotify(typeStr, false);
+        if (root.isQuickPlayback) {
+            captureCurrentFrameAndNotify("QUICK_PLAYBACK", false);
+            return;
+        }
+        if (root.isHikvision && root.recorderIp !== "" && root.username !== "" && root.password !== ""
+                && typeof HikvisionManager !== "undefined") {
+            captureMainStreamAndNotify();
+            return;
+        }
+        captureCurrentFrameAndNotify("LIVE", false);
+    }
+
+    // Where the snapshot starts. A recorder channel is resolved to the camera behind it
+    // before the picture is asked for. A tile already on the camera stays on that camera.
+    function mainSnapshotTarget() {
+        var host = root.recorderIp;
+        var channel = root.channelId > 0 ? root.channelId : 1;
+        var http = root.httpPort || 80;
+        if (root.directCameraIp !== "") {
+            var proxy = HikvisionManager.proxyCameraIfCached(root.recorderIp, root.channelId);
+            if (proxy && proxy.ip) {
+                host = proxy.ip;
+                channel = proxy.channel || 1;
+            } else {
+                host = root.directCameraIp;
+                channel = 1;
+            }
+            http = 80;
+        }
+        return {
+            "host": host,
+            "channel": channel,
+            "http": http,
+            "streamId": root.hikvisionStreamId(host, channel, 1, http)
+        };
+    }
+
+    property string pendingMainSnapshot: ""
+
+    function snapshotFilePath(zoomedOnly) {
+        var stamp = root.cameraSnapshotTime();
+        var recorderLabel = "";
+        var cameraLabel = "Camera";
+        if (root.isHikvision && root.recorderIp) {
+            try {
+                var jsonStr = rootWindow.hikvisionRecordersJson;
+                var recordersList = jsonStr ? JSON.parse(jsonStr) : [];
+                for (var i = 0; i < recordersList.length; ++i) {
+                    if (recordersList[i].ip === root.recorderIp) {
+                        recorderLabel = recordersList[i].name || "";
+                        if (recordersList[i].cameras) {
+                            for (var j = 0; j < recordersList[i].cameras.length; ++j) {
+                                if (parseInt(recordersList[i].cameras[j].channelId) === root.channelId) {
+                                    cameraLabel = recordersList[i].cameras[j].customName || recordersList[i].cameras[j].name || cameraLabel;
+                                    break;
+                                }
+                            }
+                        }
+                        break;
+                    }
+                }
+            } catch (e) {
+                console.log("Error looking up snapshot names:", e);
+            }
+        } else {
+            cameraLabel = root.cameraNameInfo || cameraLabel;
+        }
+        var path = Utils.snapshotSavePath(recorderLabel, root.channelId, cameraLabel, stamp);
+        if (zoomedOnly)
+            path = path.replace(/(\.[^.\/]+)$/, "_zoomed$1");
+        return path;
+    }
+
+    function captureMainStreamAndNotify() {
+        var path = snapshotFilePath(false);
+        var target = mainSnapshotTarget();
+        root.pendingMainSnapshot = path;
+        snapshotBadge.isSavingSnapshot = true;
+        snapshotBadgeTimer.restart();
+        HikvisionManager.saveMainPictureAsync(target.host, target.http, root.username, root.password,
+                                               target.channel, target.streamId, path);
     }
 
     // Time used to name snapshots. It always comes from the camera/NVR clock,
@@ -2126,42 +2217,10 @@ FocusScope {
     }
 
     function captureCurrentFrameAndNotify(typeStr, zoomedOnly) {
-        var stamp = root.cameraSnapshotTime();
         var activeOutput = null;
         var nativeWidth = 1920;
         var nativeHeight = 1080;
-
-        var recorderLabel = "";
-        var cameraLabel = "Camera";
-        if (root.isHikvision && root.recorderIp) {
-            try {
-                var jsonStr = rootWindow.hikvisionRecordersJson;
-                var recordersList = jsonStr ? JSON.parse(jsonStr) : [];
-                for (var i = 0; i < recordersList.length; ++i) {
-                    if (recordersList[i].ip === root.recorderIp) {
-                        recorderLabel = recordersList[i].name || "";
-                        if (recordersList[i].cameras) {
-                            for (var j = 0; j < recordersList[i].cameras.length; ++j) {
-                                if (parseInt(recordersList[i].cameras[j].channelId) === root.channelId) {
-                                    cameraLabel = recordersList[i].cameras[j].customName || recordersList[i].cameras[j].name || cameraLabel;
-                                    break;
-                                }
-                            }
-                        }
-                        break;
-                    }
-                }
-            } catch (e) {
-                console.log("Error looking up snapshot names:", e);
-            }
-        } else {
-            cameraLabel = root.cameraNameInfo || cameraLabel;
-        }
-
-        var path = Utils.snapshotSavePath(recorderLabel, root.channelId, cameraLabel, stamp);
-        if (zoomedOnly) {
-            path = path.replace(/(\.[^.\/]+)$/, "_zoomed$1");
-        }
+        var path = snapshotFilePath(zoomedOnly);
 
         snapshotBadge.isSavingSnapshot = true;
         snapshotBadgeTimer.restart();
@@ -3758,7 +3817,7 @@ FocusScope {
                     ToolTip.delay: Compact.toolTipDelay
                     ToolTip.timeout: Compact.toolTipTimeout
                     ToolTip.visible: snapshotMouseAreaBtn.containsMouse
-                    ToolTip.text: qsTr("LNG_00156")
+                    ToolTip.text: (root.isHikvision && !root.isQuickPlayback) ? qsTr("Save this camera's snapshot") : qsTr("LNG_00156")
                 }
 
                 Control {

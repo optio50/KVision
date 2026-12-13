@@ -54,6 +54,12 @@ public:
     // minutes. forSnapshot uses a shorter age, so a snapshot asks again without waiting on the call.
     Q_INVOKABLE void refreshDeviceTime(const QString &ip, int port, const QString &username, const QString &password, bool forSnapshot);
 
+    // Saves the camera's own snapshot to path. A recorder channel asks the camera behind
+    // it, not the recorder. The answer comes in mainPictureSaved(). A picture that is
+    // not a JPEG is not written.
+    Q_INVOKABLE void saveMainPictureAsync(const QString &ip, int httpPort, const QString &username, const QString &password,
+                                          int channel, int streamId, const QString &path);
+
     // Queues an I-frame request and returns at once. One call is enough per stream open.
     // subStream asks for the sub stream. Otherwise the request is for the main stream.
     Q_INVOKABLE void forceIFrameAsync(const QString &ip, int port, const QString &username, const QString &password, int channelId, bool subStream);
@@ -127,6 +133,8 @@ signals:
     void proxyChannelsReady(const QString &nvrIp, bool ok);
     void streamingChannelsReady(const QString &ip, const QString &xml);
     void deviceTimeReady(const QString &ip, qint64 deviceMs);
+    // ok is true when path now holds the camera's main-stream JPEG.
+    void mainPictureSaved(const QString &path, bool ok);
 
 private:
     struct SessionInfo {

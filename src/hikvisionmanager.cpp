@@ -1,6 +1,7 @@
 #include "hikvisionmanager.h"
 #include "context.h"
 #include "curlconfig.h"
+#include "snapshotpicture.h"
 #include "downloadlogin.h"
 #include "loginguard.h"
 #include "statuslogin.h"
@@ -114,12 +115,14 @@ struct CurlAnswer {
 // The password goes to curl on stdin, so it does not appear in the process list.
 // status 0 means curl did not get an HTTP answer.
 CurlAnswer curlExchange(const QString &url, const QString &username, const QString &password,
-                        const QString &method, const QString &bodyFile)
+                        const QString &method, const QString &bodyFile, int timeoutSec = 4)
 {
-    const CurlConfigRequest request = planCurlConfig(username, password, url, method, 4, bodyFile, QByteArray(),
+    if (timeoutSec < 1)
+        timeoutSec = 4;
+    const CurlConfigRequest request = planCurlConfig(username, password, url, method, timeoutSec, bodyFile, QByteArray(),
                                                      bodyFile.isEmpty() ? QString() : QStringLiteral("application/xml"),
                                                      QString(), QString());
-    const CurlConfigResult got = curlAuthExchange(QUrl(url).host(), username, password, request, 5000);
+    const CurlConfigResult got = curlAuthExchange(QUrl(url).host(), username, password, request, (timeoutSec + 1) * 1000);
     CurlAnswer answer;
     answer.body = got.body;
     answer.status = got.status;
@@ -206,6 +209,52 @@ void HikvisionManager::fetchStreamingChannelsAsync(const QString &ip, int httpPo
             }
         }
         emit streamingChannelsReady(host, xml);
+    });
+}
+
+void HikvisionManager::saveMainPictureAsync(const QString &ip, int httpPort, const QString &username, const QString &password,
+                                            int channel, int streamId, const QString &path)
+{
+    const QString host = cleanHost(ip);
+    const QString filePath = path;
+    const int port = httpPort > 0 ? httpPort : 80;
+    const int id = mainStreamPictureChannel(channel, streamId);
+    const int lookupChannel = channel > 0 ? channel : (id >= 100 ? id / 100 : 1);
+    if (host.isEmpty() || username.isEmpty() || password.isEmpty() || filePath.isEmpty()) {
+        emit mainPictureSaved(filePath, false);
+        return;
+    }
+    startWorker([this, host, port, username, password, channel, id, lookupChannel, filePath]() {
+        bool listKnown = false;
+        bool skipPicture = false;
+        QString cameraIp;
+        int cameraChannel = 1;
+        if (!LoginGuard::instance().isRefused(host, username, password)) {
+            const QString proxyUrl = QStringLiteral("http://%1:%2/ISAPI/ContentMgmt/InputProxy/channels").arg(host).arg(port);
+            const CurlAnswer proxy = curlExchange(proxyUrl, username, password, QStringLiteral("GET"), QString(), 8);
+            if (proxy.status == 401)
+                noteHttpRefusal(host, username, password, proxy.status);
+            else if (proxy.status == 200)
+                listKnown = snapshotProxyCamera(QString::fromUtf8(proxy.body), lookupChannel, &cameraIp, &cameraChannel);
+            else if (proxy.status != 403 && proxy.status != 404)
+                skipPicture = true;
+        }
+        const SnapshotAsk ask = skipPicture
+            ? SnapshotAsk()
+            : snapshotPictureAsk(host, port, listKnown, cameraIp, cameraChannel, channel, id);
+        bool ok = false;
+        if (!ask.host.isEmpty() && ask.streamId > 0
+                && !LoginGuard::instance().isRefused(ask.host, username, password)) {
+            const QString url = QStringLiteral("http://%1:%2%3").arg(ask.host).arg(ask.httpPort).arg(mainStreamPicturePath(1, ask.streamId));
+            const CurlAnswer http = curlExchange(url, username, password, QStringLiteral("GET"), QString(), 12);
+            if (http.status == 401)
+                noteHttpRefusal(ask.host, username, password, http.status);
+            else
+                ok = writeSnapshotJpeg(filePath, http.body);
+        }
+        qInfo() << "[Snapshot]" << (ask.host.isEmpty() ? host : ask.host) << "camera snapshot" << ask.streamId
+                << (ok ? "saved" : "not available");
+        emit mainPictureSaved(filePath, ok);
     });
 }
 
