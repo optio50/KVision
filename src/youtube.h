@@ -561,6 +561,18 @@ inline QString youtubeNtdMaster()
         "https://amg17596-amg17596c1-ntdtv-worldwide-3276.playouts.now.amagi.tv/playlist/amg17596-newtangdynastytelevision-ntdtv-ntdtvworldwide/playlist.m3u8");
 }
 
+// The antenna feed. The address stays put. The 2 Mbit/s cap lands on 480p.
+inline QString youtubeOanMaster()
+{
+    return QStringLiteral("https://oan-lg.amagi.tv/playlist.m3u8");
+}
+
+// The other OAN feed. It publishes one 720p picture, so that picture plays.
+inline QString youtubeOanKlowd()
+{
+    return QStringLiteral("https://a-cdn.klowdtv.com/live1/oan_720p/playlist.m3u8");
+}
+
 // Highest rate the player may open for that playlist. The 848x480 picture peaks
 // near 1.7 Mbit/s. The next picture is 720p near 3.3 Mbit/s.
 inline int youtubeDirectBitrate()
@@ -591,7 +603,10 @@ inline bool youtubeIsNewsFeed(const QString &raw)
 inline bool youtubeIsDirectStream(const QString &raw)
 {
     const QString text = youtubeTrimDirect(raw);
-    return text == youtubeNtdMaster() || youtubeIsNewsFeed(text);
+    return text == youtubeNtdMaster()
+        || text == youtubeOanMaster()
+        || text == youtubeOanKlowd()
+        || youtubeIsNewsFeed(text);
 }
 
 // The playlist from a live-feed reply, or empty when the reply is not one.
@@ -687,6 +702,22 @@ inline QVector<YouTubeChannel> youtubeBuiltins()
     rav.enabled = true;
     rav.builtin = true;
     list.append(rav);
+    YouTubeChannel oan;
+    oan.id = QStringLiteral("oan");
+    oan.name = QStringLiteral("OAN Amagi");
+    oan.group = QStringLiteral("News");
+    oan.url = youtubeOanMaster();
+    oan.enabled = true;
+    oan.builtin = true;
+    list.append(oan);
+    YouTubeChannel klowd;
+    klowd.id = QStringLiteral("oan-klowd");
+    klowd.name = QStringLiteral("OAN Klowd");
+    klowd.group = QStringLiteral("News");
+    klowd.url = youtubeOanKlowd();
+    klowd.enabled = true;
+    klowd.builtin = true;
+    list.append(klowd);
     return list;
 }
 
@@ -769,6 +800,23 @@ inline QStringList youtubeGroups(const QVector<YouTubeChannel> &list)
             groups.append(channel.group);
     }
     return groups;
+}
+
+// OAN is one row. Its two feeds open underneath it.
+inline QString youtubeMenuFolder(const YouTubeChannel &channel)
+{
+    if (channel.id == QLatin1String("oan") || channel.id == QLatin1String("oan-klowd"))
+        return QStringLiteral("OAN");
+    return {};
+}
+
+inline QString youtubeMenuChoice(const YouTubeChannel &channel)
+{
+    if (channel.id == QLatin1String("oan"))
+        return QStringLiteral("Amagi");
+    if (channel.id == QLatin1String("oan-klowd"))
+        return QStringLiteral("Klowd");
+    return channel.name;
 }
 
 inline QVector<YouTubeChannel> youtubeMenu(const QVector<YouTubeChannel> &list)

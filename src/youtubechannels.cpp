@@ -20,6 +20,8 @@ QVariantMap YouTubeChannels::row(const YouTubeChannel &channel) const
     map.insert(QStringLiteral("url"), channel.url);
     map.insert(QStringLiteral("enabled"), channel.enabled);
     map.insert(QStringLiteral("builtin"), channel.builtin);
+    map.insert(QStringLiteral("folder"), youtubeMenuFolder(channel));
+    map.insert(QStringLiteral("choice"), youtubeMenuChoice(channel));
     return map;
 }
 

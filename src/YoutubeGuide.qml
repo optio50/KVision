@@ -14,6 +14,8 @@ Item {
     property string playingUrl: wall ? wall.tvPageUrl : ""
     property bool guideOpen: wall ? wall.tvGuideOpen : false
     property bool videosOpen: false
+    property bool folderOpen: false
+    property string folderName: ""
     property string sectionUrl: ""
     property string sectionName: ""
     property int sectionStart: 1
@@ -32,6 +34,8 @@ Item {
     function begin() {
         page = 0;
         videosOpen = false;
+        folderOpen = false;
+        folderName = "";
         sectionUrl = "";
         sectionName = "";
         sectionStart = 1;
@@ -60,7 +64,29 @@ Item {
         YouTubeResolve.list(sectionUrl, sectionStart);
     }
 
+    function openFolder(name) {
+        videosOpen = false;
+        sectionUrl = "";
+        sectionName = "";
+        sectionVideos = [];
+        sectionMore = false;
+        sectionLoading = false;
+        folderOpen = true;
+        folderName = name;
+        page = 0;
+        rebuild();
+    }
+
+    function closeFolder() {
+        folderOpen = false;
+        folderName = "";
+        page = 0;
+        rebuild();
+    }
+
     function openSection(row) {
+        folderOpen = false;
+        folderName = "";
         videosOpen = true;
         sectionUrl = row.url;
         sectionName = row.name || "";
@@ -85,7 +111,14 @@ Item {
         if (!row || !wall)
             return;
         if (row.action === "back") {
-            closeSection();
+            if (folderOpen)
+                closeFolder();
+            else
+                closeSection();
+            return;
+        }
+        if (row.action === "folder") {
+            openFolder(row.name);
             return;
         }
         if (row.action === "nextpage") {
@@ -103,10 +136,12 @@ Item {
             return;
         }
         wall.tvStatus = qsTr("Starting the channel...");
-        wall.showYouTube(row.url, row.name || "");
+        wall.showYouTube(row.url, row.title || row.name || "");
     }
 
     function rowList() {
+        if (folderOpen)
+            return folderRows();
         if (videosOpen)
             return videoRows();
         var out = [];
@@ -122,6 +157,17 @@ Item {
                 continue;
             out.push({ "header": true, "name": groups[g], "url": "", "action": "" });
             for (var j = 0; j < found.length; ++j) {
+                var folder = found[j].folder || "";
+                if (folder !== "") {
+                    var haveFolder = false;
+                    for (var prior = 0; prior < out.length; ++prior) {
+                        if (out[prior].action === "folder" && out[prior].name === folder)
+                            haveFolder = true;
+                    }
+                    if (!haveFolder)
+                        out.push({ "header": false, "name": folder, "url": "", "action": "folder" });
+                    continue;
+                }
                 var section = YouTubeChannels.isVideoSection(found[j].url);
                 out.push({
                     "header": false,
@@ -134,6 +180,25 @@ Item {
         if (out.length === 0)
             out.push({ "header": false, "name": qsTr("Tick a channel in Settings, under Watch TV."), "url": "", "action": "" });
         return out;
+    }
+
+    function folderRows() {
+        var rows = [];
+        rows.push({ "header": true, "name": folderName, "url": "", "action": "" });
+        rows.push({ "header": false, "name": qsTr("Back"), "url": "", "action": "back" });
+        var channels = YouTubeChannels.menuChannels;
+        for (var i = 0; i < channels.length; ++i) {
+            if (channels[i].folder !== folderName)
+                continue;
+            rows.push({
+                "header": false,
+                "name": channels[i].choice || channels[i].name,
+                "title": channels[i].name,
+                "url": channels[i].url,
+                "action": "play"
+            });
+        }
+        return rows;
     }
 
     function videoRows() {
@@ -896,10 +961,10 @@ Item {
                         anchors.fill: parent
                         anchors.leftMargin: modelData.header ? 8 : 16
                         verticalAlignment: Text.AlignVCenter
-                        text: modelData.action === "section" ? modelData.name + "  ›" : modelData.name
+                        text: (modelData.action === "section" || modelData.action === "folder") ? modelData.name + "  ›" : modelData.name
                         color: (modelData.header || modelData.action === "back" || modelData.action === "nextpage" || modelData.action === "prevpage")
                                ? "#00f5d4"
-                               : (rowMouse.containsMouse && modelData.url !== "" ? "#ffffff" : "#eeeeee")
+                               : (rowMouse.containsMouse && (modelData.url !== "" || modelData.action === "folder") ? "#ffffff" : "#eeeeee")
                         font.pixelSize: 12
                         font.bold: modelData.header || modelData.action === "back" || modelData.action === "nextpage" || modelData.action === "prevpage"
                                    || (wall && wall.tvPageUrl === modelData.url && modelData.url !== "")
@@ -910,7 +975,8 @@ Item {
                         anchors.fill: parent
                         hoverEnabled: true
                         enabled: !modelData.header && (modelData.action === "back" || modelData.action === "nextpage"
-                                 || modelData.action === "prevpage" || modelData.action === "section" || modelData.action === "play")
+                                 || modelData.action === "prevpage" || modelData.action === "section"
+                                 || modelData.action === "folder" || modelData.action === "play")
                         onClicked: guide.choose(modelData)
                     }
                 }
