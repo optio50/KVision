@@ -68,6 +68,15 @@ inline ArchiveAudioDecision archiveAudioDecision(int frameRate, int width, int s
     return decision;
 }
 
+// Sound stays at normal speed and at reverse normal speed. A faster speed
+// delivers samples quicker than the sound device can play them.
+inline bool archivePlaysSound(int speedMultiplier)
+{
+    if (speedMultiplier == 0)
+        speedMultiplier = 1;
+    return speedMultiplier == 1 || speedMultiplier == -1;
+}
+
 // An open device at this rate stays. A start that returned no device, or a
 // rate change, waits out the same two-second gap before the output is replaced.
 // No output yet starts immediately.

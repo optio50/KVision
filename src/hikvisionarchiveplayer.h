@@ -156,6 +156,8 @@ private:
     bool m_muted = true;
     QString m_playerStatusMessage;
     int m_currentSpeedMultiplier = 1;
+    // Set with the speed. The decode thread reads it and skips sound above 1×.
+    std::atomic<bool> m_dropPlaybackSound{false};
 
     // The frame on screen and the newest one waiting to replace it. The pool keeps a few
     // buffers so a recording does not allocate a picture on every callback.
@@ -198,6 +200,7 @@ private:
     QObject* m_worker = nullptr;
 
     Q_INVOKABLE void initAudioOutput(int sampleRate, int channels, uint64_t sessionId);
+    void releasePlaybackSound();
     static void AudioCallBack(long nPort, char * pAudioBuf, long nSize, long nStamp, long nType, long nUser);
 };
 

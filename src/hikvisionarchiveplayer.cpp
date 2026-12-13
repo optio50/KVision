@@ -780,6 +780,9 @@ void HikvisionArchivePlayer::startPlaybackAt(const QDateTime &dateTime)
 void HikvisionArchivePlayer::setPlaybackSpeed(int speedMultiplier)
 {
     m_currentSpeedMultiplier = speedMultiplier;
+    m_dropPlaybackSound.store(!archivePlaysSound(speedMultiplier));
+    if (m_dropPlaybackSound.load())
+        releasePlaybackSound();
     if (m_lPlayHandle < 0) return;
 
     QMetaObject::invokeMethod(m_worker, [this, speedMultiplier]() {
@@ -966,6 +969,7 @@ void HikvisionArchivePlayer::stop()
 {
     qDebug() << "[HikArchive] stop() called from QML!";
     m_currentSpeedMultiplier = 1;
+    m_dropPlaybackSound.store(false);
     QMetaObject::invokeMethod(m_worker, [this]() {
         cleanupPlayback();
     }, Qt::QueuedConnection);
@@ -1275,12 +1279,16 @@ void HikvisionArchivePlayer::DecCallBack(long nPort, char *pBuf, long nSize, FRA
         if (sampleRate <= 0) {
             return; // Ignore unrecognized or highly jittery/unstable rates
         }
+        if (player->m_dropPlaybackSound.load())
+            return;
 
         QByteArray rawData(pBuf, nSize);
         QPointer<HikvisionArchivePlayer> pPlayer = player;
         QMetaObject::invokeMethod(player, [pPlayer, rawData, sampleRate, activeSessionId]() {
             if (!pPlayer) return;
             if (pPlayer->m_playbackSessionId.load() != activeSessionId) return;
+            if (pPlayer->m_dropPlaybackSound.load())
+                return;
 
             pPlayer->initAudioOutput(sampleRate, 1, activeSessionId);
 
@@ -1314,6 +1322,8 @@ void HikvisionArchivePlayer::DecCallBack(long nPort, char *pBuf, long nSize, FRA
         if (sampleRate <= 0) {
             return; // Ignore unrecognized or highly jittery/unstable rates
         }
+        if (player->m_dropPlaybackSound.load())
+            return;
 
         QByteArray rawData;
         rawData.resize(nSize * 2);
@@ -1327,6 +1337,8 @@ void HikvisionArchivePlayer::DecCallBack(long nPort, char *pBuf, long nSize, FRA
         QMetaObject::invokeMethod(player, [pPlayer, rawData, sampleRate, activeSessionId]() {
             if (!pPlayer) return;
             if (pPlayer->m_playbackSessionId.load() != activeSessionId) return;
+            if (pPlayer->m_dropPlaybackSound.load())
+                return;
 
             pPlayer->initAudioOutput(sampleRate, 1, activeSessionId);
 
@@ -1592,6 +1604,24 @@ qint64 HikvisionArchivePlayer::currentFrameTimeMs() const
     return dt.isValid() ? dt.toMSecsSinceEpoch() : -1;
 }
 
+void HikvisionArchivePlayer::releasePlaybackSound()
+{
+    if (QThread::currentThread() != qApp->thread()) {
+        QMetaObject::invokeMethod(this, [this]() {
+            releasePlaybackSound();
+        }, Qt::QueuedConnection);
+        return;
+    }
+
+    std::lock_guard<std::mutex> lock(m_audioMutex);
+    if (!m_audioOutput)
+        return;
+    m_audioOutput->stop();
+    m_audioOutput->deleteLater();
+    m_audioOutput = nullptr;
+    m_audioOutputDevice = nullptr;
+}
+
 void HikvisionArchivePlayer::initAudioOutput(int sampleRate, int channels, uint64_t sessionId)
 {
     if (QThread::currentThread() != qApp->thread()) {
@@ -1700,6 +1730,8 @@ void HikvisionArchivePlayer::AudioCallBack(long nPort, char * pAudioBuf, long nS
     // G.722.1 (0x7001) uses 16000Hz, other codecs typically use 8000Hz (G.711, G.726, etc)
     int sampleRate = (nType == 0x7001) ? 16000 : 8000;
     uint64_t activeSessionId = player->m_playbackSessionId.load();
+    if (player->m_dropPlaybackSound.load())
+        return;
 
     QByteArray rawData(pAudioBuf, nSize);
     QPointer<HikvisionArchivePlayer> pPlayer = player;
@@ -1707,6 +1739,8 @@ void HikvisionArchivePlayer::AudioCallBack(long nPort, char * pAudioBuf, long nS
     QMetaObject::invokeMethod(player, [pPlayer, rawData, sampleRate, activeSessionId]() {
         if (!pPlayer) return;
         if (pPlayer->m_playbackSessionId.load() != activeSessionId) return;
+        if (pPlayer->m_dropPlaybackSound.load())
+            return;
 
         pPlayer->initAudioOutput(sampleRate, 1, activeSessionId);
 

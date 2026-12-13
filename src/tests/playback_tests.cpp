@@ -87,6 +87,19 @@ TEST(StallWatch, OneTileDoesNotChangeAnother)
     EXPECT_EQ(evaluateStall(true, kStallStatusLoading, now - 60000, assigned, now, 0, 0), 0);
 }
 
+TEST(ArchiveAudio, SoundStaysAtNormalSpeed)
+{
+    EXPECT_TRUE(archivePlaysSound(1));
+    EXPECT_TRUE(archivePlaysSound(0));
+    EXPECT_TRUE(archivePlaysSound(-1));
+    EXPECT_FALSE(archivePlaysSound(2));
+    EXPECT_FALSE(archivePlaysSound(4));
+    EXPECT_FALSE(archivePlaysSound(6));
+    EXPECT_FALSE(archivePlaysSound(-2));
+    EXPECT_FALSE(archivePlaysSound(-4));
+    EXPECT_FALSE(archivePlaysSound(-6));
+}
+
 TEST(ArchiveAudio, HeaderRateBeatsAnAmbiguousPacket)
 {
     const ArchiveAudioDecision rate = archiveAudioDecision(16000, 0, 640, true, 1000, 0);
