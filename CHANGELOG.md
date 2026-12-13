@@ -5,6 +5,7 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Added
+* **The detection sounds include Motion and Other Alarm.** Motion is the short iVMS-4200 alarm, padded so playback starts it. Other Alarm is the longer iVMS-4200 alarm. Ping stays the one a camera starts with.
 * **OAN is a default news channel.** The YouTube list shows one OAN entry. It opens Amagi and Klowd. Amagi is the antenna feed and plays at 480p, the same cap as NTD. Klowd plays the 720p picture that feed publishes. A YouTube channel opened afterwards is unchanged.
 * **Real America's Voice is a default news channel.** Watch TV reads the station's live feed when that channel is opened and plays the playlist the feed returns. The picture is held to the same 2 Mbit/s cap as NTD. The feed address is what is saved. The playlist is read again before it expires. A YouTube channel opened afterwards is unchanged.
 * **A yellow speaker shows on a camera that played the detection sound.** It is the volume speaker, in the top right of that tile, and it stays for as long as the detection frame.

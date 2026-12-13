@@ -92,5 +92,7 @@
         <file>sounds/detect-alarm.wav</file>
         <file>sounds/detect-warning.wav</file>
         <file>sounds/detect-buzzer.wav</file>
+        <file>sounds/detect-motion.wav</file>
+        <file>sounds/detect-otheralarm.wav</file>
     </qresource>
 </RCC>

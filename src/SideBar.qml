@@ -2448,11 +2448,11 @@ FocusScope {
                                     ComboBox {
                                         id: detectionSoundBox
                                         Layout.preferredWidth: 240
-                                        model: [qsTr("Pop"), qsTr("Ping"), qsTr("Tick"), qsTr("Drop"), qsTr("Chime"), qsTr("Delete"), qsTr("Bell"), qsTr("Bubble"), qsTr("Alarm"), qsTr("Warning"), qsTr("Whoop Whoop")]
-                                        currentIndex: ["pop", "ping", "tick", "drop", "chime", "delete", "bell", "bubble", "alarm", "warning", "buzzer"].indexOf(generalSettings.detectionSound) < 0
+                                        model: [qsTr("Pop"), qsTr("Ping"), qsTr("Tick"), qsTr("Drop"), qsTr("Chime"), qsTr("Delete"), qsTr("Bell"), qsTr("Bubble"), qsTr("Alarm"), qsTr("Warning"), qsTr("Whoop Whoop"), qsTr("Motion"), qsTr("Other Alarm")]
+                                        currentIndex: ["pop", "ping", "tick", "drop", "chime", "delete", "bell", "bubble", "alarm", "warning", "buzzer", "motion", "otheralarm"].indexOf(generalSettings.detectionSound) < 0
                                                       ? 1
-                                                      : ["pop", "ping", "tick", "drop", "chime", "delete", "bell", "bubble", "alarm", "warning", "buzzer"].indexOf(generalSettings.detectionSound)
-                                        onActivated: generalSettings.detectionSound = ["pop", "ping", "tick", "drop", "chime", "delete", "bell", "bubble", "alarm", "warning", "buzzer"][index]
+                                                      : ["pop", "ping", "tick", "drop", "chime", "delete", "bell", "bubble", "alarm", "warning", "buzzer", "motion", "otheralarm"].indexOf(generalSettings.detectionSound)
+                                        onActivated: generalSettings.detectionSound = ["pop", "ping", "tick", "drop", "chime", "delete", "bell", "bubble", "alarm", "warning", "buzzer", "motion", "otheralarm"][index]
                                     }
 
                                     Button {

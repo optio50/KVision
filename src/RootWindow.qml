@@ -819,7 +819,8 @@ ApplicationWindow {
                     && diskDetectionSound !== "drop" && diskDetectionSound !== "chime"
                     && diskDetectionSound !== "delete" && diskDetectionSound !== "bell"
                     && diskDetectionSound !== "bubble" && diskDetectionSound !== "alarm"
-                    && diskDetectionSound !== "warning" && diskDetectionSound !== "buzzer")
+                    && diskDetectionSound !== "warning" && diskDetectionSound !== "buzzer"
+                    && diskDetectionSound !== "motion" && diskDetectionSound !== "otheralarm")
                 diskDetectionSound = "ping";
             if (generalSettings.detectionSound !== diskDetectionSound) {
                 generalSettings.detectionSound = diskDetectionSound;

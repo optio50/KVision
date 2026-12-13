@@ -18,6 +18,8 @@ TEST(DetectionSound, UnknownChoicePlaysPing)
     EXPECT_EQ(QStringLiteral("alarm"), detectionSoundId(QStringLiteral(" Alarm ")));
     EXPECT_EQ(QStringLiteral("warning"), detectionSoundId(QStringLiteral("Warning")));
     EXPECT_EQ(QStringLiteral("buzzer"), detectionSoundId(QStringLiteral(" buzzer ")));
+    EXPECT_EQ(QStringLiteral("motion"), detectionSoundId(QStringLiteral(" Motion ")));
+    EXPECT_EQ(QStringLiteral("otheralarm"), detectionSoundId(QStringLiteral("otheralarm")));
     EXPECT_EQ(5000, detectionSoundGapMs());
 }
 
