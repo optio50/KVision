@@ -70,11 +70,16 @@ public:
     // The answer comes in strobeResult().
     Q_INVOKABLE void checkStrobe(const QString &ip);
     Q_INVOKABLE void startStrobe(const QString &ip);
-    // The camera's warning message. A spoken message is 5 seconds and the siren is 3, with 2 seconds between
-    // plays. When Audio Alarm is off, that switch is turned on for that long and put back afterwards.
-    // The wait does not hold the window. The answer comes in warningResult().
+    // The camera's warning message. checkWarning reads whether the camera has one, and the clips it lists.
+    // startWarning plays the clip already chosen on the camera. startWarningClip plays one listed clip once
+    // and leaves that choice, the volume, and the repeat count alone. A spoken message is 5 seconds and the
+    // siren is 3. When Audio Alarm is off, that switch is turned on for that long and put back afterwards.
+    // A beep, an "audio warning", or a clip that mixes the siren with words is not started while the switch
+    // is off. The wait does not hold the window. The answer comes in warningResult(). The clip list comes
+    // in warningClips().
     Q_INVOKABLE void checkWarning(const QString &ip);
     Q_INVOKABLE void startWarning(const QString &ip);
+    Q_INVOKABLE void startWarningClip(const QString &ip, int clipId);
     // Read only: the camera's clock against this computer's, and its firmware version. The answer comes in
     // healthResult(); checkHealthAll() goes through every camera and reports in healthAllFinished().
     Q_INVOKABLE void checkHealth(const QString &ip);
@@ -119,6 +124,9 @@ signals:
     void strobeResult(const QString &ip, const QString &state, const QString &message);
     // state is "available", "unavailable" (no warning message), "started" or "error".
     void warningResult(const QString &ip, const QString &state, const QString &message);
+    // The camera's own warning clips, when checkWarning finds them. Each map is id, name, and raw.
+    // id is what startWarningClip plays. name is the menu label. raw is the camera's wording.
+    void warningClips(const QString &ip, const QVariantList &clips);
     // One camera's clock and firmware check, as a card in the shape the detection setup check's list draws: key, name, camIp,
     // camPort, problems, warnings, summary, time, firmware, model and items (each: state ok / problem / warning / note, label, detail).
     void healthResult(const QVariantMap &card);
@@ -156,7 +164,7 @@ public:
 private:
     void runRuleLines(const QString &ip, int mode);
     void runNoiseFilter(const QString &ip, int mode);
-    void runStrobe(const QString &ip, int mode, bool siren = false);
+    void runStrobe(const QString &ip, int mode, bool siren = false, int clipId = 0);
     QMap<QString, QString> readNewestFirmware() const;
     QMap<QString, QString> readNewestFirmwareDays() const;
     void runRuleLinesAll(int mode);

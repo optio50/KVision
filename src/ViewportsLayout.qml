@@ -398,13 +398,15 @@ FocusScope {
         }
         HikvisionBackup.startStrobe(ip);
     }
-    // Quick tools > Play Warning Message: the camera's own warning sound. Asked when the menu opens, after the flashing
-    // light read (the switches share one worker).
+    // Quick tools > Play Warning Message: the camera's own warning clips. Asked when the menu opens, after the flashing
+    // light read (the switches share one worker). Choosing one plays that clip once and leaves the saved warning alone.
     property string warnMenuIp: ""
     property string warnMenuName: ""
+    property int warnMenuClipId: 0
     property bool warnMenuLoading: false
-    property var warnKnown: ({})       // camera address -> {has: bool, held: bool, at: ms}
+    property var warnKnown: ({})       // camera address -> {has: bool, held: bool, at: ms, clips: [{id, name}]}
     property int warnKnownRev: 0
+    property var emptyWarnClips: []
     function warnHas(ip) {
         var rev = root.warnKnownRev;
         return !!ip && !!root.warnKnown[ip] && root.warnKnown[ip].has;
@@ -413,11 +415,20 @@ FocusScope {
         var rev = root.warnKnownRev;
         return !!ip && !!root.warnKnown[ip] && root.warnKnown[ip].held;
     }
+    function warnClipRows(ip) {
+        var rev = root.warnKnownRev;
+        if (!ip)
+            return root.emptyWarnClips;
+        var k = root.warnKnown[ip];
+        if (k && k.clips)
+            return k.clips;
+        return root.emptyWarnClips;
+    }
     function refreshWarnState(ip) {
         if (!ip || HikvisionBackup.ruleBusy || root.noiseMenuIp !== "" || root.strobeMenuIp !== "" || root.warnMenuIp !== "")
             return;
         var k = root.warnKnown[ip];
-        if (k && !k.held && Date.now() - k.at < 600000)
+        if (k && !k.held && k.clips && Date.now() - k.at < 600000)
             return;
         if (HikvisionBackup.cameraCount() === 0)
             return;
@@ -428,6 +439,7 @@ FocusScope {
             return;
         root.warnMenuIp = ip;
         root.warnMenuName = name || ip;
+        root.warnMenuClipId = 0;
         rootWindow.showNotice(qsTr("Warning message") + "\n" + root.warnMenuName + "\n" + qsTr("asking the camera..."), "#00f5d4", 0);
         if (HikvisionBackup.cameraCount() === 0) {
             root.warnMenuLoading = true;
@@ -435,6 +447,20 @@ FocusScope {
             return;
         }
         HikvisionBackup.startWarning(ip);
+    }
+    function runWarningClip(ip, name, clipId) {
+        if (!ip || clipId < 1 || HikvisionBackup.ruleBusy)
+            return;
+        root.warnMenuIp = ip;
+        root.warnMenuName = name || ip;
+        root.warnMenuClipId = clipId;
+        rootWindow.showNotice(qsTr("Warning message") + "\n" + root.warnMenuName + "\n" + qsTr("asking the camera..."), "#00f5d4", 0);
+        if (HikvisionBackup.cameraCount() === 0) {
+            root.warnMenuLoading = true;
+            HikvisionBackup.loadCameras(rootWindow.hikvisionRecordersJson || "[]", Context.config.fileName);
+            return;
+        }
+        HikvisionBackup.startWarningClip(ip, clipId);
     }
     // Quick tools > Camera settings: the Camera settings window (read only) opened on the camera that was clicked and read at once, with
     // its Status section (uptime, load, restarts, wear on moving parts) among the others. A window already open for that camera is
@@ -495,7 +521,10 @@ FocusScope {
                 HikvisionBackup.rebootCamera(root.rebootMenuIp);
             } else if (root.warnMenuLoading && root.warnMenuIp !== "") {
                 root.warnMenuLoading = false;
-                HikvisionBackup.startWarning(root.warnMenuIp);
+                if (root.warnMenuClipId > 0)
+                    HikvisionBackup.startWarningClip(root.warnMenuIp, root.warnMenuClipId);
+                else
+                    HikvisionBackup.startWarning(root.warnMenuIp);
             } else if (root.strobeMenuLoading && root.strobeMenuIp !== "") {
                 root.strobeMenuLoading = false;
                 HikvisionBackup.startStrobe(root.strobeMenuIp);
@@ -550,10 +579,30 @@ FocusScope {
             else
                 rootWindow.showNotice(head + message, "#ff3333", 10000);
         }
+        function onWarningClips(ip, clips) {
+            var rows = [];
+            if (clips) {
+                for (var i = 0; i < clips.length; i++) {
+                    var row = clips[i];
+                    var id = Number(row.id);
+                    var name = String(row.name || "");
+                    if (id > 0 && name.length > 0)
+                        rows.push({ "id": id, "name": name });
+                }
+            }
+            var k = root.warnKnown;
+            var prev = k[ip] ? k[ip] : {};
+            prev.clips = rows;
+            k[ip] = prev;
+            root.warnKnown = k;
+            root.warnKnownRev++;
+        }
         function onWarningResult(ip, state, message) {
             if (state === "available" || state === "unavailable" || state === "held") {
                 var k = root.warnKnown;
-                k[ip] = { "has": state !== "unavailable", "held": state === "held", "at": Date.now() };
+                var prev = k[ip] ? k[ip] : {};
+                var clips = prev.clips ? prev.clips : [];
+                k[ip] = { "has": state !== "unavailable", "held": state === "held", "at": Date.now(), "clips": clips };
                 root.warnKnown = k;
                 root.warnKnownRev++;
             }
@@ -561,6 +610,7 @@ FocusScope {
                 return;
             var name = root.warnMenuName;
             root.warnMenuIp = "";
+            root.warnMenuClipId = 0;
             var head = qsTr("Warning message") + "\n" + name + "\n";
             if (state === "started")
                 rootWindow.showNotice(head + message, "#00ff66", 6000);
@@ -1881,7 +1931,7 @@ FocusScope {
                             if (!keepSubMenuOpen) {
                                 streamSubMenu.close();
                                 watchTvSubMenu.close();
-                                quickToolsSubMenu.close();
+                                warnSoundSubMenu.close(); quickToolsSubMenu.close();
                                 vcaSubMenu.close();
                             }
                             keepSubMenuOpen = false;
@@ -1929,7 +1979,7 @@ FocusScope {
                                 if (hovered) {
                                     streamSubMenu.close();
                                     watchTvSubMenu.close();
-                                    quickToolsSubMenu.close();
+                                    warnSoundSubMenu.close(); quickToolsSubMenu.close();
                                     vcaSubMenu.close();
                                 }
                             }
@@ -1990,7 +2040,7 @@ FocusScope {
                                 if (!hovered)
                                     return;
                                 streamSubMenu.close();
-                                quickToolsSubMenu.close();
+                                warnSoundSubMenu.close(); quickToolsSubMenu.close();
                                 vcaSubMenu.close();
                                 if (root.tvIndex === model.index)
                                     watchTvSubMenu.close();
@@ -2040,7 +2090,7 @@ FocusScope {
                                 if (hovered) {
                                     streamSubMenu.close();
                                     watchTvSubMenu.close();
-                                    quickToolsSubMenu.close();
+                                    warnSoundSubMenu.close(); quickToolsSubMenu.close();
                                     vcaSubMenu.close();
                                 }
                             }
@@ -2138,7 +2188,7 @@ FocusScope {
                                 if (hovered) {
                                     streamSubMenu.close();
                                     watchTvSubMenu.close();
-                                    quickToolsSubMenu.close();
+                                    warnSoundSubMenu.close(); quickToolsSubMenu.close();
                                     vcaSubMenu.close();
                                 }
                             }
@@ -2177,7 +2227,7 @@ FocusScope {
                                 if (hovered) {
                                     streamSubMenu.close();
                                     watchTvSubMenu.close();
-                                    quickToolsSubMenu.close();
+                                    warnSoundSubMenu.close(); quickToolsSubMenu.close();
                                     vcaSubMenu.close();
                                 }
                             }
@@ -2218,7 +2268,7 @@ FocusScope {
                                 if (hovered) {
                                     streamSubMenu.close();
                                     watchTvSubMenu.close();
-                                    quickToolsSubMenu.close();
+                                    warnSoundSubMenu.close(); quickToolsSubMenu.close();
                                     vcaSubMenu.close();
                                 }
                             }
@@ -2258,7 +2308,7 @@ FocusScope {
                                 if (hovered) {
                                     streamSubMenu.close();
                                     watchTvSubMenu.close();
-                                    quickToolsSubMenu.close();
+                                    warnSoundSubMenu.close(); quickToolsSubMenu.close();
                                     vcaSubMenu.close();
                                 }
                             }
@@ -2361,7 +2411,7 @@ FocusScope {
                                 if (hovered && enabled) {
                                     streamSubMenu.close();
                                     watchTvSubMenu.close();
-                                    quickToolsSubMenu.close();
+                                    warnSoundSubMenu.close(); quickToolsSubMenu.close();
                                     root.popupBeside(vcaSubMenu, vcaMenuItem);
                                 }
                             }
@@ -2403,7 +2453,7 @@ FocusScope {
                                 if (hovered) {
                                     streamSubMenu.close();
                                     watchTvSubMenu.close();
-                                    quickToolsSubMenu.close();
+                                    warnSoundSubMenu.close(); quickToolsSubMenu.close();
                                     vcaSubMenu.close();
                                 }
                             }
@@ -2447,7 +2497,7 @@ FocusScope {
                                 if (hovered) {
                                     streamSubMenu.close();
                                     watchTvSubMenu.close();
-                                    quickToolsSubMenu.close();
+                                    warnSoundSubMenu.close(); quickToolsSubMenu.close();
                                     vcaSubMenu.close();
                                 }
                             }
@@ -2490,7 +2540,7 @@ FocusScope {
                                 if (hovered) {
                                     streamSubMenu.close();
                                     watchTvSubMenu.close();
-                                    quickToolsSubMenu.close();
+                                    warnSoundSubMenu.close(); quickToolsSubMenu.close();
                                     vcaSubMenu.close();
                                 }
                             }
@@ -2513,10 +2563,18 @@ FocusScope {
                     Menu {
                         id: quickToolsSubMenu
                         property string ruleIp: ""
+                        property bool keepClipMenu: false
                         onAboutToShow: {
                             var p = playerPool.activePlayersMap[model.index];
                             ruleIp = (p && p.isHikvision && !p.isQuickPlayback) ? p.detectionLogIp() : "";
                             root.refreshNoiseState(ruleIp);
+                            if (!keepClipMenu)
+                                warnSoundSubMenu.close();
+                        }
+                        onClosed: {
+                            if (!keepClipMenu)
+                                warnSoundSubMenu.close();
+                            keepClipMenu = false;
                         }
                         margins: 6 // keeps the menu inside the window, even for a small cell near an edge
 
@@ -2557,6 +2615,7 @@ FocusScope {
                                 radius: 4
                             }
                             
+                            onHoveredChanged: if (hovered) warnSoundSubMenu.close()
                             onTriggered: {
                             contextMenu.close();
                                 var player = playerPool.activePlayersMap[model.index];
@@ -2593,6 +2652,7 @@ FocusScope {
                             ToolTip.delay: 600
                             ToolTip.text: qsTr("Read this camera's detection settings and list what is missing. It changes nothing.")
 
+                            onHoveredChanged: if (hovered) warnSoundSubMenu.close()
                             onTriggered: {
                             contextMenu.close();
                                 var player = playerPool.activePlayersMap[model.index];
@@ -2633,6 +2693,7 @@ FocusScope {
                                 radius: 4
                             }
                             
+                            onHoveredChanged: if (hovered) warnSoundSubMenu.close()
                             onTriggered: {
                             contextMenu.close();
                                 viewportSettingsDialog.index = model.index;
@@ -2668,6 +2729,7 @@ FocusScope {
                             ToolTip.delay: 600
                             ToolTip.text: qsTr("Switch the camera's own \"Environmental Noise Filtering\" (web page: Video/Audio > Audio), which cleans the sound the camera sends. The camera is read first and then set the other way. Only this camera is changed.")
 
+                            onHoveredChanged: if (hovered) warnSoundSubMenu.close()
                             onTriggered: {
                                 contextMenu.close();
                                 var player = playerPool.activePlayersMap[model.index];
@@ -2704,6 +2766,7 @@ FocusScope {
                             ToolTip.delay: 600
                             ToolTip.text: qsTr("Make the camera's own flashing light flash now. It runs for the flash time set on the camera. If Flashing Alarm is off, that switch is turned on for that time and then put back. Only this camera is changed.")
 
+                            onHoveredChanged: if (hovered) warnSoundSubMenu.close()
                             onTriggered: {
                                 contextMenu.close();
                                 var player = playerPool.activePlayersMap[model.index];
@@ -2720,12 +2783,24 @@ FocusScope {
                                      && root.warnHas(quickToolsSubMenu.ruleIp) && !HikvisionBackup.ruleBusy
                             leftPadding: 12
 
-                            contentItem: Text {
-                                text: warnMenuItem.text
-                                font { pixelSize: 11; bold: true }
-                                color: warnMenuItem.enabled ? (warnMenuItem.hovered ? "#00f5d4" : "#eeeeee") : "#555555"
-                                horizontalAlignment: Text.AlignLeft
-                                verticalAlignment: Text.AlignVCenter
+                            contentItem: RowLayout {
+                                spacing: 8
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: warnMenuItem.text
+                                    font { pixelSize: 11; bold: true }
+                                    color: warnMenuItem.enabled ? (warnMenuItem.hovered ? "#00f5d4" : "#eeeeee") : "#555555"
+                                    horizontalAlignment: Text.AlignLeft
+                                    verticalAlignment: Text.AlignVCenter
+                                }
+                                Text {
+                                    text: "\u25B6"
+                                    font { pixelSize: 9; bold: true }
+                                    color: warnMenuItem.enabled ? (warnMenuItem.hovered ? "#00f5d4" : "#eeeeee") : "#555555"
+                                    horizontalAlignment: Text.AlignRight
+                                    verticalAlignment: Text.AlignVCenter
+                                    rightPadding: 8
+                                }
                             }
                             background: Rectangle {
                                 implicitWidth: 150
@@ -2738,13 +2813,19 @@ FocusScope {
 
                             ToolTip.visible: hovered
                             ToolTip.delay: 600
-                            ToolTip.text: qsTr("Make the camera play its own warning sound now. It is loud. A spoken message is 5 seconds and the siren is 3, with 2 seconds between plays. If Audio Alarm is off, that switch is turned on for that time and then put back. Only this camera is changed.")
+                            ToolTip.text: qsTr("Choose one of this camera's warning messages. It plays once and is loud. The warning saved on the camera stays as it is. If Audio Alarm is off, that switch is turned on for a siren or a spoken message and then put back.")
+
+                            onHoveredChanged: {
+                                if (hovered && enabled) {
+                                    quickToolsSubMenu.keepClipMenu = true;
+                                    root.popupBeside(warnSoundSubMenu, warnMenuItem);
+                                }
+                            }
 
                             onTriggered: {
-                                contextMenu.close();
-                                var player = playerPool.activePlayersMap[model.index];
-                                if (player)
-                                    root.runWarning(player.detectionLogIp(), player.cameraNameInfo);
+                                quickToolsSubMenu.keepClipMenu = true;
+                                contextMenu.keepSubMenuOpen = true;
+                                root.popupBeside(warnSoundSubMenu, warnMenuItem);
                             }
                         }
 
@@ -2775,6 +2856,7 @@ FocusScope {
                             ToolTip.delay: 600
                             ToolTip.text: qsTr("Open this camera's own settings (read only): device and status, time and network, video, picture, detection, alarms, storage. Nothing can be changed there.")
 
+                            onHoveredChanged: if (hovered) warnSoundSubMenu.close()
                             onTriggered: {
                                 contextMenu.close();
                                 var player = playerPool.activePlayersMap[model.index];
@@ -2810,6 +2892,7 @@ FocusScope {
                             ToolTip.delay: 600
                             ToolTip.text: qsTr("Restart this camera. You are asked first. The camera is offline for a minute or two, so its video stops and nothing is recorded meanwhile. Only this camera is restarted, never the recorder.")
 
+                            onHoveredChanged: if (hovered) warnSoundSubMenu.close()
                             onTriggered: {
                                 contextMenu.close();
                                 var player = playerPool.activePlayersMap[model.index];
@@ -2817,6 +2900,82 @@ FocusScope {
                                     root.askReboot(player.detectionLogIp(), player.cameraNameInfo);
                             }
                         }
+                    }
+
+                    Menu {
+                        id: warnSoundSubMenu
+                        property int tileIndex: model.index
+                        property var rows: root.warnClipRows(quickToolsSubMenu.ruleIp)
+                        margins: 6
+                        topPadding: 5
+                        bottomPadding: 5
+                        background: Rectangle {
+                            implicitWidth: 460
+                            color: "#151d24"
+                            border.color: "#ff7a00"
+                            border.width: 1
+                            radius: 6
+                        }
+                        MenuItem {
+                            id: warnClipPendingItem
+                            text: root.warnHas(quickToolsSubMenu.ruleIp) ? qsTr("No warning messages listed") : qsTr("Reading the camera...")
+                            visible: warnSoundSubMenu.rows.length === 0
+                            enabled: false
+                            leftPadding: 12
+                            contentItem: Text {
+                                text: warnClipPendingItem.text
+                                font { pixelSize: 11; bold: true }
+                                color: "#555555"
+                                horizontalAlignment: Text.AlignLeft
+                                verticalAlignment: Text.AlignVCenter
+                            }
+                            background: Rectangle {
+                                implicitWidth: 460
+                                implicitHeight: 32
+                                color: "transparent"
+                            }
+                        }
+                    }
+
+                    Instantiator {
+                        model: warnSoundSubMenu.rows
+                        delegate: MenuItem {
+                            id: warnClipItem
+                            property int clipId: modelData ? Number(modelData.id) : 0
+                            property string clipName: modelData ? String(modelData.name || "") : ""
+                            text: clipName
+                            enabled: clipId > 0 && !HikvisionBackup.ruleBusy
+                            leftPadding: 12
+                            contentItem: Text {
+                                text: warnClipItem.clipName
+                                font { pixelSize: 11; bold: true }
+                                color: warnClipItem.enabled ? (warnClipItem.hovered ? "#00f5d4" : "#eeeeee") : "#555555"
+                                horizontalAlignment: Text.AlignLeft
+                                verticalAlignment: Text.AlignVCenter
+                            }
+                            background: Rectangle {
+                                implicitWidth: 460
+                                implicitHeight: 32
+                                color: warnClipItem.hovered && warnClipItem.enabled ? "#2a3540" : "transparent"
+                                border.color: warnClipItem.hovered && warnClipItem.enabled ? "#00f5d4" : "transparent"
+                                border.width: 1
+                                radius: 4
+                            }
+                            onTriggered: {
+                                var clip = warnClipItem.clipId;
+                                var tile = warnSoundSubMenu.tileIndex;
+                                warnSoundSubMenu.close();
+                                quickToolsSubMenu.keepClipMenu = false;
+                                quickToolsSubMenu.close();
+                                contextMenu.keepSubMenuOpen = false;
+                                contextMenu.close();
+                                var player = playerPool.activePlayersMap[tile];
+                                if (player)
+                                    root.runWarningClip(player.detectionLogIp(), player.cameraNameInfo, clip);
+                            }
+                        }
+                        onObjectAdded: warnSoundSubMenu.insertItem(index, object)
+                        onObjectRemoved: warnSoundSubMenu.removeItem(object)
                     }
 
                     Menu {

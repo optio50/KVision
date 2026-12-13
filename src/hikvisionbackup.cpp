@@ -169,6 +169,7 @@ struct RuleLinesAnswer {
     QString state;   // "on", "off", "unavailable" or "error"
     QString message;
     bool refused = false; // the camera refused the login
+    QVariantList clips;   // a warning check: the camera's own clips (id, name, raw)
 };
 
 // The camera's own switch for drawing the VCA rule lines and targets on the video stream (the web page's
@@ -466,7 +467,7 @@ void armLinkageRestore(const QString &ip, const LinkageRestore &incoming)
 //   {"WhiteLightAlarmTrigger":{"triggerType":"start"}} or "stop"
 // The camera stops the flashing by itself after its own duration (1 to 60 seconds, set on the camera), so there is no
 // stop command here. mode: 0 only check that the camera has it, 1 start. A refused login is never retried.
-RuleLinesAnswer strobeOne(const HikvisionBackup::Cam &cam, int mode, bool siren = false)
+RuleLinesAnswer strobeOne(const HikvisionBackup::Cam &cam, int mode, bool siren = false, int clipId = 0)
 {
     RuleLinesAnswer a;
     a.state = QStringLiteral("error");
@@ -502,6 +503,8 @@ RuleLinesAnswer strobeOne(const HikvisionBackup::Cam &cam, int mode, bool siren 
     if (mode == 0) {
         a.state = QStringLiteral("available");
         a.message = QStringLiteral("this camera has a %1").arg(what);
+        if (siren)
+            a.clips = linkageWarningClips(body, code);
         return a;
     }
     // A camera that answers disturbParams has the Flashing Alarm and Audio Alarm switches.
@@ -568,7 +571,7 @@ RuleLinesAnswer strobeOne(const HikvisionBackup::Cam &cam, int mode, bool siren 
         if (!openDisturb(QStringLiteral("Flashing Alarm")))
             return a;
     }
-    if (audioCycle) {
+    if (audioCycle && clipId < 1) {
         QByteArray setBody;
         const int sc = curlGet(base + QStringLiteral("?format=json"), cam.user, cam.pass, 8, QString(), &setBody);
         if (sc == 401) {
@@ -585,6 +588,77 @@ RuleLinesAnswer strobeOne(const HikvisionBackup::Cam &cam, int mode, bool siren 
             if (!openDisturb(QStringLiteral("Audio Alarm")))
                 return a;
         }
+    }
+    // A chosen clip uses the web test button: one play, and the saved clip, volume, and repeat
+    // count are not written. The trigger below is only the saved clip, for a picture rule and
+    // for startWarning(). A switch we just opened is put back if the play fails.
+    if (siren && clipId > 0) {
+        const QVariantList clips = linkageWarningClips(body, code);
+        QString raw;
+        bool found = false;
+        for (const QVariant &v : clips) {
+            const QVariantMap row = v.toMap();
+            if (row.value(QStringLiteral("id")).toInt() != clipId)
+                continue;
+            raw = row.value(QStringLiteral("raw")).toString();
+            found = true;
+            break;
+        }
+        if (!found) {
+            a.message = QStringLiteral("that warning is not on this camera, so it was not started");
+            return a;
+        }
+        const QJsonObject capObj = QJsonDocument::fromJson(body).object().value(QStringLiteral("AudioAlarmCap")).toObject();
+        if (!capObj.value(QStringLiteral("isSupportAudioTest")).toBool()) {
+            a.message = QStringLiteral("this camera cannot play one warning by itself, so nothing was changed");
+            return a;
+        }
+        const int onePlay = linkageWarningPlaySeconds(raw);
+        if (linkage.holdsAudio && onePlay < 1) {
+            a.message = QStringLiteral("could not tell how long this warning plays, so it was not started");
+            return a;
+        }
+        if (linkage.holdsAudio && !openDisturb(QStringLiteral("Audio Alarm")))
+            return a;
+        if ((linkage.holdsAudio || linkageRestorePending(cam.ip)) && onePlay > 0)
+            holdSeconds = onePlay;
+        QByteArray testReply;
+        const int tc = curlPutJson(base + QStringLiteral("/%1/test?format=json").arg(clipId), cam.user, cam.pass, 10,
+                                   QByteArray(), &testReply);
+        if (tc == 401) {
+            restoreSwitch();
+            a.refused = true;
+            a.message = QStringLiteral("the camera refused the login (not tried again, so it cannot lock the camera)");
+            return a;
+        }
+        const bool testOk = tc == 200 && QJsonDocument::fromJson(testReply).object().value(QStringLiteral("statusCode")).toInt() == 1;
+        if (!testOk) {
+            const bool restored = !switchOpened || restoreSwitch();
+            if (!restored)
+                a.message = QStringLiteral("the warning did not start, and the alarm switches could not be put back");
+            else if (tc == 200)
+                a.message = QStringLiteral("the camera did not accept the command");
+            else if (tc == 0)
+                a.message = QStringLiteral("could not connect");
+            else
+                a.message = QStringLiteral("the camera answered HTTP %1").arg(tc);
+            return a;
+        }
+        if (holdSeconds > 0 && (switchOpened || linkageRestorePending(cam.ip))) {
+            LinkageRestore job;
+            job.url = disturbUrl;
+            job.user = cam.user;
+            job.pass = cam.pass;
+            job.saved = savedDisturb;
+            job.seconds = holdSeconds;
+            armLinkageRestore(cam.ip, job);
+            a.state = QStringLiteral("started");
+            a.message = QStringLiteral("warning message started. The alarm switches go back after %1 seconds.").arg(holdSeconds);
+            return a;
+        }
+        a.state = QStringLiteral("started");
+        a.message = QStringLiteral("warning message started (played once; the sound saved on the camera is unchanged)");
+        return a;
     }
     // The alarm trigger plays the saved clip for alarmTimes. The web test button plays that
     // clip once and ignores alarmTimes, so it is only the fallback when the trigger is refused
@@ -1531,7 +1605,16 @@ void HikvisionBackup::startWarning(const QString &ip)
     runStrobe(ip, 1, true);
 }
 
-void HikvisionBackup::runStrobe(const QString &ip, int mode, bool siren)
+void HikvisionBackup::startWarningClip(const QString &ip, int clipId)
+{
+    if (clipId < 1) {
+        emit warningResult(ip, QStringLiteral("error"), QStringLiteral("that warning is not on this camera, so it was not started"));
+        return;
+    }
+    runStrobe(ip, 1, true, clipId);
+}
+
+void HikvisionBackup::runStrobe(const QString &ip, int mode, bool siren, int clipId)
 {
     if (m_ruleBusy)
         return;
@@ -1558,16 +1641,20 @@ void HikvisionBackup::runStrobe(const QString &ip, int mode, bool siren)
         m_ruleWorker->wait();
         m_ruleWorker->deleteLater();
     }
-    m_ruleWorker = QThread::create([this, found, mode, siren]() {
-        const RuleLinesAnswer a = strobeOne(found, mode, siren);
-        QMetaObject::invokeMethod(this, [this, found, mode, siren, a]() {
-            qInfo() << (siren ? "[Warning]" : "[Strobe]") << found.ip << (mode == 0 ? "check:" : "start:") << a.state << "-" << a.message;
+    m_ruleWorker = QThread::create([this, found, mode, siren, clipId]() {
+        const RuleLinesAnswer a = strobeOne(found, mode, siren, clipId);
+        QMetaObject::invokeMethod(this, [this, found, mode, siren, clipId, a]() {
+            qInfo() << (siren ? "[Warning]" : "[Strobe]") << found.ip << (mode == 0 ? "check:" : (clipId > 0 ? "clip:" : "start:"))
+                    << a.state << "-" << a.message;
             m_ruleBusy = false;
             emit ruleBusyChanged();
-            if (siren)
+            if (siren) {
+                if (mode == 0 && a.state == QLatin1String("available"))
+                    emit warningClips(found.ip, a.clips);
                 emit warningResult(found.ip, a.state, a.message);
-            else
+            } else {
                 emit strobeResult(found.ip, a.state, a.message);
+            }
         }, Qt::QueuedConnection);
     });
     m_ruleWorker->start();

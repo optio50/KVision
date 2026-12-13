@@ -4,6 +4,9 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QString>
+#include <QVariantList>
+#include <QVariantMap>
 
 // Some cameras keep Flashing Alarm and Audio Alarm behind one switch,
 // disturbEnabled on /ISAPI/System/status/disturbParams. True means those
@@ -44,6 +47,72 @@ inline LinkageSwitch linkageSwitchFromDisturb(const QByteArray &body, int httpCo
         else if (method == QLatin1String("audio"))
             out.holdsAudio = true;
     }
+    return out;
+}
+
+// One play of a clip the camera names. The siren is 3 seconds. A spoken message is 5.
+// Zero means it cannot be timed: a beep, "audio warning", a clip that mixes the siren
+// with words, or a blank name. The camera's repeat count is not part of this.
+inline int linkageWarningPlaySeconds(const QString &description)
+{
+    const QString folded = description.trimmed().toLower();
+    if (folded.isEmpty() || folded == QLatin1String("beep sound") || folded == QLatin1String("audio warning")
+        || folded.contains(QLatin1String("(siren)")))
+        return 0;
+    return folded == QLatin1String("siren") ? 3 : 5;
+}
+
+// The camera writes "Warning,this is...". The menu shows a space after the comma. The id stays.
+inline QString linkageWarningLabel(const QString &description)
+{
+    const QString text = description.trimmed();
+    QString out;
+    out.reserve(text.size() + 4);
+    for (int i = 0; i < text.size(); ++i) {
+        const QChar c = text.at(i);
+        out.append(c);
+        if (c == QLatin1Char(',') && i + 1 < text.size() && !text.at(i + 1).isSpace())
+            out.append(QLatin1Char(' '));
+    }
+    return out;
+}
+
+// The clips a camera publishes for its warning. Alert clips first, then Beep Sound.
+// id is the number the one-clip test uses. raw is the camera's own wording, used to
+// time one play. name is the menu label. A custom slot is not listed: an empty upload
+// has no name here, and this does not invent one. A missing page is an empty list.
+inline QVariantList linkageWarningClips(const QByteArray &capBody, int http)
+{
+    QVariantList out;
+    if (http != 200 || capBody.isEmpty())
+        return out;
+    const QJsonObject cap = QJsonDocument::fromJson(capBody).object().value(QStringLiteral("AudioAlarmCap")).toObject();
+    if (cap.isEmpty())
+        return out;
+    const auto addList = [&](const QString &listKey, const QString &idKey, const QString &descKey) {
+        const QJsonArray list = cap.value(listKey).toArray();
+        for (const QJsonValue &rowValue : list) {
+            const QJsonObject row = rowValue.toObject();
+            const int id = row.value(idKey).toInt(0);
+            const QString raw = row.value(descKey).toString().trimmed();
+            if (id < 1 || raw.isEmpty())
+                continue;
+            bool seen = false;
+            for (const QVariant &have : out) {
+                if (have.toMap().value(QStringLiteral("id")).toInt() == id) {
+                    seen = true;
+                    break;
+                }
+            }
+            if (seen)
+                continue;
+            out.append(QVariantMap{{QStringLiteral("id"), id},
+                                   {QStringLiteral("name"), linkageWarningLabel(raw)},
+                                   {QStringLiteral("raw"), raw}});
+        }
+    };
+    addList(QStringLiteral("AlertAudioTypeListCap"), QStringLiteral("alertAudioID"), QStringLiteral("alertAudioDescription"));
+    addList(QStringLiteral("audioTypeListCap"), QStringLiteral("audioID"), QStringLiteral("audioDescription"));
     return out;
 }
 
@@ -91,11 +160,9 @@ inline int linkageAlarmSeconds(const QByteArray &audioBody, const QByteArray &ca
         description = row.value(descKey).toString().trimmed();
         break;
     }
-    const QString folded = description.toLower();
-    if (description.isEmpty() || folded == QLatin1String("beep sound") || folded == QLatin1String("audio warning")
-        || folded.contains(QLatin1String("(siren)")))
+    const int onePlay = linkageWarningPlaySeconds(description);
+    if (onePlay < 1)
         return 0;
-    const int onePlay = folded == QLatin1String("siren") ? 3 : 5;
     return onePlay * times + 2 * (times - 1);
 }
 

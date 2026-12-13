@@ -92,3 +92,42 @@ TEST(LinkageSwitch, HeldFlagWithNoListHoldsBoth)
     EXPECT_TRUE(held.holdsLight);
     EXPECT_TRUE(held.holdsAudio);
 }
+
+TEST(LinkageSwitch, WarningListKeepsIdsAndTimesOnePlay)
+{
+    const QByteArray cap = audioCap(
+        "\"isSupportAudioTest\":true,"
+        "\"AlertAudioTypeListCap\":["
+        "{\"alertAudioID\":1,\"alertAudioDescription\":\"Siren\"},"
+        "{\"alertAudioID\":3,\"alertAudioDescription\":\"Warning,this is a restricted area,please keep away\"},"
+        "{\"alertAudioID\":10,\"alertAudioDescription\":\"(Siren)&Danger,please keep away\"},"
+        "{\"alertAudioID\":11,\"alertAudioDescription\":\"Audio Warning\"},"
+        "{\"alertAudioID\":0,\"alertAudioDescription\":\"skipped\"},"
+        "{\"alertAudioID\":4,\"alertAudioDescription\":\"\"}"
+        "],"
+        "\"audioTypeListCap\":["
+        "{\"audioID\":1,\"audioDescription\":\"Beep Sound\"},"
+        "{\"audioID\":12,\"audioDescription\":\"Beep Sound\"}"
+        "],"
+        "\"customAudioID\":{\"@min\":1,\"@max\":3}");
+    const QVariantList clips = linkageWarningClips(cap, 200);
+    ASSERT_EQ(5, clips.size());
+    EXPECT_EQ(1, clips.at(0).toMap().value(QStringLiteral("id")).toInt());
+    EXPECT_EQ(QStringLiteral("Siren"), clips.at(0).toMap().value(QStringLiteral("name")).toString());
+    EXPECT_EQ(3, linkageWarningPlaySeconds(clips.at(0).toMap().value(QStringLiteral("raw")).toString()));
+    EXPECT_EQ(3, clips.at(1).toMap().value(QStringLiteral("id")).toInt());
+    EXPECT_EQ(QStringLiteral("Warning, this is a restricted area, please keep away"),
+              clips.at(1).toMap().value(QStringLiteral("name")).toString());
+    EXPECT_EQ(QStringLiteral("Warning,this is a restricted area,please keep away"),
+              clips.at(1).toMap().value(QStringLiteral("raw")).toString());
+    EXPECT_EQ(5, linkageWarningPlaySeconds(clips.at(1).toMap().value(QStringLiteral("raw")).toString()));
+    EXPECT_EQ(0, linkageWarningPlaySeconds(clips.at(2).toMap().value(QStringLiteral("raw")).toString()));
+    EXPECT_EQ(0, linkageWarningPlaySeconds(clips.at(3).toMap().value(QStringLiteral("raw")).toString()));
+    EXPECT_EQ(12, clips.at(4).toMap().value(QStringLiteral("id")).toInt());
+    EXPECT_EQ(QStringLiteral("Beep Sound"), clips.at(4).toMap().value(QStringLiteral("name")).toString());
+    EXPECT_EQ(0, linkageWarningPlaySeconds(clips.at(4).toMap().value(QStringLiteral("raw")).toString()));
+    EXPECT_EQ(QStringLiteral("Warning, this"), linkageWarningLabel(QStringLiteral("Warning, this")));
+    EXPECT_TRUE(linkageWarningClips(cap, 404).isEmpty());
+    EXPECT_TRUE(linkageWarningClips(QByteArray("{}"), 200).isEmpty());
+    EXPECT_TRUE(linkageWarningClips(QByteArray(), 200).isEmpty());
+}
