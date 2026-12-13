@@ -590,10 +590,5 @@ int main(int argc, char *argv[])
     }, Qt::QueuedConnection);
     engine.load(url);
 
-    // NOTE: Debug
-    // Testing Right-to-left User Interfaces...
-    // (This code must be removed!!!)
-//    QGuiApplication::setLayoutDirection(Qt::RightToLeft);
-
     return app.exec();
 }

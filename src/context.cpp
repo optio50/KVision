@@ -1,4 +1,3 @@
-#include <algorithm>
 #include <QRandomGenerator>
 #include <QFile>
 #include <QDir>
@@ -50,11 +49,9 @@ void Context::init()
     QCommandLineOption presetOption({{"p", "preset"}, "Index of the current layout.", "preset"});
     QCommandLineOption fullScreenOption({{"f", "full-screen"}, "Force full-screen mode."});
     QCommandLineOption kioskModeOption({{"k", "kiosk"}, "Enable kiosk mode functionality."});
-    QCommandLineOption logOption({{"l", "log"}, QString("Logging level [%1...%2].").arg(Config::LogBeginRange).arg(Config::LogEndRange), "level"});
     QCommandLineOption auxiliaryOption(QStringList("auxiliary"), "Run as an auxiliary window.");
     QCommandLineOption auxiliaryIdOption("auxiliary-id", "Auxiliary window ID.", "id");
     QCommandLineOption verboseOption("verbose", "Show detailed logs in the console (verbose logging).");
-    QCommandLineOption debugMemoryOption("debug-memory", "Enable object tracking in logs for memory leak debugging.");
     QCommandLineOption firstRunOption("first-run", "Force first-run assistant to launch.");
     QCommandLineOption simulateErrorOption("simulate-error", "Simulate an error for testing purposes.");
     QCommandLineOption mockNewVersionOption("mock-new-version", "Simulate a new version for testing purposes.");
@@ -63,11 +60,9 @@ void Context::init()
                              presetOption,
                              fullScreenOption,
                              kioskModeOption,
-                             logOption,
                              auxiliaryOption,
                              auxiliaryIdOption,
                              verboseOption,
-                             debugMemoryOption,
                              firstRunOption,
                              simulateErrorOption,
                              mockNewVersionOption});
@@ -183,12 +178,6 @@ void Context::init()
     }
     m_config->setFullScreen(m_commandLineParser.isSet(fullScreenOption));
     m_config->setKioskMode(m_commandLineParser.isSet(kioskModeOption));
-    if (m_commandLineParser.isSet(logOption)) {
-        auto level = std::clamp(m_commandLineParser.value(logOption).toInt(),
-                                static_cast<int>(Config::LogBeginRange),
-                                static_cast<int>(Config::LogEndRange));
-        m_config->setLogLevel(static_cast<Config::LogLevel>(level));
-    }
 }
 
 void Context::parseCommandLineOptions(const QList<QCommandLineOption> &options)
