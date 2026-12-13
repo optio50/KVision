@@ -23,6 +23,11 @@ bool DetectionSound::claim(const QString &cameraKey)
     return m_clock.claim(cameraKey, QDateTime::currentMSecsSinceEpoch());
 }
 
+QString DetectionSound::cameraKey(const QString &cameraIp, const QString &recorderChannel) const
+{
+    return detectionSoundCamera(cameraIp, recorderChannel);
+}
+
 void DetectionSound::setLevel(int percent)
 {
     const double gain = detectionSoundGain(percent);

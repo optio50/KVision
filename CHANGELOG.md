@@ -15,6 +15,7 @@ All notable changes to this project will be documented in this file.
 * **NTD is a default news channel.** Watch TV, then YouTube, lists NTD with the other news channels. It plays the English live stream at 480p. A YouTube channel opened afterwards is unchanged.
 
 ### Fixed
+* **A camera stays quiet for 5 seconds after any detection.** A line, an intrusion, motion, and a face report share that wait. Both lenses of the camera share it. Another camera keeps its own wait.
 * **The unused log and memory flags are gone.** `-l` and `--debug-memory` are no longer accepted. A normal start is unchanged. `--verbose` still turns on detailed logs.
 * **A download that spans recording files becomes one file.** The parts are copied together into the chosen file, without reencoding the video. The separate files are removed after that file is written. If the parts cannot be copied together, they are kept.
 * **Archive playback keeps the selected speed on the next file.** A new recording file starts at 1×. The selected speed, including 2×, 4×, and 6× and the same speeds in reverse, is put back when that file's header arrives.

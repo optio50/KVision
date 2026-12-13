@@ -15,6 +15,8 @@ public:
 
     // True when this camera's wait has passed. Records the time when it has.
     Q_INVOKABLE bool claim(const QString &cameraKey);
+    // The name of the counter: the camera's address, or the recorder channel when that address is unknown.
+    Q_INVOKABLE QString cameraKey(const QString &cameraIp, const QString &recorderChannel) const;
     // Plays the chosen sound now. A preview uses this and does not call claim.
     Q_INVOKABLE void play(const QString &savedId);
     // 0 is silent and 100 is as loud as the sound file allows. The computer's main volume still applies.

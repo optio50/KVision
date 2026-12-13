@@ -1304,8 +1304,9 @@ FocusScope {
         return root.nvrOnList().indexOf(root.nvrKey()) >= 0;
     }
 
-    // The sound starts off for every camera. A camera with its own connection uses its address, so both
-    // lenses share one tick and one wait. A camera behind a recorder uses recorder and channel.
+    // The sound starts off for every camera. The tick is this tile. The wait is one counter for the
+    // camera, so every detection type shares it, and both lenses share it. A recorder connection is
+    // shared by every camera on it, so that counter stays the recorder and the channel.
     function soundOnList() {
         if (typeof generalSettings === "undefined")
             return [];
@@ -1346,10 +1347,22 @@ FocusScope {
         generalSettings.targetSoundOnCameras = JSON.stringify(l);
     }
 
+    // One counter for this camera. The detection type is not part of it.
+    function soundWaitKey() {
+        var camera = "";
+        if (!root.useRecorderEvents) {
+            if (root.watchedIp !== "")
+                camera = root.watchedIp;
+            else if (root.isStandaloneCamera)
+                camera = root.recorderIp;
+        }
+        return DetectionSound.cameraKey(camera, root.nvrKey());
+    }
+
     function playDetectionSound() {
         if (typeof DetectionSound === "undefined" || !root.soundWanted)
             return;
-        if (DetectionSound.claim(root.soundKey())) {
+        if (DetectionSound.claim(root.soundWaitKey())) {
             DetectionSound.play(generalSettings.detectionSound);
             root.lastSoundAt = Date.now();
             root.soundMarkOn = true;

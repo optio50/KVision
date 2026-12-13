@@ -50,3 +50,25 @@ TEST(DetectionSound, ACameraWaitsFiveSeconds)
     EXPECT_TRUE(clock.claim(QStringLiteral("10.0.0.1#3"), 6500));
     EXPECT_TRUE(clock.claim(QStringLiteral("10.0.0.1"), 500));
 }
+
+TEST(DetectionSound, EveryTypeSharesTheCamera)
+{
+    EXPECT_EQ(QStringLiteral("10.0.0.5"),
+              detectionSoundCamera(QStringLiteral("10.0.0.5"), QStringLiteral("10.0.0.1#8")));
+    EXPECT_EQ(QStringLiteral("10.0.0.5"),
+              detectionSoundCamera(QStringLiteral(" 10.0.0.5 "), QStringLiteral("10.0.0.1#8")));
+    EXPECT_EQ(QStringLiteral("10.0.0.1#8"),
+              detectionSoundCamera(QString(), QStringLiteral("10.0.0.1#8")));
+    EXPECT_EQ(QStringLiteral("10.0.0.1#8"),
+              detectionSoundCamera(QStringLiteral("  "), QStringLiteral(" 10.0.0.1#8 ")));
+
+    DetectionSoundClock clock;
+    const QString camera = detectionSoundCamera(QStringLiteral("10.0.0.5"), QStringLiteral("10.0.0.1#8"));
+    EXPECT_TRUE(clock.claim(camera, 1000));
+    EXPECT_FALSE(clock.claim(camera, 1001));
+    EXPECT_FALSE(clock.claim(camera, 5999));
+    EXPECT_TRUE(clock.claim(camera, 6000));
+    const QString other = detectionSoundCamera(QStringLiteral("10.0.0.6"), QStringLiteral("10.0.0.1#2"));
+    EXPECT_TRUE(clock.claim(other, 1500));
+    EXPECT_FALSE(clock.claim(other, 2000));
+}

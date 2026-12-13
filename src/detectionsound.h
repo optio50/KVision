@@ -24,6 +24,17 @@ inline int detectionSoundGapMs()
     return 5000;
 }
 
+// The counter is the camera. The detection type is not part of the name.
+// When the camera's own address is known, both lenses use it. A recorder connection
+// has no single camera address, so the recorder channel is the counter.
+inline QString detectionSoundCamera(const QString &cameraIp, const QString &recorderChannel)
+{
+    const QString ip = cameraIp.trimmed();
+    if (!ip.isEmpty())
+        return ip;
+    return recorderChannel.trimmed();
+}
+
 // KVision's own volume for the alert, 0 to 100. The sound files use the full digital level,
 // and 22 is the quiet level they were first heard at. Anything outside 0 to 100 returns 22.
 // Qt plays this gain before the system mixer, so the same steps apply on PulseAudio, PipeWire, and ALSA.
