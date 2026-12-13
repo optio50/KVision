@@ -7,8 +7,12 @@
 #include <QByteArray>
 #include <QDateTime>
 #include <QGuiApplication>
+#include <QDateTime>
 #include <QMutex>
 #include <QMutexLocker>
+#include <QNetworkAccessManager>
+#include <QNetworkReply>
+#include <QNetworkRequest>
 #include <QOffscreenSurface>
 #include <QOpenGLContext>
 #include <QOpenGLFramebufferObject>
@@ -666,6 +670,7 @@ void YoutubeMpvItem::onDisplayRefresh()
 YoutubeMpvItem::~YoutubeMpvItem()
 {
     m_alive.store(false);
+    cancelNewsFeed();
     stopPresenter();
     if (m_pick && m_pick->state() != QProcess::NotRunning) {
         m_pick->kill();
@@ -994,9 +999,110 @@ void YoutubeMpvItem::usePageHook()
         qInfo() << "[Player] YouTube playback was not restored.";
 }
 
+void YoutubeMpvItem::cancelNewsFeed()
+{
+    m_newsFeed = false;
+    if (m_feedRenewTimer)
+        m_feedRenewTimer->stop();
+    if (m_feedTimer)
+        m_feedTimer->stop();
+    if (!m_feedReply)
+        return;
+    QNetworkReply *reply = m_feedReply;
+    m_feedReply = nullptr;
+    reply->disconnect(this);
+    reply->abort();
+    reply->deleteLater();
+}
+
+void YoutubeMpvItem::beginNewsFeed()
+{
+    m_newsFeed = true;
+    if (!m_net)
+        m_net = new QNetworkAccessManager(this);
+    if (m_feedReply) {
+        QNetworkReply *old = m_feedReply;
+        m_feedReply = nullptr;
+        old->disconnect(this);
+        old->abort();
+        old->deleteLater();
+    }
+    if (!m_feedTimer) {
+        m_feedTimer = new QTimer(this);
+        m_feedTimer->setSingleShot(true);
+        connect(m_feedTimer, &QTimer::timeout, this, [this]() {
+            if (m_feedReply)
+                m_feedReply->abort();
+        });
+    }
+    if (!m_feedRenewTimer) {
+        m_feedRenewTimer = new QTimer(this);
+        m_feedRenewTimer->setSingleShot(true);
+        connect(m_feedRenewTimer, &QTimer::timeout, this, &YoutubeMpvItem::renewNewsFeed);
+    }
+    m_feedRenewTimer->stop();
+    const int generation = m_pickGeneration;
+    QNetworkRequest request{QUrl(youtubeRavFeed())};
+    request.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("Mozilla/5.0"));
+    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
+                         QNetworkRequest::ManualRedirectPolicy);
+    m_feedReply = m_net->get(request);
+    connect(m_feedReply, &QNetworkReply::finished, this, [this, generation]() {
+        finishNewsFeed(generation);
+    });
+    m_feedTimer->start(15000);
+}
+
+void YoutubeMpvItem::finishNewsFeed(int generation)
+{
+    if (m_feedTimer)
+        m_feedTimer->stop();
+    QNetworkReply *reply = m_feedReply;
+    m_feedReply = nullptr;
+    if (!reply)
+        return;
+    const QByteArray body = reply->readAll();
+    const bool ok = reply->error() == QNetworkReply::NoError;
+    reply->deleteLater();
+    if (!m_alive.load() || generation != m_pickGeneration || !m_newsFeed)
+        return;
+    const QString playlist = ok ? youtubeNewsPlaylist(body) : QString();
+    if (playlist.isEmpty()) {
+        // A picture that is already up keeps playing. The next read tries again.
+        if (m_framePresented) {
+            if (m_feedRenewTimer)
+                m_feedRenewTimer->start(2 * 60 * 1000);
+            return;
+        }
+        m_expecting = false;
+        setStatus(QMediaPlayer::InvalidMedia);
+        qInfo() << "[Player] News stream did not start.";
+        return;
+    }
+    m_directPlayUrl = playlist;
+    m_streamReady = true;
+    if (!m_framePresented)
+        qInfo() << "[Player] News stream";
+    if (m_feedRenewTimer)
+        m_feedRenewTimer->start(youtubeNewsRenewAfterMs(body, QDateTime::currentSecsSinceEpoch()));
+    if (m_core && m_core->render)
+        flushPending();
+    else
+        update();
+}
+
+void YoutubeMpvItem::renewNewsFeed()
+{
+    if (!m_alive.load() || !m_newsFeed)
+        return;
+    ++m_pickGeneration;
+    beginNewsFeed();
+}
+
 void YoutubeMpvItem::beginDirect()
 {
     ++m_pickGeneration;
+    cancelNewsFeed();
     if (m_pick && m_pick->state() != QProcess::NotRunning) {
         m_pick->setProperty("generation", -1);
         m_pick->kill();
@@ -1013,6 +1119,10 @@ void YoutubeMpvItem::beginDirect()
         return;
     }
     clearChoices();
+    if (youtubeIsNewsFeed(m_pendingPage)) {
+        beginNewsFeed();
+        return;
+    }
     m_streamReady = true;
     qInfo() << "[Player] News stream";
     if (m_core && m_core->render)
@@ -1045,6 +1155,7 @@ void YoutubeMpvItem::beginPick()
         m_pick->kill();
         m_pick->waitForFinished(1000);
     }
+    cancelNewsFeed();
     usePageHook();
     const QString bin = ytdlProgram();
     if (bin.isEmpty() || m_pendingPage.isEmpty()) {
@@ -1118,11 +1229,13 @@ void YoutubeMpvItem::finishPick(int exitCode)
 void YoutubeMpvItem::flushPending()
 {
     mpv_handle *mpv = handle();
-    if (!mpv || !m_streamReady || m_pendingPage.isEmpty())
+    const QString play = m_directPlayUrl.isEmpty() ? m_pendingPage : m_directPlayUrl;
+    if (!mpv || !m_streamReady || play.isEmpty())
         return;
     if (!m_core || !m_core->render)
         return;
-    const QByteArray url = m_pendingPage.toUtf8();
+    const QByteArray url = play.toUtf8();
+    m_directPlayUrl.clear();
     m_pendingPage.clear();
     int rc = 0;
     if (m_pendingResume >= 0) {
@@ -1138,7 +1251,10 @@ void YoutubeMpvItem::flushPending()
         m_expecting = false;
         setStatus(QMediaPlayer::InvalidMedia);
         qInfo() << "[Player] YouTube did not start.";
+        return;
     }
+    if (m_paused)
+        applyPause();
 }
 
 void YoutubeMpvItem::publishChoices(const QVector<YouTubeListedFormat> &formats, const QString &chosenId)
@@ -1179,10 +1295,12 @@ void YoutubeMpvItem::clearChoices()
 void YoutubeMpvItem::stop()
 {
     m_pendingPage.clear();
+    m_directPlayUrl.clear();
     m_pendingResume = -1;
     clearChoices();
     m_streamReady = false;
     ++m_pickGeneration;
+    cancelNewsFeed();
     if (m_pick) {
         m_pick->setProperty("generation", -1);
         if (m_pick->state() != QProcess::NotRunning)

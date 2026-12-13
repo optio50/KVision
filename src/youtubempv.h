@@ -14,6 +14,8 @@
 class QOpenGLContext;
 class QOpenGLFramebufferObject;
 class QOffscreenSurface;
+class QNetworkAccessManager;
+class QNetworkReply;
 class QProcess;
 class QTimer;
 class YoutubeMpvRenderer;
@@ -115,6 +117,10 @@ private:
     void markFrame();
     void beginPick();
     void beginDirect();
+    void beginNewsFeed();
+    void finishNewsFeed(int generation);
+    void renewNewsFeed();
+    void cancelNewsFeed();
     void usePageHook();
     void finishPick(int exitCode);
     void publishChoices(const QVector<YouTubeListedFormat> &formats, const QString &chosenId);
@@ -129,6 +135,12 @@ private:
     std::atomic<bool> m_presenterOn{false};
     QProcess *m_pick = nullptr;
     QTimer *m_pickTimer = nullptr;
+    QNetworkAccessManager *m_net = nullptr;
+    QNetworkReply *m_feedReply = nullptr;
+    QTimer *m_feedTimer = nullptr;
+    QTimer *m_feedRenewTimer = nullptr;
+    QString m_directPlayUrl;
+    bool m_newsFeed = false;
     QByteArray m_pickOut;
     QByteArray m_pickErr;
     QString m_pendingPage;

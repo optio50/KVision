@@ -568,12 +568,81 @@ inline int youtubeDirectBitrate()
     return 2000000;
 }
 
-inline bool youtubeIsDirectStream(const QString &raw)
+// The station's live feed. It returns a new playlist each time it is read.
+// That playlist is not stable and is not what the list stores.
+inline QString youtubeRavFeed()
+{
+    return QStringLiteral("https://api.americasvoice.news/public/live/feed");
+}
+
+inline QString youtubeTrimDirect(const QString &raw)
 {
     QString text = raw.trimmed();
     if (text.endsWith(QLatin1Char('/')))
         text.chop(1);
-    return text == youtubeNtdMaster();
+    return text;
+}
+
+inline bool youtubeIsNewsFeed(const QString &raw)
+{
+    return youtubeTrimDirect(raw).compare(youtubeRavFeed(), Qt::CaseInsensitive) == 0;
+}
+
+inline bool youtubeIsDirectStream(const QString &raw)
+{
+    const QString text = youtubeTrimDirect(raw);
+    return text == youtubeNtdMaster() || youtubeIsNewsFeed(text);
+}
+
+// The playlist from a live-feed reply, or empty when the reply is not one.
+// The query is kept. It is the token the feed just minted. Callers do not log it.
+inline QString youtubeNewsPlaylist(const QByteArray &body)
+{
+    const QJsonDocument doc = QJsonDocument::fromJson(body);
+    if (!doc.isObject())
+        return {};
+    const QString urlText = doc.object().value(QStringLiteral("url")).toString().trimmed();
+    const QUrl url(urlText);
+    if (!url.isValid() || url.scheme().compare(QLatin1String("https"), Qt::CaseInsensitive) != 0)
+        return {};
+    if (!url.userName().isEmpty() || !url.password().isEmpty())
+        return {};
+    if (url.host().compare(QLatin1String("api.p1.media"), Qt::CaseInsensitive) != 0)
+        return {};
+    if (!url.path().endsWith(QLatin1String("/livefeed/main-stream.m3u8"), Qt::CaseInsensitive))
+        return {};
+    if (url.hasFragment())
+        return {};
+    const QUrlQuery query(url);
+    if (query.queryItemValue(QStringLiteral("token")).isEmpty())
+        return {};
+    if (query.queryItemValue(QStringLiteral("device_type_slug")).isEmpty())
+        return {};
+    return url.toString(QUrl::FullyEncoded);
+}
+
+// How long to wait before reading the feed again. ttl is a unix expiry.
+// A missing or absurd expiry waits 45 minutes, inside the hour these playlists last.
+inline int youtubeNewsRenewAfterMs(const QByteArray &body, qint64 nowSec)
+{
+    const int fallbackMs = 45 * 60 * 1000;
+    const QJsonDocument doc = QJsonDocument::fromJson(body);
+    if (!doc.isObject())
+        return fallbackMs;
+    const QJsonValue ttl = doc.object().value(QStringLiteral("ttl"));
+    if (!ttl.isDouble() && !ttl.isString())
+        return fallbackMs;
+    bool ok = false;
+    const qint64 expiry = ttl.isDouble() ? static_cast<qint64>(ttl.toDouble()) : ttl.toString().toLongLong(&ok);
+    if (ttl.isString() && !ok)
+        return fallbackMs;
+    const qint64 remain = expiry - nowSec;
+    if (remain < 120 || remain > 3 * 60 * 60)
+        return fallbackMs;
+    const qint64 renew = remain - 90;
+    if (renew < 60)
+        return 60 * 1000;
+    return static_cast<int>(renew * 1000);
 }
 
 inline QVector<YouTubeChannel> youtubeBuiltins()
@@ -610,6 +679,14 @@ inline QVector<YouTubeChannel> youtubeBuiltins()
     ntd.enabled = true;
     ntd.builtin = true;
     list.append(ntd);
+    YouTubeChannel rav;
+    rav.id = QStringLiteral("rav");
+    rav.name = QStringLiteral("Real America's Voice");
+    rav.group = QStringLiteral("News");
+    rav.url = youtubeRavFeed();
+    rav.enabled = true;
+    rav.builtin = true;
+    list.append(rav);
     return list;
 }
 
