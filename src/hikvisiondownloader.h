@@ -54,6 +54,9 @@ private:
     void startConversion();
     void finishSegmentConversionSuccess(bool removeTempFile);
     void handleConversionFailure(const QString &reason);
+    void startJoin();
+    void finishJoin(bool copied);
+    void finishDownload(const QString &summary);
     void releaseOwnedLogin();
 
     bool m_isDownloading;
@@ -70,6 +73,9 @@ private:
     int m_stalledTicks = 0;
     bool m_ffmpegFallbackAttempted = false;
     bool m_stopping = false;
+    bool m_joiningFiles = false;
+    QString m_joinedFilePath;
+    QString m_joinListPath;
 
     struct DownloadSegment {
         QDateTime startTime;

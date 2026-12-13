@@ -252,6 +252,9 @@ void HikvisionDownloader::startDownload(const QVariantMap &recorderInfo, int cha
         emit downloadFinished(false, tr("LNG_00504"));
         return;
     }
+    m_joiningFiles = false;
+    m_joinedFilePath.clear();
+    m_joinListPath.clear();
 
     m_recorderInfo = recorderInfo;
     m_channelId = channelId;
@@ -426,6 +429,7 @@ void HikvisionDownloader::startDownload(const QVariantMap &recorderInfo, int cha
             // Generate filenames for segments
             QString baseFinal = saveFilePath;
             QString baseTemp = saveFilePath;
+            m_joinedFilePath = baseFinal;
             if (baseTemp.endsWith(".mp4", Qt::CaseInsensitive)) {
                 baseTemp.replace(baseTemp.length() - 4, 4, ".pspart");
             }
@@ -482,19 +486,85 @@ void HikvisionDownloader::startDownload(const QVariantMap &recorderInfo, int cha
     thread->start();
 }
 
+void HikvisionDownloader::finishDownload(const QString &summary)
+{
+    m_isDownloading = false;
+    emit isDownloadingChanged();
+    m_isConverting = false;
+    emit isConvertingChanged();
+    releaseOwnedLogin();
+    m_lUserID = -1;
+    m_statusText = summary;
+    emit statusTextChanged();
+    emit downloadFinished(true, summary);
+}
+
+void HikvisionDownloader::startJoin()
+{
+    QStringList paths;
+    for (const DownloadSegment &seg : m_segments) {
+        if (getActualFileSize(seg.finalPath) <= 0) {
+            finishDownload(tr("Could not join the parts, so the separate files were kept."));
+            return;
+        }
+        paths << QFileInfo(seg.finalPath).absoluteFilePath();
+    }
+
+    m_joinListPath = m_joinedFilePath + QStringLiteral(".parts.txt");
+    QFile list(m_joinListPath);
+    if (!list.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+        finishDownload(tr("Could not join the parts, so the separate files were kept."));
+        return;
+    }
+    list.write(downloadConcatList(paths).toUtf8());
+    list.close();
+
+    m_joiningFiles = true;
+    m_isConverting = true;
+    emit isConvertingChanged();
+    m_statusText = tr("Joining %1 parts...").arg(paths.size());
+    emit statusTextChanged();
+
+    const QString ffmpegBin = resolveFfmpegExecutable();
+    QStringList args;
+    args << QStringLiteral("-y")
+         << QStringLiteral("-f") << QStringLiteral("concat")
+         << QStringLiteral("-safe") << QStringLiteral("0")
+         << QStringLiteral("-i") << QDir::toNativeSeparators(m_joinListPath)
+         << QStringLiteral("-c") << QStringLiteral("copy")
+         << QDir::toNativeSeparators(m_joinedFilePath);
+    m_ffmpegProcess->start(ffmpegBin, args);
+}
+
+void HikvisionDownloader::finishJoin(bool copied)
+{
+    if (!m_joiningFiles)
+        return;
+    m_joiningFiles = false;
+    m_isConverting = false;
+    emit isConvertingChanged();
+    QFile::remove(m_joinListPath);
+    m_joinListPath.clear();
+
+    if (!copied) {
+        QFile::remove(m_joinedFilePath);
+        finishDownload(tr("Could not join the parts, so the separate files were kept."));
+        return;
+    }
+
+    for (const DownloadSegment &seg : m_segments)
+        QFile::remove(seg.finalPath);
+    finishDownload(tr("Joined %1 parts into one file.").arg(m_segments.size()));
+}
+
 void HikvisionDownloader::startNextSegment()
 {
     if (m_currentSegmentIndex >= m_segments.size()) {
-        m_isDownloading = false;
-        emit isDownloadingChanged();
-        
-        releaseOwnedLogin();
-        m_lUserID = -1;
-        
-        QString summaryMsg = tr("LNG_00500").arg(m_convertedSegmentsCount).arg(m_totalSegmentsCount);
-        m_statusText = summaryMsg;
-        emit statusTextChanged();
-        emit downloadFinished(true, summaryMsg);
+        if (downloadPartsShouldJoin(m_segments.size())) {
+            startJoin();
+            return;
+        }
+        finishDownload(tr("LNG_00500").arg(m_convertedSegmentsCount).arg(m_totalSegmentsCount));
         return;
     }
 
@@ -645,8 +715,13 @@ void HikvisionDownloader::stopDownload()
     if (m_ffmpegProcess->state() != QProcess::NotRunning) {
         m_ffmpegProcess->kill();
         m_ffmpegProcess->waitForFinished(1000);
-        QFile::remove(m_tempFilePath);
-        QFile::remove(m_finalFilePath);
+        if (m_joiningFiles) {
+            QFile::remove(m_joinedFilePath);
+            QFile::remove(m_joinListPath);
+        } else {
+            QFile::remove(m_tempFilePath);
+            QFile::remove(m_finalFilePath);
+        }
     }
 
     if (m_lFileHandle >= 0) {
@@ -803,6 +878,11 @@ void HikvisionDownloader::onFfmpegError(QProcess::ProcessError error)
     if (m_stopping || !m_isConverting) {
         return;
     }
+    if (m_joiningFiles) {
+        if (error == QProcess::FailedToStart)
+            finishJoin(false);
+        return;
+    }
     if (error == QProcess::FailedToStart) {
         if (remuxPsToMp4InProcess(m_tempFilePath, m_finalFilePath)) {
             finishSegmentConversionSuccess(true);
@@ -815,6 +895,12 @@ void HikvisionDownloader::onFfmpegError(QProcess::ProcessError error)
 void HikvisionDownloader::onFfmpegFinished(int exitCode, QProcess::ExitStatus exitStatus)
 {
     if (m_stopping || !m_isConverting) {
+        return;
+    }
+    if (m_joiningFiles) {
+        const bool copied = exitStatus == QProcess::NormalExit && exitCode == 0
+            && getActualFileSize(m_joinedFilePath) > 0;
+        finishJoin(copied);
         return;
     }
 

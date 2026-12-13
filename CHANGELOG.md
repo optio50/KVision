@@ -10,6 +10,7 @@ All notable changes to this project will be documented in this file.
 * **NTD is a default news channel.** Watch TV, then YouTube, lists NTD with the other news channels. It plays the English live stream at 480p. A YouTube channel opened afterwards is unchanged.
 
 ### Fixed
+* **A download that spans recording files becomes one file.** The parts are copied together into the chosen file, without reencoding the video. The separate files are removed after that file is written. If the parts cannot be copied together, they are kept.
 * **Archive playback keeps the selected speed on the next file.** A new recording file starts at 1×. The selected speed, including 2×, 4×, and 6× and the same speeds in reverse, is put back when that file's header arrives.
 * **Archive playback above 1× does not play sound.** 2×, 4×, and 6×, and those same speeds in reverse, drop the sound. 1× and reverse 1× still play it. The sound was being written faster than it could play, and each extra sample printed a buffer warning.
 * **A missing YouTube library does not stop the install.** The mpv library is only for YouTube in Watch TV. If it does not install, KVision still installs and says that YouTube was left out. Cameras are unaffected.

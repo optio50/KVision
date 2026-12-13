@@ -261,6 +261,15 @@ TEST(HeadlessLogger, AReplacedBuildIsTheDeletedLink)
     EXPECT_FALSE(EventService::executablePathWasReplaced(QStringLiteral("deleted")));
 }
 
+TEST(DownloadClip, SeveralPartsAreJoinedAndOneIsNot)
+{
+    EXPECT_FALSE(downloadPartsShouldJoin(0));
+    EXPECT_FALSE(downloadPartsShouldJoin(1));
+    EXPECT_TRUE(downloadPartsShouldJoin(2));
+    EXPECT_EQ(downloadConcatList({QStringLiteral("/tmp/a.mp4"), QStringLiteral("/tmp/it's b.mp4")}),
+              QStringLiteral("file '/tmp/a.mp4'\nfile '/tmp/it\\'s b.mp4'\n"));
+}
+
 TEST(DownloadClip, AQuietFewKilobytesIsNotFinished)
 {
     EXPECT_TRUE(downloadClipFinished(100, 100000, 0));
