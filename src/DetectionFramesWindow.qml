@@ -410,7 +410,7 @@ Window {
                         onToggled: win.setSoundOne(modelData, checked)
                         ToolTip.visible: hovered
                         ToolTip.delay: 600
-                        ToolTip.text: qsTr("Play the detection sound on this camera. The same camera waits 5 seconds before it plays again.")
+                        ToolTip.text: qsTr("Play the detection sound on this camera. The same camera waits 10 seconds before it plays again.")
                     }
                 }
 
@@ -495,7 +495,7 @@ Window {
 
         Text {
             Layout.fillWidth: true
-            text: qsTr("The tick draws the frame and label on that camera's tile. The detection log keeps every report whether the tick is on or off. Detection sound plays the sound chosen in the settings. It starts off. The same camera waits 5 seconds before it plays again.")
+            text: qsTr("The tick draws the frame and label on that camera's tile. The detection log keeps every report whether the tick is on or off. Detection sound plays the sound chosen in the settings. It starts off. The same camera waits 10 seconds before it plays again.")
             color: "#8898a6"
             font.pixelSize: 11
             wrapMode: Text.Wrap

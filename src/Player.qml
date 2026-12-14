@@ -1657,7 +1657,7 @@ FocusScope {
                 // A line, intrusion, entrance or exit report is what the user cares about, so for a few seconds after
                 // one, a plain motion report (which is often somebody elsewhere in the picture) does not change the
                 // label. The detection log keeps every report, so nothing is lost. The sound still follows the
-                // 5 second wait: a later report from the same camera can play once that wait has passed.
+                // 10 second wait: a later report from the same camera can play once that wait has passed.
                 if (source === "MOTION" && root.targetType !== "" && Date.now() - root.lastSmartAt <= root.smartCarryMs) {
                     if (root.frameWanted)
                         root.lastTargetReport = Date.now();

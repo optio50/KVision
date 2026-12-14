@@ -2483,7 +2483,7 @@ FocusScope {
                                 }
 
                                 SelectableLabel {
-                                    text: qsTr("This is KVision's own volume for the detection sound. It is the same on any Linux system that can play sound. The computer's main volume still applies, so a muted output stays silent. Each camera is switched on from its right-click menu, or from the list below. A camera plays this sound when it reports something that would draw a frame, and it still plays when that frame is off. The same camera waits 5 seconds before it plays again.")
+                                    text: qsTr("This is KVision's own volume for the detection sound. It is the same on any Linux system that can play sound. The computer's main volume still applies, so a muted output stays silent. Each camera is switched on from its right-click menu, or from the list below. A camera plays this sound when it reports something that would draw a frame, and it still plays when that frame is off. The same camera waits 10 seconds before it plays again.")
                                     textColor: "#6f7f8c"
                                     font.pixelSize: 10
                                     wrapMode: TextEdit.Wrap

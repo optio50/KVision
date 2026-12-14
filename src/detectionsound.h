@@ -21,7 +21,7 @@ inline QString detectionSoundId(const QString &saved)
 // One camera, one wait. Two tiles of that camera share the key, so they share the wait.
 inline int detectionSoundGapMs()
 {
-    return 5000;
+    return 10000;
 }
 
 // The counter is the camera. The detection type is not part of the name.

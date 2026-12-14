@@ -2491,7 +2491,7 @@ FocusScope {
 
                             ToolTip.visible: hovered
                             ToolTip.delay: 600
-                            ToolTip.text: qsTr("Play the detection sound on this camera. The sound is chosen in the settings. This camera waits 5 seconds before it plays again.")
+                            ToolTip.text: qsTr("Play the detection sound on this camera. The sound is chosen in the settings. This camera waits 10 seconds before it plays again.")
 
                             onHoveredChanged: {
                                 if (hovered) {

@@ -20,7 +20,7 @@ TEST(DetectionSound, UnknownChoicePlaysPing)
     EXPECT_EQ(QStringLiteral("buzzer"), detectionSoundId(QStringLiteral(" buzzer ")));
     EXPECT_EQ(QStringLiteral("motion"), detectionSoundId(QStringLiteral(" Motion ")));
     EXPECT_EQ(QStringLiteral("otheralarm"), detectionSoundId(QStringLiteral("otheralarm")));
-    EXPECT_EQ(5000, detectionSoundGapMs());
+    EXPECT_EQ(10000, detectionSoundGapMs());
 }
 
 TEST(DetectionSound, VolumeStaysInsideTheFile)
@@ -37,17 +37,17 @@ TEST(DetectionSound, VolumeStaysInsideTheFile)
     EXPECT_DOUBLE_EQ(0.22, detectionSoundGain(1000));
 }
 
-TEST(DetectionSound, ACameraWaitsFiveSeconds)
+TEST(DetectionSound, ACameraWaitsTenSeconds)
 {
     DetectionSoundClock clock;
     EXPECT_FALSE(clock.claim(QString(), 1000));
     EXPECT_TRUE(clock.claim(QStringLiteral("10.0.0.1"), 1000));
-    EXPECT_FALSE(clock.claim(QStringLiteral("10.0.0.1"), 5999));
-    EXPECT_TRUE(clock.claim(QStringLiteral("10.0.0.1"), 6000));
+    EXPECT_FALSE(clock.claim(QStringLiteral("10.0.0.1"), 10999));
+    EXPECT_TRUE(clock.claim(QStringLiteral("10.0.0.1"), 11000));
     EXPECT_TRUE(clock.claim(QStringLiteral("10.0.0.2"), 1000));
     EXPECT_TRUE(clock.claim(QStringLiteral("10.0.0.1#3"), 1500));
-    EXPECT_FALSE(clock.claim(QStringLiteral("10.0.0.1#3"), 6499));
-    EXPECT_TRUE(clock.claim(QStringLiteral("10.0.0.1#3"), 6500));
+    EXPECT_FALSE(clock.claim(QStringLiteral("10.0.0.1#3"), 11499));
+    EXPECT_TRUE(clock.claim(QStringLiteral("10.0.0.1#3"), 11500));
     EXPECT_TRUE(clock.claim(QStringLiteral("10.0.0.1"), 500));
 }
 
@@ -66,8 +66,8 @@ TEST(DetectionSound, EveryTypeSharesTheCamera)
     const QString camera = detectionSoundCamera(QStringLiteral("10.0.0.5"), QStringLiteral("10.0.0.1#8"));
     EXPECT_TRUE(clock.claim(camera, 1000));
     EXPECT_FALSE(clock.claim(camera, 1001));
-    EXPECT_FALSE(clock.claim(camera, 5999));
-    EXPECT_TRUE(clock.claim(camera, 6000));
+    EXPECT_FALSE(clock.claim(camera, 10999));
+    EXPECT_TRUE(clock.claim(camera, 11000));
     const QString other = detectionSoundCamera(QStringLiteral("10.0.0.6"), QStringLiteral("10.0.0.1#2"));
     EXPECT_TRUE(clock.claim(other, 1500));
     EXPECT_FALSE(clock.claim(other, 2000));
