@@ -259,6 +259,17 @@ FocusScope {
 
     property var changelogData: [
         {
+            version: "v3.12.0",
+            date: "14 Dec 2026",
+            changes: [
+                qsTr("A camera can play a short sound when it detects something, and the same camera waits 10 seconds."),
+                qsTr("Play Warning Message lists that camera's warnings and plays the one you choose once."),
+                qsTr("The snapshot button asks the camera, not the recorder."),
+                qsTr("NTD, Real America's Voice, and OAN are default news channels."),
+                qsTr("The center of the PTZ pad calls preset 1.")
+            ]
+        },
+        {
             version: "v3.11.0",
             date: "6 Dec 2026",
             changes: [

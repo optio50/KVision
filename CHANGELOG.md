@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [3.12.0] - 14 Dec 2026
+
 ### Added
 * **The camera snapshot asks the camera, not the recorder.** The button uses that camera's own snapshot. A channel on the recorder asks the camera behind it. Quick playback still saves the frame on screen. If the camera does not answer, the picture on screen is saved instead.
 * **Play Warning Message lists the camera's own warnings.** The right-click row opens that list. Choosing one plays it once. The warning saved on the camera stays as it is. A picture rule still plays the saved warning.
