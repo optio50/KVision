@@ -4170,7 +4170,7 @@ FocusScope {
                 }
 
                 function ptzIconSource(icon) {
-                    var stroke = (icon === "stop") ? "%23ff5555" : "%23ff4500";
+                    var stroke = "%23ff4500";
                     var body = "";
                     switch (icon) {
                     case "up": body = "<polyline points='18 15 12 9 6 15'></polyline>"; break;
@@ -4181,7 +4181,7 @@ FocusScope {
                     case "zoomout": body = "<line x1='5' y1='12' x2='19' y2='12'></line>"; break;
                     case "focusnear": body = "<circle cx='12' cy='12' r='3' fill='%23ff4500'></circle><circle cx='12' cy='12' r='8'></circle>"; break;
                     case "focusfar": body = "<polyline points='2 19 8 9 13 16 16 12 22 19'></polyline><circle cx='18' cy='6' r='1.5'></circle>"; break;
-                    case "stop": body = "<rect x='7' y='7' width='10' height='10' rx='1'></rect>"; break;
+                    case "home": body = "<polyline points='4 11 12 4 20 11'></polyline><polyline points='7 10 7 20 17 20 17 10'></polyline>"; break;
                     }
                     return "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='" + stroke + "' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'>" + body + "</svg>";
                 }
@@ -4200,7 +4200,7 @@ FocusScope {
                                 { type: "move", icon: "up", cmd: 21 },
                                 { type: "empty" },
                                 { type: "move", icon: "left", cmd: 23 },
-                                { type: "stop", icon: "stop" },
+                                { type: "home", icon: "home", tip: qsTr("Go to preset 1. Type 1 and press Save to set this spot.") },
                                 { type: "move", icon: "right", cmd: 24 },
                                 { type: "empty" },
                                 { type: "move", icon: "down", cmd: 22 },
@@ -4228,8 +4228,8 @@ FocusScope {
                                                   : (modelData.tip !== undefined ? modelData.tip : "")
                                     background: Rectangle {
                                         radius: 15
-                                        color: modelData.type === "stop" ? "#44ff3333" : ((moveArea.pressed || (modelData.type === "aim" && root.isAimMode)) ? "#44ff7a00" : (moveArea.containsMouse ? "#33ff7a00" : "#cc121214"))
-                                        border.color: modelData.type === "stop" ? "#ccff3333" : ((moveArea.containsMouse || moveArea.pressed || (modelData.type === "aim" && root.isAimMode)) ? "#ccff7a00" : "#802a3540")
+                                        color: (moveArea.pressed || (modelData.type === "aim" && root.isAimMode)) ? "#44ff7a00" : (moveArea.containsMouse ? "#33ff7a00" : "#cc121214")
+                                        border.color: (moveArea.containsMouse || moveArea.pressed || (modelData.type === "aim" && root.isAimMode)) ? "#ccff7a00" : "#802a3540"
                                     }
                                     contentItem: Image {
                                         anchors.centerIn: parent
@@ -4252,6 +4252,12 @@ FocusScope {
                                         hoverEnabled: true
                                         cursorShape: Qt.PointingHandCursor
                                         onClicked: {
+                                            if (modelData.type === "home") {
+                                                var preset = HikvisionPtzAim.homePreset();
+                                                ptzPad.ptzPresetCommand(39, preset);
+                                                root.showAimMessage(qsTr("Going to preset %1.").arg(preset), false);
+                                                return;
+                                            }
                                             if (modelData.type !== "aim")
                                                 return;
                                             if (root.isZoomed || root.isOneToOne) {
@@ -4263,23 +4269,20 @@ FocusScope {
                                                 root.isZoomSelectionMode = false;
                                         }
                                         onPressed: {
-                                            if (modelData.type === "aim")
+                                            if (modelData.type === "aim" || modelData.type === "home")
                                                 return;
                                             ptzPad.pressedCount++;
-                                            if (modelData.type === "stop")
-                                                [11, 12, 13, 14, 21, 22, 23, 24].forEach(function(c) { ptzPad.ptzCommand(c, true); });
-                                            else
-                                                ptzPad.ptzCommand(modelData.cmd, false);
+                                            ptzPad.ptzCommand(modelData.cmd, false);
                                         }
                                         onReleased: {
-                                            if (modelData.type === "aim")
+                                            if (modelData.type === "aim" || modelData.type === "home")
                                                 return;
                                             ptzPad.pressedCount = Math.max(0, ptzPad.pressedCount - 1);
                                             if (modelData.type === "move")
                                                 ptzPad.ptzCommand(modelData.cmd, true);
                                         }
                                         onCanceled: {
-                                            if (modelData.type === "aim")
+                                            if (modelData.type === "aim" || modelData.type === "home")
                                                 return;
                                             ptzPad.pressedCount = Math.max(0, ptzPad.pressedCount - 1);
                                             if (modelData.type === "move")

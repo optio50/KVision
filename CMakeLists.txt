@@ -348,6 +348,7 @@ if(NOT ANDROID)
             src/tests/picturerules_tests.cpp
             src/tests/snapshotpicture_tests.cpp
             src/tests/detectionsound_tests.cpp
+            src/tests/ptzhome_tests.cpp
             src/ffmpeglog.cpp
         )
         target_compile_definitions(kvision_tests PRIVATE

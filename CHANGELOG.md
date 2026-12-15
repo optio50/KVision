@@ -32,6 +32,7 @@ All notable changes to this project will be documented in this file.
 * **A right-click on a layout button stays on that button.** It no longer acts on the camera tile underneath.
 
 ### Changed
+* **The center of the PTZ pad calls preset 1.** Type 1 and press Save to store the view. The camera's Initial Position is unchanged. Letting go of an arrow still stops that move.
 * **The detection group is titled Action from another camera.** It is the same rows: a snapshot, a warning sound, or a flashing light from another camera. A line separates each row. In the camera window the audio column is Audio Message.
 * **Detection frame and event source are separate columns.** The tick draws the frame and label on the tile. The choice beside it is where a camera behind a recorder is read from. A camera with its own connection says Own connection. On a recorder's bar, each label sits above its buttons, a vertical line stands between the two pairs, and the ticks and choices line up underneath. The headings, the cameras with their own connection, and the recorders share one scroll. Where there is no source choice, the column says Stand Alone Camera.
 * **The archive timeline wheel stops at three days.** Scrolling out no further leaves the view where it is. Dragging moves to older or newer time and stays on the days that drag covers. A smaller wheel movement zooms by that fraction of a notch. A short or long day keeps the same moment on screen.

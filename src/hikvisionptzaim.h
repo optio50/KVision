@@ -6,6 +6,17 @@
 #include <QString>
 #include <functional>
 
+// Home is preset 1. Presets 33 and above are commands. Preset 34 is the factory origin and cannot store a view.
+inline int ptzHomePreset()
+{
+    return 1;
+}
+
+inline bool ptzPresetStoresAView(int preset)
+{
+    return preset >= 1 && preset <= 32;
+}
+
 // "Point the camera here" for a two-lens PTZ camera (a close-up PTZ lens plus a fixed wide lens).
 // A box drawn on the wide lens's picture is sent to the camera's 3D positioning call
 //   PUT /ISAPI/PTZCtrl/channels/<wide lens>/position3D
@@ -30,6 +41,9 @@ public:
     // Answers with aimResult().
     Q_INVOKABLE void aimAt(const QString &ip, int httpPort, const QString &user, const QString &pass, int channel,
                            double x1, double y1, double x2, double y2);
+
+    // Preset 1. The center of the PTZ pad calls this. Save it with the pad's Save button.
+    Q_INVOKABLE int homePreset() const { return ptzHomePreset(); }
 
 signals:
     // ok is true when this channel offers 3D positioning; wide is true when it is the wide lens of a two-lens PTZ (a box then picks a spot in
