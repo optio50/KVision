@@ -4145,8 +4145,8 @@ FocusScope {
                 border.color: "#ccff7a00"
                 border.width: 1
                 radius: 8
-                implicitWidth: ptzPadRow.implicitWidth * uiScale + 16
-                implicitHeight: ptzPadRow.implicitHeight * uiScale + 16
+                implicitWidth: ptzPadBody.implicitWidth * uiScale + 16
+                implicitHeight: ptzPadBody.implicitHeight * uiScale + 16
 
                 transform: Scale {
                     origin.x: 0
@@ -4190,9 +4190,12 @@ FocusScope {
                     return "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='" + stroke + "' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'>" + body + "</svg>";
                 }
 
+                Column {
+                    id: ptzPadBody
+                    anchors.centerIn: parent
+                    spacing: 6
                 Row {
                     id: ptzPadRow
-                    anchors.centerIn: parent
                     spacing: 8
                     Grid {
                         columns: 3
@@ -4361,6 +4364,15 @@ FocusScope {
                             }
                         }
                     }
+                }
+                Text {
+                    width: ptzPadRow.implicitWidth
+                    wrapMode: Text.WordWrap
+                    horizontalAlignment: Text.AlignHCenter
+                    color: "#c8d0d8"
+                    font.pixelSize: 10
+                    text: qsTr("Preset 1 is the center button. Type 1 and press Save to store this view. The camera does not come back here on its own. That return is Park Action on the camera's own page.")
+                }
                 }
             }
         }
