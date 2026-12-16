@@ -319,7 +319,8 @@ FocusScope {
     property int noiseKnownRev: 0
     function noiseIsOn(ip) {
         var rev = root.noiseKnownRev;
-        return !!ip && !!root.noiseKnown[ip] && root.noiseKnown[ip].on;
+        var known = ip ? root.noiseKnown[ip] : null;
+        return !!(known && known.on);
     }
     function noiseHas(ip) {
         var rev = root.noiseKnownRev;
@@ -367,11 +368,13 @@ FocusScope {
     property int strobeKnownRev: 0
     function strobeHas(ip) {
         var rev = root.strobeKnownRev;
-        return !!ip && !!root.strobeKnown[ip] && root.strobeKnown[ip].has;
+        var known = ip ? root.strobeKnown[ip] : null;
+        return !!(known && known.has);
     }
     function strobeHeld(ip) {
         var rev = root.strobeKnownRev;
-        return !!ip && !!root.strobeKnown[ip] && root.strobeKnown[ip].held;
+        var known = ip ? root.strobeKnown[ip] : null;
+        return !!(known && known.held);
     }
     function refreshStrobeState(ip) {
         if (!ip || HikvisionBackup.ruleBusy || root.noiseMenuIp !== "" || root.strobeMenuIp !== "")
@@ -409,11 +412,14 @@ FocusScope {
     property var emptyWarnClips: []
     function warnHas(ip) {
         var rev = root.warnKnownRev;
-        return !!ip && !!root.warnKnown[ip] && root.warnKnown[ip].has;
+        // Clips can arrive before the camera says whether a warning exists. A missing answer is not a bool.
+        var known = ip ? root.warnKnown[ip] : null;
+        return !!(known && known.has);
     }
     function warnHeld(ip) {
         var rev = root.warnKnownRev;
-        return !!ip && !!root.warnKnown[ip] && root.warnKnown[ip].held;
+        var known = ip ? root.warnKnown[ip] : null;
+        return !!(known && known.held);
     }
     function warnClipRows(ip) {
         var rev = root.warnKnownRev;
