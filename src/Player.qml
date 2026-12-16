@@ -1882,8 +1882,8 @@ FocusScope {
     property double lastSoundAt: 0
     property bool soundMarkOn: false
     property double lastSmartAt: 0 // when the last line, intrusion, entrance or exit report arrived
-    readonly property int smartCarryMs: 10000 // a smart report holds the label against plain motion this long
     readonly property int targetHoldMs: ((typeof generalSettings !== "undefined") ? generalSettings.targetHoldSeconds : 10) * 1000
+    readonly property int smartCarryMs: targetHoldMs // the frame-hold slider also holds the smart label against plain motion
 
     Timer {
         id: targetHideTimer
