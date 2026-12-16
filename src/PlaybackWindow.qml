@@ -923,7 +923,9 @@ Window {
             if (dateKey === getDateKey(currentDate)) {
                 timeline.requestPaint();
                 if (playbackWindow.recorderInfo && recorderIp === playbackWindow.recorderInfo.ip && channelId === playbackWindow.channelId) {
-                    timeline.segments = []
+                    var kept = rootWindow.playbackSegmentsCache[cacheKey];
+                    if (kept)
+                        timeline.segments = kept;
                 }
             }
 
@@ -2571,6 +2573,8 @@ Window {
                                                       return qsTr("LNG_00159");
                                                   }
                                               }
+                                              if (playbackWindow.daySearchFailed[cacheKey] === true)
+                                                  return qsTr("The timeline could not be read.");
                                               return qsTr("LNG_00158");
                                           }
                                         
