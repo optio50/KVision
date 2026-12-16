@@ -1300,6 +1300,37 @@ Window {
         }
     }
 
+    function goToLatest() {
+        var now = new Date();
+        var today = new Date(now.getTime());
+        today.setHours(0, 0, 0, 0);
+        var dateKey = getDateKey(today);
+        var maxEnd = 0;
+        for (var i = 0; i < activePlayersList.length; i++) {
+            var data = activePlayersList[i];
+            if (!data)
+                continue;
+            var segs = rootWindow.playbackSegmentsCache[data.ip + "_" + data.channelId + "_" + dateKey];
+            if (!segs)
+                continue;
+            for (var s = 0; s < segs.length; s++) {
+                if (segs[s].endTime > maxEnd)
+                    maxEnd = segs[s].endTime;
+            }
+        }
+        var offsetSeconds = 120;
+        if (typeof rootWindow !== "undefined" && rootWindow.generalSettings)
+            offsetSeconds = rootWindow.generalSettings.playbackOffsetSeconds;
+        var target = maxEnd > 0 ? maxEnd - offsetSeconds * 1000 : now.getTime() - offsetSeconds * 1000;
+        if (target < today.getTime())
+            target = today.getTime();
+        currentDate = today;
+        playheadTimeMs = target;
+        panOffsetMs = (target - today.getTime()) - zoomHours * 3600000 / 2;
+        searchRecordingsForDate(today);
+        playAtTime(today, target - today.getTime());
+    }
+
     function fetchMonthAvailability(y, m) {
         prefetchActiveCameras();
     }
@@ -3684,6 +3715,16 @@ Window {
                                 ToolTip.timeout: Compact.toolTipTimeout
                                 ToolTip.visible: hovered
                                 ToolTip.text: qsTr("LNG_00141")
+                            }
+                            CctvButton {
+                                id: latestBtn
+                                text: qsTr("Latest")
+                                isSmall: true
+                                onClicked: goToLatest()
+                                ToolTip.delay: Compact.toolTipDelay
+                                ToolTip.timeout: Compact.toolTipTimeout
+                                ToolTip.visible: hovered
+                                ToolTip.text: qsTr("Go to the end of today's recording")
                             }
                             CctvButton {
                                 id: smartSearchBtn
