@@ -48,7 +48,7 @@ void HikvisionISAPI::searchRecordings(const QVariantMap &recorderInfo, int chann
     session.startTime = start;
     session.endTime = end;
     session.isMonthSearch = false;
-    session.currentPosition = 1;
+    session.currentPosition = 0;
     m_sessions[sessionId] = session;
 
     doSearchRequest(sessionId);
@@ -219,7 +219,7 @@ void HikvisionISAPI::searchMonthAvailability(const QVariantMap &recorderInfo, in
     session.isMonthSearch = true;
     session.year = year;
     session.month = month;
-    session.currentPosition = 1;
+    session.currentPosition = 0;
     m_sessions[sessionId] = session;
 
     doSearchRequest(sessionId);
@@ -254,7 +254,8 @@ void HikvisionISAPI::doSearchRequest(const QString &sessionId)
     QNetworkRequest request(url);
     request.setHeader(QNetworkRequest::ContentTypeHeader, "application/xml");
 
-    QString startTimeStr = hikvisionSearchStamp(session.startTime);
+    const QDateTime askedFrom = session.queryFrom.isValid() ? session.queryFrom : session.startTime;
+    QString startTimeStr = hikvisionSearchStamp(askedFrom);
     QString endTimeStr = hikvisionSearchStamp(session.endTime);
 
     qDebug() << "[ISAPI] doSearchRequest session:" << sessionId
@@ -279,7 +280,7 @@ void HikvisionISAPI::doSearchRequest(const QString &sessionId)
         "    </timeSpan>\n"
         "  </timeSpanList>\n"
         "  <maxResults>1000</maxResults>\n"
-        "  <searchResultPostion>%5</searchResultPostion>\n"
+        "  <searchResultPosition>%5</searchResultPosition>\n"
         "  <metadataList>\n"
         "    <metadataDescriptor>//recordType.meta.std-cgi.com</metadataDescriptor>\n"
         "  </metadataList>\n"
@@ -295,15 +296,17 @@ void HikvisionISAPI::doSearchRequest(const QString &sessionId)
     m_activeReplies[sessionId] = reply;
     connect(reply, &QNetworkReply::finished, this, &HikvisionISAPI::onReplyFinished);
 
-    QTimer::singleShot(8000, this, [this, sessionId]() {
+    // Each page has its own wait. A later page must not be cancelled by the timer of the page before it.
+    QPointer<QNetworkReply> watched(reply);
+    QTimer::singleShot(8000, this, [this, sessionId, watched]() {
+        if (!watched)
+            return;
         if (!m_sessions.contains(sessionId) || m_sessions[sessionId].sdkFallbackStarted || m_sessions[sessionId].authRefused)
             return;
+        if (m_activeReplies.value(sessionId) != watched.data())
+            return;
         qWarning() << "[ISAPI] Search timed out; falling back to SDK recording search";
-        if (m_activeReplies.contains(sessionId) && m_activeReplies[sessionId]) {
-            m_activeReplies[sessionId]->abort();
-        } else if (timelineStartsSdk(false, 0)) {
-            startSdkSearch(sessionId);
-        }
+        watched->abort();
     });
 }
 
@@ -399,6 +402,8 @@ void HikvisionISAPI::onReplyFinished()
     QDateTime currentEnd;
     
     int matchItemsCount = 0;
+    qint64 pageLast = 0;
+    const int daysBefore = session.accumulatedDays.size();
 
     while (!xml.atEnd() && !xml.hasError()) {
         QXmlStreamReader::TokenType token = xml.readNext();
@@ -424,18 +429,23 @@ void HikvisionISAPI::onReplyFinished()
             } else if (name == "searchMatchItem") {
                 inMatchItem = false;
                 if (currentStart.isValid() && currentEnd.isValid()) {
-                    if (session.isMonthSearch) {
-                        int day = currentStart.date().day();
-                        if (!session.accumulatedDays.contains(day)) {
-                            session.accumulatedDays.append(day);
+                    const qint64 endMs = currentEnd.toMSecsSinceEpoch();
+                    if (endMs > pageLast)
+                        pageLast = endMs;
+                    // A repeated page, or the clip the next window starts on, is already kept.
+                    if (!(session.latestEndMs > 0 && endMs <= session.latestEndMs)) {
+                        if (session.isMonthSearch) {
+                            int day = currentStart.date().day();
+                            if (!session.accumulatedDays.contains(day))
+                                session.accumulatedDays.append(day);
+                        } else {
+                            QVariantMap segment;
+                            segment["startTime"] = currentStart.toMSecsSinceEpoch();
+                            segment["endTime"] = endMs;
+                            // Already converted to local time above. The timeline must not add the offset again.
+                            segment["timeIsLocal"] = true;
+                            session.accumulatedSegments.append(segment);
                         }
-                    } else {
-                        QVariantMap segment;
-                        segment["startTime"] = currentStart.toMSecsSinceEpoch();
-                        segment["endTime"] = currentEnd.toMSecsSinceEpoch();
-                        // Already converted to local time above. The timeline must not add the offset again.
-                        segment["timeIsLocal"] = true;
-                        session.accumulatedSegments.append(segment);
                     }
                 }
                 currentStart = QDateTime();
@@ -474,11 +484,27 @@ void HikvisionISAPI::onReplyFinished()
         return;
     }
 
-    // If responseStatusStrg is MORE, there are more pages (limit to 100000 results to avoid infinite loop)
-    if (responseStatusStrg == "MORE" && session.currentPosition < 100000) {
-        qDebug() << "[ISAPI] Session" << sessionId << "status MORE; paginating next page from:" << (session.currentPosition + matchItemsCount);
-        session.currentPosition += matchItemsCount;
-        doSearchRequest(sessionId); // Fetch next page
+    // searchResultPosition is the spelled tag. A recorder that ignores it sends the same page again.
+    // That page is asked again from just after its last recording, so the rest of the day still arrives.
+    const bool more = responseStatusStrg == QLatin1String("MORE");
+    const bool pageMoved = pageLast > session.latestEndMs
+        || (session.isMonthSearch && session.accumulatedDays.size() > daysBefore);
+    if (pageLast > session.latestEndMs)
+        session.latestEndMs = pageLast;
+    const int nextPos = hikvisionSearchNextPosition(session.currentPosition, matchItemsCount, more, pageMoved);
+    const QDateTime continued = (!pageMoved && more)
+        ? hikvisionSearchContinueFrom(session.latestEndMs, session.endTime, session.queryFrom)
+        : QDateTime();
+    if (nextPos >= 0) {
+        qDebug() << "[ISAPI] Session" << sessionId << "status MORE; paginating next page from:" << nextPos;
+        session.currentPosition = nextPos;
+        doSearchRequest(sessionId);
+    } else if (continued.isValid() && session.timeSplits < 200) {
+        qDebug() << "[ISAPI] Session" << sessionId << "page repeated; continuing from" << continued.toString(Qt::ISODate);
+        session.queryFrom = continued;
+        session.currentPosition = 0;
+        session.timeSplits++;
+        doSearchRequest(sessionId);
     } else {
         // Done paginating
         if (session.isMonthSearch) {
@@ -1305,7 +1331,9 @@ void HikvisionISAPI::searchSmartTargets(const QVariantMap &recorderInfo, const Q
                     continue;
                 const QString searchId = QUuid::createUuid().toString(QUuid::WithoutBraces);
                 int position = 0;
-                for (int page = 0; page < 8 && hits.size() < 80; ++page) {
+                QString pageStart = windowStart;
+                qint64 continuedFrom = 0;
+                for (int page = 0; page < 20 && hits.size() < 80; ++page) {
                     const QByteArray xml = QString(
                         "<?xml version=\"1.0\" encoding=\"utf-8\"?>"
                         "<CMSearchDescription xmlns=\"http://www.hikvision.com/ver20/XMLSchema\">"
@@ -1313,12 +1341,12 @@ void HikvisionISAPI::searchSmartTargets(const QVariantMap &recorderInfo, const Q
                         "<trackList><trackID>%2</trackID></trackList>"
                         "<timeSpanList><timeSpan><startTime>%3</startTime><endTime>%4</endTime></timeSpan></timeSpanList>"
                         "<maxResults>40</maxResults>"
-                        "<searchResultPostion>%5</searchResultPostion>"
+                        "<searchResultPosition>%5</searchResultPosition>"
                         "<metadataList><metadataDescriptor>//recordType.meta.hikvision.com/AllEvent</metadataDescriptor></metadataList>"
                         "</CMSearchDescription>")
                         .arg(searchId)
                         .arg(logical * 100 + 1)
-                        .arg(windowStart, windowEnd)
+                        .arg(pageStart, windowEnd)
                         .arg(position)
                         .toUtf8();
                     const SmartHttp http = smartHttp(ip, user, pass,
@@ -1332,33 +1360,56 @@ void HikvisionISAPI::searchSmartTargets(const QVariantMap &recorderInfo, const Q
                     const QByteArray raw = http.body;
                     QXmlStreamReader reader(raw);
                     QString status;
-                    int matched = 0;
+                    int onPage = 0;
                     int added = 0;
+                    qint64 pageLast = 0;
                     while (!reader.atEnd()) {
                         reader.readNext();
                         if (!reader.isStartElement())
                             continue;
                         if (reader.name() == QLatin1String("responseStatusStrg")) {
                             status = reader.readElementText();
-                        } else if (reader.name() == QLatin1String("numOfMatches")) {
-                            matched = reader.readElementText().toInt();
                         } else if (reader.name() == QLatin1String("searchMatchItem")) {
+                            ++onPage;
                             QString startText;
                             while (!reader.atEnd() && !(reader.isEndElement() && reader.name() == QLatin1String("searchMatchItem"))) {
                                 reader.readNext();
                                 if (reader.isStartElement() && reader.name() == QLatin1String("startTime") && startText.isEmpty())
                                     startText = reader.readElementText();
                             }
-                            const QDateTime when = QDateTime::fromString(startText, Qt::ISODate);
+                            const QDateTime when = hikvisionSearchWallTime(startText);
                             if (!when.isValid() || hits.size() >= 80)
+                                continue;
+                            if (when.toMSecsSinceEpoch() > pageLast)
+                                pageLast = when.toMSecsSinceEpoch();
+                            bool already = false;
+                            for (const QVariant &hit : hits) {
+                                if (hit.toMap().value(QStringLiteral("timeMs")).toLongLong() == when.toMSecsSinceEpoch()
+                                        && hit.toMap().value(QStringLiteral("channelId")).toInt() == logical) {
+                                    already = true;
+                                    break;
+                                }
+                            }
+                            if (already)
                                 continue;
                             addHit(QString(), when, QStringLiteral("event"), logical, cam.value(QStringLiteral("name")).toString());
                             ++added;
                         }
                     }
-                    if (added == 0)
+                    if (added == 0) {
+                        const QDateTime next = hikvisionSearchContinueFrom(pageLast, end,
+                            continuedFrom > 0 ? QDateTime::fromMSecsSinceEpoch(continuedFrom) : QDateTime());
+                        if (status != QLatin1String("MORE") || !next.isValid())
+                            break;
+                        pageStart = hikvisionSearchStamp(next);
+                        continuedFrom = next.toMSecsSinceEpoch();
+                        position = 0;
+                        continue;
+                    }
+                    // numOfMatches is the whole search, not this page. Step by the items this page actually returned.
+                    if (onPage <= 0)
                         break;
-                    position += qMax(1, matched > 0 ? matched : added);
+                    position += onPage;
                     if (status != QLatin1String("MORE"))
                         break;
                 }

@@ -26,6 +26,10 @@ struct HikvisionSearchSession {
     int year;
     int month;
     int currentPosition;
+    // Set when a repeated page is asked again from just after the last recording. The original startTime stays for the result.
+    QDateTime queryFrom;
+    qint64 latestEndMs = 0;
+    int timeSplits = 0;
     QVariantList accumulatedSegments;
     QList<int> accumulatedDays;
     bool sdkFallbackStarted = false;

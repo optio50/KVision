@@ -29,4 +29,28 @@ inline QDateTime hikvisionSearchWallTime(const QString &text)
     return QDateTime::fromString(wall, Qt::ISODate);
 }
 
+// Where the next page starts, or -1 when the search should stop.
+// A page that does not end later than the one already kept is the same page again.
+inline int hikvisionSearchNextPosition(int position, int pageCount, bool more, bool pageMoved)
+{
+    if (!more || pageCount <= 0 || !pageMoved || position >= 100000)
+        return -1;
+    const int next = position + pageCount;
+    return next < 100000 ? next : -1;
+}
+
+// The next window when a recorder ignores the position and repeats the page.
+// Empty when there is nothing later to ask for.
+inline QDateTime hikvisionSearchContinueFrom(qint64 latestEndMs, const QDateTime &windowEnd, const QDateTime &alreadyFrom)
+{
+    if (latestEndMs <= 0)
+        return QDateTime();
+    const QDateTime next = QDateTime::fromMSecsSinceEpoch(latestEndMs + 1000);
+    if (!next.isValid() || !windowEnd.isValid() || next >= windowEnd)
+        return QDateTime();
+    if (alreadyFrom.isValid() && next <= alreadyFrom)
+        return QDateTime();
+    return next;
+}
+
 #endif

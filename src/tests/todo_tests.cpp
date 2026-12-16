@@ -167,6 +167,22 @@ TEST(HikvisionSearchTime, LocalClockKeepsItsHour)
     EXPECT_FALSE(hikvisionSearchWallTime(QStringLiteral("not-a-time")).isValid());
 }
 
+TEST(HikvisionSearchTime, NextPageStopsWhenItDoesNotMove)
+{
+    EXPECT_EQ(hikvisionSearchNextPosition(0, 40, true, true), 40);
+    EXPECT_EQ(hikvisionSearchNextPosition(41, 32, false, true), -1);
+    EXPECT_EQ(hikvisionSearchNextPosition(0, 40, true, false), -1);
+    EXPECT_EQ(hikvisionSearchNextPosition(41, 40, true, false), -1);
+    EXPECT_EQ(hikvisionSearchNextPosition(1, 0, true, true), -1);
+
+    const QDateTime end(QDate(2026, 12, 14), QTime(23, 59, 59), Qt::LocalTime);
+    const QDateTime again = hikvisionSearchContinueFrom(QDateTime(QDate(2026, 12, 14), QTime(1, 11, 54), Qt::LocalTime).toMSecsSinceEpoch(), end, QDateTime());
+    EXPECT_TRUE(again.isValid());
+    EXPECT_EQ(again.time(), QTime(1, 11, 55));
+    EXPECT_FALSE(hikvisionSearchContinueFrom(again.toMSecsSinceEpoch() - 1000, end, again).isValid());
+    EXPECT_FALSE(hikvisionSearchContinueFrom(0, end, QDateTime()).isValid());
+}
+
 TEST(TimelineAuth, RefusalDoesNotStartTheSdkSearch)
 {
     EXPECT_FALSE(timelineStartsSdk(true, 0));
