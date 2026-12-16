@@ -1157,10 +1157,13 @@ FocusScope {
         }
     }
 
-    onVolumeChanged: {
+    // The picture players start at volume 0. This runs only when the level changes, and a tile
+    // saved at full volume is already 1, so the players would stay silent until the slider moves.
+    function applyPlayerVolume() {
         qmlAvPlayer1.volume = volume;
         qmlAvPlayer2.volume = volume;
     }
+    onVolumeChanged: applyPlayerVolume()
 
     onActivePlayerIndexChanged: {
         if (activePlayerIndex === 1) {
@@ -1197,6 +1200,7 @@ FocusScope {
         }
     }
     Component.onCompleted: {
+        applyPlayerVolume();
         Qt.callLater(updateTargetWatch);
         if (visible) {
             timer.start();
