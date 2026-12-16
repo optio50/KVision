@@ -28,6 +28,7 @@
 #include "loginguard.h"
 #include "recordersecrets.h"
 #include "smartsearch.h"
+#include "hikvisionsearchtime.h"
 #include "timelineauth.h"
 
 HikvisionISAPI::HikvisionISAPI(QObject *parent)
@@ -253,8 +254,8 @@ void HikvisionISAPI::doSearchRequest(const QString &sessionId)
     QNetworkRequest request(url);
     request.setHeader(QNetworkRequest::ContentTypeHeader, "application/xml");
 
-    QString startTimeStr = session.startTime.toUTC().toString("yyyy-MM-ddThh:mm:ss") + "Z";
-    QString endTimeStr = session.endTime.toUTC().toString("yyyy-MM-ddThh:mm:ss") + "Z";
+    QString startTimeStr = hikvisionSearchStamp(session.startTime);
+    QString endTimeStr = hikvisionSearchStamp(session.endTime);
 
     qDebug() << "[ISAPI] doSearchRequest session:" << sessionId
              << "channelId:" << session.channelId
@@ -412,11 +413,9 @@ void HikvisionISAPI::onReplyFinished()
                 inMatchItem = true;
                 matchItemsCount++;
             } else if (inMatchItem && name == "startTime") {
-                QString val = xml.readElementText();
-                currentStart = QDateTime::fromString(val, Qt::ISODate).toLocalTime();
+                currentStart = hikvisionSearchWallTime(xml.readElementText());
             } else if (inMatchItem && name == "endTime") {
-                QString val = xml.readElementText();
-                currentEnd = QDateTime::fromString(val, Qt::ISODate).toLocalTime();
+                currentEnd = hikvisionSearchWallTime(xml.readElementText());
             }
         } else if (token == QXmlStreamReader::EndElement) {
             QString name = xml.name().toString();

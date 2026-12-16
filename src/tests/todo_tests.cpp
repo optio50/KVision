@@ -13,11 +13,13 @@
 #include "spanauth.h"
 #include "ptzsnapshot.h"
 #include "talkauth.h"
+#include "hikvisionsearchtime.h"
 #include "timelineauth.h"
 
 #include <gtest/gtest.h>
 
 #include <QDate>
+#include <QDateTime>
 #include <QDir>
 #include <QFile>
 #include <QJsonDocument>
@@ -142,6 +144,27 @@ TEST(TimelineAuth, DoesNotSendARefusedPasswordAgain)
     EXPECT_FALSE(timelinePostsHttp(2, true));
     EXPECT_TRUE(timelinePostsHttp(2, false));
     EXPECT_FALSE(timelinePostsHttp(1, false));
+}
+
+TEST(HikvisionSearchTime, LocalClockKeepsItsHour)
+{
+    const QDateTime local(QDate(2026, 12, 14), QTime(20, 56, 18), Qt::LocalTime);
+    EXPECT_EQ(hikvisionSearchStamp(local), QStringLiteral("2026-12-14T20:56:18Z"));
+    const QDateTime midnight(QDate(2026, 12, 14), QTime(0, 0, 0), Qt::LocalTime);
+    EXPECT_EQ(hikvisionSearchStamp(midnight), QStringLiteral("2026-12-14T00:00:00Z"));
+    if (midnight.offsetFromUtc() != 0)
+        EXPECT_NE(hikvisionSearchStamp(midnight), midnight.toUTC().toString(QStringLiteral("yyyy-MM-ddTHH:mm:ss")) + QLatin1Char('Z'));
+
+    const QDateTime fromZ = hikvisionSearchWallTime(QStringLiteral("2026-12-14T20:56:18Z"));
+    EXPECT_TRUE(fromZ.isValid());
+    EXPECT_EQ(fromZ.timeSpec(), Qt::LocalTime);
+    EXPECT_EQ(fromZ.time(), QTime(20, 56, 18));
+    EXPECT_EQ(fromZ.toMSecsSinceEpoch(), local.toMSecsSinceEpoch());
+
+    const QDateTime fromOffset = hikvisionSearchWallTime(QStringLiteral("2026-12-14T20:56:36-09:00"));
+    EXPECT_EQ(fromOffset.time(), QTime(20, 56, 36));
+    EXPECT_EQ(fromOffset.timeSpec(), Qt::LocalTime);
+    EXPECT_FALSE(hikvisionSearchWallTime(QStringLiteral("not-a-time")).isValid());
 }
 
 TEST(TimelineAuth, RefusalDoesNotStartTheSdkSearch)
