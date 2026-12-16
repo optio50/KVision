@@ -10,6 +10,7 @@
 #include "context.h"
 #include "curlconfig.h"
 #include "loginguard.h"
+#include "hikvisionsearchtime.h"
 #include "spanauth.h"
 
 #include <QProcess>
@@ -41,8 +42,8 @@ qint64 oldestOnTrack(const Ask &a, int channel, bool *refused)
         .arg(QUuid::createUuid().toString(QUuid::WithoutBraces).toUpper()).arg(channel * 100 + 1)
         // A recorder rejects a huge range (it answers "Device Error"), so ask for the last 60 days: more than any recorder
         // here keeps. A camera whose oldest video is older than that would simply show 60 days.
-        .arg(QDateTime::currentDateTimeUtc().addDays(-60).toString(QStringLiteral("yyyy-MM-ddTHH:mm:ss")) + QLatin1Char('Z'))
-        .arg(QDateTime::currentDateTimeUtc().addDays(1).toString(QStringLiteral("yyyy-MM-ddTHH:mm:ss")) + QLatin1Char('Z'));
+        .arg(hikvisionSearchStamp(QDateTime::currentDateTime().addDays(-60)))
+        .arg(hikvisionSearchStamp(QDateTime::currentDateTime().addDays(1)));
     if (LoginGuard::instance().isRefused(a.ip, a.user, a.pass)) {
         if (refused)
             *refused = true;
@@ -60,7 +61,7 @@ qint64 oldestOnTrack(const Ask &a, int channel, bool *refused)
     const QString out = QString::fromUtf8(got.body);
     static const QRegularExpression rx(QStringLiteral("<startTime>([^<]+)</startTime>"));
     const QString t = rx.match(out).captured(1);
-    const QDateTime when = QDateTime::fromString(t, Qt::ISODate);
+    const QDateTime when = hikvisionSearchWallTime(t);
     return when.isValid() ? when.toMSecsSinceEpoch() : 0;
 }
 }
