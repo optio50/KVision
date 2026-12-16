@@ -1366,6 +1366,8 @@ FocusScope {
     function playDetectionSound() {
         if (typeof DetectionSound === "undefined" || !root.soundWanted)
             return;
+        if (typeof generalSettings !== "undefined" && generalSettings.disableAudio)
+            return;
         if (DetectionSound.claim(root.soundWaitKey())) {
             DetectionSound.play(generalSettings.detectionSound);
             root.lastSoundAt = Date.now();
@@ -2785,9 +2787,7 @@ FocusScope {
                         avOpts[k] = root.avOptions[k];
                     }
                 }
-                if (typeof generalSettings !== "undefined" && generalSettings.disableAudio) {
-                    avOpts["allowed_media_types"] = "video";
-                }
+                // Do not drop audio through these options. A change here stops and starts the picture.
                 if (root.rtspTransport === "tcp" || root.rtspTransport === "udp") {
                     avOpts["rtsp_transport"] = root.rtspTransport;
                 }
@@ -2843,9 +2843,7 @@ FocusScope {
                         avOpts2[k2] = root.avOptions[k2];
                     }
                 }
-                if (typeof generalSettings !== "undefined" && generalSettings.disableAudio) {
-                    avOpts2["allowed_media_types"] = "video";
-                }
+                // Do not drop audio through these options. A change here stops and starts the picture.
                 if (root.rtspTransport === "tcp" || root.rtspTransport === "udp") {
                     avOpts2["rtsp_transport"] = root.rtspTransport;
                 }

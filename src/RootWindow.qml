@@ -280,6 +280,8 @@ ApplicationWindow {
         property bool lockGridSize: false
         property string snapshotPath: ""
         property string videoPath: ""
+        // Live cameras, archive playback, YouTube, and the detection alert.
+        // A camera's tick and the saved volumes stay.
         property bool disableAudio: false
         // This computer only. "auto" asks the graphics chip, "off" stays on software.
         // Anything else is left as written and does not turn hardware decode on.
@@ -2361,6 +2363,37 @@ ApplicationWindow {
                     ToolTip.timeout: Compact.toolTipTimeout
                     ToolTip.visible: lockGridSwitch.hovered
                     ToolTip.text: qsTr("LNG_00212")
+                }
+
+                Button {
+                    id: silenceSoundsButton
+                    text: qsTr("Mute")
+                    checkable: true
+                    checked: generalSettings.disableAudio
+                    Layout.preferredHeight: rootWindow.toolbarPx(30)
+                    Layout.alignment: Qt.AlignVCenter
+                    leftPadding: rootWindow.toolbarPx(10)
+                    rightPadding: rootWindow.toolbarPx(10)
+                    onClicked: generalSettings.disableAudio = checked
+
+                    contentItem: Text {
+                        text: silenceSoundsButton.text
+                        font.bold: true
+                        font.pixelSize: rootWindow.toolbarPx(10)
+                        color: silenceSoundsButton.checked ? "#121214" : (silenceSoundsButton.hovered ? "#ffffff" : "#8898a6")
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
+                    }
+                    background: Rectangle {
+                        color: silenceSoundsButton.checked ? "#ff7a00" : (silenceSoundsButton.pressed ? "#cc121214" : (silenceSoundsButton.hovered ? "#3a4550" : "#1c242c"))
+                        radius: rootWindow.toolbarPx(15)
+                        border.color: silenceSoundsButton.checked ? "#ff9e00" : (silenceSoundsButton.hovered ? "#8898a6" : "#2a3540")
+                        border.width: 1
+                    }
+                    ToolTip.delay: Compact.toolTipDelay
+                    ToolTip.timeout: Compact.toolTipTimeout
+                    ToolTip.visible: silenceSoundsButton.hovered
+                    ToolTip.text: qsTr("Turn every sound off. This is Disable audio entirely in Settings. Each camera keeps its own tick.")
                 }
 
                 Rectangle {

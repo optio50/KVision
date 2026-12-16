@@ -2471,7 +2471,10 @@ FocusScope {
                                         ToolTip.visible: hovered
                                         ToolTip.delay: 600
                                         ToolTip.text: qsTr("Play the chosen sound once. This does not start a camera's 5 second wait.")
-                                        onClicked: DetectionSound.play(generalSettings.detectionSound)
+                                        onClicked: {
+                                            if (!generalSettings.disableAudio)
+                                                DetectionSound.play(generalSettings.detectionSound)
+                                        }
                                     }
                                 }
 
