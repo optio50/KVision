@@ -2112,6 +2112,30 @@ FocusScope {
                                         }
                                     }
 
+                                    TextField {
+                                        id: groupField
+                                        text: (presetRow.layout && presetRow.layout.group) ? presetRow.layout.group : ""
+                                        placeholderText: qsTr("Group")
+                                        selectByMouse: true
+                                        Layout.preferredWidth: 110
+                                        color: "white"
+                                        background: Rectangle {
+                                            color: "#0f151b"
+                                            radius: 4
+                                            border.color: groupField.activeFocus ? "#ff7a00" : "#2a3540"
+                                        }
+                                        onEditingFinished: {
+                                            if (presetRow.layout) {
+                                                presetRow.layout.group = text.trim();
+                                                rootWindow.noteLayoutEdited();
+                                            }
+                                        }
+                                        ToolTip.delay: Compact.toolTipDelay
+                                        ToolTip.timeout: Compact.toolTipTimeout
+                                        ToolTip.visible: groupField.hovered
+                                        ToolTip.text: qsTr("Layouts with the same group share one button. Click that button to choose one. Leave this empty and the layout stays on the toolbar.")
+                                    }
+
                                     // Toolbar checkbox
                                     CheckBox {
                                         text: qsTr("Toolbar")

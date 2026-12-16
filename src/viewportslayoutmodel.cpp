@@ -214,6 +214,9 @@ void ViewportsLayoutModel::fromJSValue(const QVariantMap &model)
     if (model.contains("name")) {
         setName(model.value("name").toString());
     }
+    if (model.contains("group")) {
+        setGroup(model.value("group").toString().trimmed());
+    }
     if (model.contains("visible")) {
         setVisible(model.value("visible").toBool());
     }
@@ -298,6 +301,7 @@ QVariantMap ViewportsLayoutModel::toJSValue() const
     model["nvrIp"] = nvrIp();
     model["isNvrPreset"] = isNvrPreset();
     model["name"] = name();
+    model["group"] = group();
     model["visible"] = visible();
     model["uid"] = uid();
     model["streamExcludes"] = streamExcludes();

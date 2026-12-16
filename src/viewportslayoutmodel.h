@@ -54,6 +54,8 @@ class ViewportsLayoutModel : public QAbstractListModel
     QMLAV_PROPERTY(QString, nvrIp, setNvrIp, nvrIpChanged) = "";
     QMLAV_PROPERTY(bool, isNvrPreset, setIsNvrPreset, isNvrPresetChanged) = false;
     QMLAV_PROPERTY(QString, name, setName, nameChanged) = "";
+    // Toolbar group. Empty stays on the bar. A name is hidden until that group is opened.
+    QMLAV_PROPERTY(QString, group, setGroup, groupChanged) = "";
     // A stable id of this layout (set once, saved with it). Its backups are found through it, so a rename or a move in the list
     // does not lose them.
     QMLAV_PROPERTY(QString, uid, setUid, uidChanged);

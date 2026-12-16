@@ -458,6 +458,7 @@ ApplicationWindow {
     }
 
     property var toolbarLayoutModel: []
+    property var layoutGroupModel: []
     // Set while a preset row is moved, so the layout on screen is not stopped and started again.
     property bool layoutReorderHold: false
     // Bumped whenever the layout order changes, so the list and the toolbar buttons re-read that order.
@@ -487,16 +488,66 @@ ApplicationWindow {
 
     function refreshToolbarLayouts() {
         layoutOrderRevision = layoutOrderRevision + 1;
+        layoutGroupModel = collectLayoutGroups(layoutsCollectionModel);
         toolbarLayoutModel = toolbarLayoutIndices(layoutsCollectionModel)
+    }
+
+    function noteLayoutEdited() {
+        refreshToolbarLayouts();
+        saveTimer.restart();
+    }
+
+    function layoutGroupOf(collection, index) {
+        try {
+            var layout = collection.get(index);
+            if (!layout || !layout.group)
+                return "";
+            return String(layout.group).trim();
+        } catch (e) {
+            return "";
+        }
+    }
+
+    function layoutShownOnToolbar(collection, index) {
+        if (!layoutIsPageable(collection, index))
+            return false;
+        return layoutGroupOf(collection, index) === "";
+    }
+
+    function layoutsInGroup(collection, name) {
+        var rev = layoutOrderRevision;
+        var indices = [];
+        if (!collection || !name || rev < 0)
+            return indices;
+        for (var i = 0; i < collection.count; ++i) {
+            if (!layoutIsPageable(collection, i))
+                continue;
+            if (layoutGroupOf(collection, i) === name)
+                indices.push(i);
+        }
+        return indices;
     }
 
     function toolbarLayoutIndices(collection) {
         var indices = [];
         if (!collection) return indices;
         for (var i = 0; i < collection.count; ++i) {
-            if (layoutIsPageable(collection, i)) indices.push(i);
+            if (layoutShownOnToolbar(collection, i)) indices.push(i);
         }
         return indices;
+    }
+
+    function collectLayoutGroups(collection) {
+        var names = [];
+        if (!collection) return names;
+        for (var i = 0; i < collection.count; ++i) {
+            if (!layoutIsPageable(collection, i))
+                continue;
+            var group = layoutGroupOf(collection, i);
+            if (group !== "" && names.indexOf(group) < 0)
+                names.push(group);
+        }
+        return names;
     }
 
     // Step through the same visible saved layouts shown on the top bar.
@@ -511,7 +562,7 @@ ApplicationWindow {
         for (var step = 1; step <= count; ++step) {
             var idx = (start + direction * step) % count;
             if (idx < 0) idx += count;
-            if (layoutIsPageable(collection, idx)) return idx;
+            if (layoutShownOnToolbar(collection, idx)) return idx;
         }
         return -1;
     }
@@ -2510,6 +2561,104 @@ ApplicationWindow {
                     id: layoutButtonRow
                     spacing: rootWindow.toolbarPx(4)
                     height: parent.height
+
+                    Repeater {
+                        model: rootWindow.layoutGroupModel
+                        delegate: Button {
+                            id: groupBtn
+                            property string groupName: modelData
+                            property double groupMenuClosedAt: 0
+                            readonly property bool holdsCurrent: {
+                                var order = rootWindow.layoutOrderRevision;
+                                if (order < 0)
+                                    return false;
+                                return rootWindow.layoutGroupOf(layoutsCollectionModel, stackLayout.currentIndex) === groupName;
+                            }
+                            text: groupName
+                            height: rootWindow.toolbarPx(30)
+                            anchors.verticalCenter: parent.verticalCenter
+                            leftPadding: rootWindow.toolbarPx(12)
+                            rightPadding: rootWindow.toolbarPx(12)
+                            onClicked: {
+                                // A press outside the menu closes it before this click arrives, so a fresh close is the same click.
+                                if (groupMenu.visible || Date.now() - groupMenuClosedAt < 300) {
+                                    groupMenu.close();
+                                    return;
+                                }
+                                groupMenu.popup(groupBtn, 0, groupBtn.height);
+                            }
+                            contentItem: Text {
+                                text: groupBtn.text
+                                font.bold: true
+                                font.pixelSize: rootWindow.toolbarPx(10)
+                                color: groupBtn.holdsCurrent ? "#121214" : (groupBtn.hovered ? "#ffffff" : "#ff9e00")
+                                horizontalAlignment: Text.AlignHCenter
+                                verticalAlignment: Text.AlignVCenter
+                            }
+                            background: Rectangle {
+                                color: groupBtn.holdsCurrent ? "#ff9e00" : (groupBtn.pressed ? "#cc121214" : (groupBtn.hovered ? "#3a4550" : "#1c242c"))
+                                radius: rootWindow.toolbarPx(15)
+                                border.color: "#ff9e00"
+                                border.width: 1
+                            }
+                            ToolTip.delay: Compact.toolTipDelay
+                            ToolTip.timeout: Compact.toolTipTimeout
+                            ToolTip.visible: groupBtn.hovered && !groupMenu.visible
+                            ToolTip.text: qsTr("Choose a layout in %1").arg(groupName)
+
+                            Menu {
+                                id: groupMenu
+                                onClosed: groupBtn.groupMenuClosedAt = Date.now()
+                                margins: 6
+                                topPadding: 5
+                                bottomPadding: 5
+                                background: Rectangle {
+                                    implicitWidth: 180
+                                    color: "#151d24"
+                                    border.color: "#ff9e00"
+                                    border.width: 1
+                                    radius: 6
+                                }
+                                Instantiator {
+                                    model: rootWindow.layoutsInGroup(layoutsCollectionModel, groupBtn.groupName)
+                                    delegate: MenuItem {
+                                        id: groupLayoutItem
+                                        property int layoutIndex: modelData
+                                        readonly property bool isActive: stackLayout.currentIndex === layoutIndex
+                                        text: {
+                                            var order = rootWindow.layoutOrderRevision;
+                                            if (order < 0)
+                                                return "";
+                                            return rootWindow.layoutDisplayName(layoutsCollectionModel, layoutIndex);
+                                        }
+                                        leftPadding: 12
+                                        onTriggered: {
+                                            if (rootWindow.scratchLayout && layoutsCollectionModel.get(layoutIndex) === rootWindow.scratchLayout)
+                                                return;
+                                            rootWindow.savedLayoutIndex = -1;
+                                            rootWindow.selectLayout(layoutIndex);
+                                        }
+                                        contentItem: Text {
+                                            text: groupLayoutItem.text
+                                            font.pixelSize: 11
+                                            font.bold: true
+                                            color: groupLayoutItem.isActive ? "#121214" : (groupLayoutItem.hovered ? "#00f5d4" : "#eeeeee")
+                                            horizontalAlignment: Text.AlignLeft
+                                            verticalAlignment: Text.AlignVCenter
+                                        }
+                                        background: Rectangle {
+                                            implicitWidth: 160
+                                            implicitHeight: 32
+                                            color: groupLayoutItem.isActive ? "#00f5d4" : (groupLayoutItem.hovered ? "#2a3540" : "transparent")
+                                            radius: 4
+                                        }
+                                    }
+                                    onObjectAdded: groupMenu.insertItem(index, object)
+                                    onObjectRemoved: groupMenu.removeItem(object)
+                                }
+                            }
+                        }
+                    }
 
                     Repeater {
                         model: rootWindow.toolbarLayoutModel
