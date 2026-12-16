@@ -2551,7 +2551,7 @@ Window {
                                         port: modelData ? (modelData.port || 8000) : 8000
                                         showVcaOverlay: (typeof generalSettings === "undefined") || generalSettings.showPlaybackVcaOverlay
                                         muted: !tileContainer.isAudible || tileContainer.userMuted
-                                        volume: 0.1
+                                        volume: (typeof generalSettings === "undefined") ? 0.1 : generalSettings.archiveVolume
                                          playerStatusMessage: {
                                               if (!modelData || recorderIp === "") {
                                                   return "";
@@ -2912,7 +2912,9 @@ Window {
                                                 contentItem: Image {
                                                     sourceSize: Qt.size(32, 32)
                                                     fillMode: Image.PreserveAspectFit
-                                                    source: "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ff3333' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><polygon points='11 5 6 9 2 9 2 15 6 15 11 19 11 5'></polygon><line x1='23' y1='9' x2='17' y2='15'></line><line x1='17' y1='9' x2='23' y2='15'></line></svg>"
+                                                    source: tileContainer.userMuted
+                                                        ? "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ff3333' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><polygon points='11 5 6 9 2 9 2 15 6 15 11 19 11 5'></polygon><line x1='23' y1='9' x2='17' y2='15'></line><line x1='17' y1='9' x2='23' y2='15'></line></svg>"
+                                                        : "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ff4500' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><polygon points='11 5 6 9 2 9 2 15 6 15 11 19 11 5'></polygon><path d='M15.54 8.46a5 5 0 0 1 0 7.07'></path></svg>"
                                                 }
 
                                                 MouseArea {
@@ -2921,15 +2923,20 @@ Window {
                                                     hoverEnabled: true
                                                     cursorShape: Qt.PointingHandCursor
                                                     onClicked: {
-                                                        tileContainer.userMuted = true;
-                                                        playerItem.volume = 0.0;
+                                                        if (tileContainer.userMuted) {
+                                                            tileContainer.userMuted = false;
+                                                            if (typeof generalSettings !== "undefined" && !(generalSettings.archiveVolume > 0))
+                                                                generalSettings.archiveVolume = 0.1;
+                                                        } else {
+                                                            tileContainer.userMuted = true;
+                                                        }
                                                     }
                                                 }
 
                                                 ToolTip.delay: 500
                                                 ToolTip.timeout: 5000
                                                 ToolTip.visible: muteMouseArea.containsMouse
-                                                ToolTip.text: qsTr("LNG_00106")
+                                                ToolTip.text: tileContainer.userMuted ? qsTr("Sound on") : qsTr("Mute")
                                             }
 
                                             Slider {
@@ -2939,14 +2946,11 @@ Window {
                                                 padding: 0
                                                 from: 0.0
                                                 to: 1.0
-                                                value: playerItem.volume
+                                                value: (typeof generalSettings === "undefined") ? 0.1 : generalSettings.archiveVolume
                                                 onMoved: {
-                                                    playerItem.volume = value;
-                                                    if (value > 0.0) {
-                                                        tileContainer.userMuted = false;
-                                                    } else {
-                                                        tileContainer.userMuted = true;
-                                                    }
+                                                    if (typeof generalSettings !== "undefined")
+                                                        generalSettings.archiveVolume = value;
+                                                    tileContainer.userMuted = !(value > 0);
                                                 }
 
                                                 background: Rectangle {
@@ -3019,7 +3023,8 @@ Window {
                                                     cursorShape: Qt.PointingHandCursor
                                                     onClicked: {
                                                         tileContainer.userMuted = false;
-                                                        playerItem.volume = 1.0;
+                                                        if (typeof generalSettings !== "undefined")
+                                                            generalSettings.archiveVolume = 1.0;
                                                     }
                                                 }
 

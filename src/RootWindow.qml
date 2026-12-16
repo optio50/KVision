@@ -372,6 +372,8 @@ ApplicationWindow {
         // System Stats temperature graph. "C" or "F". Samples stay in Celsius;
         // only the panel's numbers and scale change.
         property string statsTemperatureUnit: "C"
+        // Archive tile volume, 0 to 1. The mute button does not change this.
+        property real archiveVolume: 0.1
     }
 
     Settings {
@@ -832,6 +834,12 @@ ApplicationWindow {
                 generalSettings.detectionSoundVolume = diskSoundVolume;
             } else if (typeof DetectionSound !== "undefined") {
                 DetectionSound.setLevel(diskSoundVolume);
+            }
+            var diskArchiveVolume = parseFloat(Context.readSetting("", "archiveVolume", 0.1));
+            if (!(diskArchiveVolume >= 0 && diskArchiveVolume <= 1))
+                diskArchiveVolume = 0.1;
+            if (generalSettings.archiveVolume !== diskArchiveVolume) {
+                generalSettings.archiveVolume = diskArchiveVolume;
             }
             var diskSoundOn = String(Context.readSetting("", "targetSoundOnCameras", "[]"));
             if (!diskSoundOn)
@@ -2932,6 +2940,7 @@ ApplicationWindow {
             Context.writeSetting("", "targetNvrOnCameras", generalSettings.targetNvrOnCameras);
         Context.writeSetting("", "detectionSound", generalSettings.detectionSound);
         Context.writeSetting("", "detectionSoundVolume", generalSettings.detectionSoundVolume);
+        Context.writeSetting("", "archiveVolume", generalSettings.archiveVolume);
         if (rootWindow.nvrListReady)
             Context.writeSetting("", "targetSoundOnCameras", generalSettings.targetSoundOnCameras);
         Context.writeSetting("", "talkMicrophone", generalSettings.talkMicrophone);
