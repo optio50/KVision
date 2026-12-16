@@ -2547,6 +2547,8 @@ FocusScope {
                     return qsTr("YouTube was left out of this install. Cameras are unaffected.")
                 if (root.youtubePage !== "" && !youtubeMpv.framePresented)
                     return qsTr("Starting the channel...");
+                if (root.youtubePage === "" && !root.recorderOffline && root.stallLastAttemptMs > 0 && !pictureReady)
+                    return qsTr("Reconnecting");
                 if (!isError && !activeFramePresented)
                     return qsTr("LNG_00199");
                 var progress = activePlayerIndex === 1 ? qmlAvPlayer1.bufferProgress : qmlAvPlayer2.bufferProgress;
