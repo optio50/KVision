@@ -37,6 +37,9 @@ FocusScope {
     property bool tvSavedIgnoreGlobal: false
     // True when Live filled this tile. Picking a channel, or Back, puts the grid back.
     property bool tvGuideFilled: false
+    // A drawn aim box or a held PTZ button adds one. Tile drags are counted on their own.
+    property int rotateAimHolds: 0
+    readonly property bool rotateHold: d.isDragging || rotateAimHolds > 0
 
     function fillTileForGuide() {
         if (tvIndex < 0)
@@ -782,6 +785,7 @@ FocusScope {
                 return viewportItem.fullScreen || (root.size.width === 1 && root.size.height === 1);
             });
             player.layoutModel = root.model;
+            player.rotateLayout = root;
 
             // Connect mediaError signal
             var slot = function(errorSource) {
@@ -823,6 +827,7 @@ FocusScope {
                 player.y = 0;
                 player.width = 0;
                 player.height = 0;
+                player.setRotateHold(false);
 
                 // Drop the player with the cell. A pool kept every retired picture's
                 // decoders alive for as long as the layout stayed on screen.

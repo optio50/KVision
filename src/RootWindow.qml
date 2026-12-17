@@ -90,6 +90,15 @@ ApplicationWindow {
         onTriggered: rootWindow.backUpLayouts()
     }
 
+    // One second at a time, so a drag or an aim can hold the layout without losing the rest of the wait.
+    Timer {
+        id: layoutRotateTimer
+        interval: 1000
+        repeat: true
+        running: rootWindow.layoutRotateWait > 0 && rootWindow.layoutIndexReady
+        onTriggered: rootWindow.tickLayoutRotate()
+    }
+
     function backUpLayouts() {
         if (Context.isAuxiliary || rootWindow.isSyncing || layoutsCollectionModel.count === 0)
             return;
@@ -463,10 +472,160 @@ ApplicationWindow {
     property bool layoutReorderHold: false
     // Bumped whenever the layout order changes, so the list and the toolbar buttons re-read that order.
     property int layoutOrderRevision: 0
+    // Seconds left before this window shows the next layout in the group. Each window counts its own.
+    property int layoutRotateWait: 0
+    // Group names whose turn-taking is paused. Not saved. Each window keeps its own.
+    property var layoutRotatePaused: ({})
 
     // Reorder the saved layouts without letting the screen switch to a different one along the way.
     // The stack follows the moved row after this function returns, so the index is put back
     // on the next turn while the hold is still set.
+    function objectGroupName(layout) {
+        if (!layout || layout === scratchLayout || !layout.group)
+            return "";
+        return String(layout.group).trim();
+    }
+
+    // Put the rows in this order. The layout on screen stays on screen.
+    function applyLayoutOrder(desired) {
+        var collection = layoutsCollectionModel;
+        if (!desired || desired.length !== collection.count)
+            return false;
+        var same = true;
+        for (var i = 0; i < desired.length; ++i) {
+            if (collection.get(i) !== desired[i]) {
+                same = false;
+                break;
+            }
+        }
+        if (same)
+            return false;
+        var showing = collection.get(stackLayout.currentIndex);
+        layoutReorderHold = true;
+        for (var pos = 0; pos < desired.length; ++pos) {
+            if (collection.get(pos) === desired[pos])
+                continue;
+            var from = -1;
+            for (var n = pos + 1; n < collection.count; ++n) {
+                if (collection.get(n) === desired[pos]) {
+                    from = n;
+                    break;
+                }
+            }
+            if (from < 0)
+                break;
+            collection.move(from, pos);
+        }
+        Qt.callLater(function() {
+            layoutReorderHold = false;
+            if (showing) {
+                for (var j = 0; j < collection.count; ++j) {
+                    if (collection.get(j) === showing) {
+                        if (stackLayout.currentIndex !== j)
+                            stackLayout.currentIndex = j;
+                        break;
+                    }
+                }
+            }
+            rootWindow.armLayoutRotate();
+            windowLayoutSettings.currentIndex = stackLayout.currentIndex;
+        });
+        return true;
+    }
+
+    // Pull each group's layouts together. The first one stays where it was, and the later ones follow it.
+    function stackLayoutGroups() {
+        var collection = layoutsCollectionModel;
+        var all = [];
+        var saved = [];
+        var slots = [];
+        for (var i = 0; i < collection.count; ++i) {
+            var layout = collection.get(i);
+            all.push(layout);
+            if (layout === scratchLayout)
+                continue;
+            saved.push(layout);
+            slots.push(i);
+        }
+        var used = [];
+        var stacked = [];
+        for (var u = 0; u < saved.length; ++u)
+            used.push(false);
+        for (var a = 0; a < saved.length; ++a) {
+            if (used[a])
+                continue;
+            stacked.push(saved[a]);
+            used[a] = true;
+            var name = objectGroupName(saved[a]);
+            if (!name)
+                continue;
+            for (var b = a + 1; b < saved.length; ++b) {
+                if (used[b])
+                    continue;
+                if (objectGroupName(saved[b]) === name) {
+                    stacked.push(saved[b]);
+                    used[b] = true;
+                }
+            }
+        }
+        var desired = all.slice(0);
+        for (var s = 0; s < slots.length; ++s)
+            desired[slots[s]] = stacked[s];
+        return applyLayoutOrder(desired);
+    }
+
+    // The seconds box belongs on the first layout of a group. A layout with no group keeps its own box.
+    function isGroupSecondsRow(collection, index) {
+        var rev = layoutOrderRevision;
+        if (rev < 0 || !collection)
+            return true;
+        var name = layoutGroupOf(collection, index);
+        if (!name)
+            return true;
+        for (var i = 0; i < collection.count; ++i) {
+            if (collection.get(i) === scratchLayout)
+                continue;
+            if (layoutGroupOf(collection, i) === name)
+                return Number(i) === Number(index);
+        }
+        return false;
+    }
+
+    // One stored wait per group. The first layout in the group is the one the timer reads.
+    function unifyGroupRotate() {
+        var collection = layoutsCollectionModel;
+        var seen = {};
+        for (var i = 0; i < collection.count; ++i) {
+            if (collection.get(i) === scratchLayout)
+                continue;
+            var name = layoutGroupOf(collection, i);
+            if (!name || seen[name])
+                continue;
+            seen[name] = true;
+            var source = null;
+            var members = layoutsInGroup(collection, name);
+            if (members.length > 0)
+                source = collection.get(members[0]);
+            if (!source)
+                source = collection.get(i);
+            if (!source)
+                continue;
+            var seconds = parseInt(source.rotateSeconds, 10);
+            if (isNaN(seconds) || seconds < 5)
+                seconds = 5;
+            var on = source.rotateView === true;
+            for (var n = 0; n < collection.count; ++n) {
+                var layout = collection.get(n);
+                if (!layout || layout === scratchLayout)
+                    continue;
+                if (layoutGroupOf(collection, n) !== name)
+                    continue;
+                layout.rotateView = on;
+                layout.rotateSeconds = seconds;
+            }
+        }
+    }
+
     function moveLayoutKeepingView(fromIndex, toIndex) {
         var showing = layoutsCollectionModel.get(stackLayout.currentIndex);
         layoutReorderHold = true;
@@ -528,6 +687,162 @@ ApplicationWindow {
         return indices;
     }
 
+    // The first layout in the group holds the checkbox and the wait. The others copy it.
+    function groupRotateSpec(collection, name) {
+        var rev = layoutOrderRevision;
+        var spec = { count: 0, on: false, seconds: 15 };
+        if (rev < 0 || !collection || !name)
+            return spec;
+        var members = layoutsInGroup(collection, name);
+        spec.count = members.length;
+        if (members.length < 1)
+            return spec;
+        var first = collection.get(members[0]);
+        if (!first)
+            return spec;
+        var seconds = parseInt(first.rotateSeconds, 10);
+        spec.seconds = (isNaN(seconds) || seconds < 5) ? 15 : seconds;
+        spec.on = members.length >= 2 && first.rotateView === true;
+        return spec;
+    }
+
+    function rotateSpec(collection, index) {
+        var idle = { active: false, seconds: 15, next: -1 };
+        var group = layoutGroupOf(collection, index);
+        if (!group)
+            return idle;
+        var members = layoutsInGroup(collection, group);
+        if (members.length < 2)
+            return idle;
+        var first = collection.get(members[0]);
+        if (!first || first.rotateView !== true)
+            return idle;
+        var seconds = parseInt(first.rotateSeconds, 10);
+        if (isNaN(seconds) || seconds < 5)
+            seconds = 5;
+        var next = -1;
+        for (var n = 0; n < members.length; ++n) {
+            if (Number(members[n]) === Number(index)) {
+                next = members[(n + 1) % members.length];
+                break;
+            }
+        }
+        if (next < 0)
+            return idle;
+        return { active: true, seconds: seconds, next: next };
+    }
+
+    function groupRotatePaused(name) {
+        var paused = layoutRotatePaused;
+        name = String(name || "").trim();
+        return !!(name && paused && paused[name]);
+    }
+
+    // Replace the map so the menu re-reads it. Returns true when the name's flag changed.
+    function writeGroupRotatePaused(name, paused) {
+        name = String(name || "").trim();
+        if (!name)
+            return false;
+        var current = layoutRotatePaused || {};
+        var was = !!current[name];
+        if (was === !!paused)
+            return false;
+        var copy = {};
+        for (var k in current) {
+            if (current[k] && k !== name)
+                copy[k] = true;
+        }
+        if (paused)
+            copy[name] = true;
+        layoutRotatePaused = copy;
+        return true;
+    }
+
+    function setGroupRotatePaused(name, paused) {
+        writeGroupRotatePaused(name, paused);
+        armLayoutRotate();
+    }
+
+    function armLayoutRotate() {
+        if (!layoutIndexReady)
+            return;
+        var index = stackLayout.currentIndex;
+        var spec = rotateSpec(layoutsCollectionModel, index);
+        var group = layoutGroupOf(layoutsCollectionModel, index);
+        if (!spec.active || groupRotatePaused(group)) {
+            layoutRotateWait = 0;
+            return;
+        }
+        layoutRotateWait = spec.seconds;
+    }
+
+    function tickLayoutRotate() {
+        if (layoutReorderHold || layoutRotateWait <= 0)
+            return;
+        var index = stackLayout.currentIndex;
+        if (groupRotatePaused(layoutGroupOf(layoutsCollectionModel, index))) {
+            layoutRotateWait = 0;
+            return;
+        }
+        var wall = layoutRepeater.itemAt(index);
+        if (wall && wall.rotateHold)
+            return;
+        layoutRotateWait = layoutRotateWait - 1;
+        if (layoutRotateWait > 0)
+            return;
+        var spec = rotateSpec(layoutsCollectionModel, stackLayout.currentIndex);
+        if (!spec.active || spec.next < 0 || spec.next === stackLayout.currentIndex) {
+            layoutRotateWait = spec.active ? spec.seconds : 0;
+            return;
+        }
+        selectLayout(spec.next);
+    }
+
+    // Write one group's rotate switch and wait onto every layout in it.
+    function setGroupRotate(collection, name, on, seconds) {
+        name = String(name || "").trim();
+        if (!name)
+            return;
+        seconds = parseInt(seconds, 10);
+        if (isNaN(seconds) || seconds < 5)
+            seconds = 5;
+        var members = layoutsInGroup(collection, name);
+        if (members.length < 2)
+            return;
+        for (var i = 0; i < members.length; ++i) {
+            var layout = collection.get(members[i]);
+            if (!layout)
+                continue;
+            layout.rotateView = !!on;
+            layout.rotateSeconds = seconds;
+        }
+        if (!on)
+            writeGroupRotatePaused(name, false);
+        armLayoutRotate();
+    }
+
+    // A layout that joins a group takes the wait that group already has.
+    function adoptGroupRotate(collection, index) {
+        var name = layoutGroupOf(collection, index);
+        if (!name) {
+            armLayoutRotate();
+            return;
+        }
+        var members = layoutsInGroup(collection, name);
+        if (members.length < 2) {
+            writeGroupRotatePaused(name, false);
+            armLayoutRotate();
+            return;
+        }
+        var donorIndex = members[0] !== index ? members[0] : members[1];
+        var donor = collection.get(donorIndex);
+        if (!donor) {
+            armLayoutRotate();
+            return;
+        }
+        setGroupRotate(collection, name, donor.rotateView, donor.rotateSeconds);
+    }
+
     function toolbarLayoutIndices(collection) {
         var indices = [];
         if (!collection) return indices;
@@ -548,6 +863,20 @@ ApplicationWindow {
                 names.push(group);
         }
         return names;
+    }
+
+    // Layout indices for one group's menu. -1 is the Play/Pause row, and only while Rotate view is on.
+    function groupMenuEntries(collection, name) {
+        var rev = layoutOrderRevision;
+        var entries = [];
+        if (rev < 0 || !collection || !name)
+            return entries;
+        if (groupRotateSpec(collection, name).on)
+            entries.push(-1);
+        var members = layoutsInGroup(collection, name);
+        for (var i = 0; i < members.length; ++i)
+            entries.push(members[i]);
+        return entries;
     }
 
     // Step through the layouts the wheel is allowed to reach.
@@ -1790,6 +2119,9 @@ ApplicationWindow {
                     ? Context.config.currentIndex
                     : windowLayoutSettings.currentIndex;
             stackLayout.currentIndex = currentIndex.clamp(0, layoutsCollectionModel.count - 1);
+            rootWindow.stackLayoutGroups();
+            rootWindow.unifyGroupRotate();
+            rootWindow.armLayoutRotate();
         }
     }
 
@@ -2575,6 +2907,7 @@ ApplicationWindow {
                             id: groupBtn
                             property string groupName: modelData
                             property double groupMenuClosedAt: 0
+                            readonly property bool rotatePaused: rootWindow.groupRotatePaused(groupName)
                             readonly property bool holdsCurrent: {
                                 var order = rootWindow.layoutOrderRevision;
                                 if (order < 0)
@@ -2627,12 +2960,15 @@ ApplicationWindow {
                                     radius: 6
                                 }
                                 Instantiator {
-                                    model: rootWindow.layoutsInGroup(layoutsCollectionModel, groupBtn.groupName)
+                                    model: rootWindow.groupMenuEntries(layoutsCollectionModel, groupBtn.groupName)
                                     delegate: MenuItem {
                                         id: groupLayoutItem
                                         property int layoutIndex: modelData
-                                        readonly property bool isActive: stackLayout.currentIndex === layoutIndex
+                                        readonly property bool isRotateControl: layoutIndex < 0
+                                        readonly property bool isActive: !isRotateControl && stackLayout.currentIndex === layoutIndex
                                         text: {
+                                            if (isRotateControl)
+                                                return groupBtn.rotatePaused ? qsTr("Play") : qsTr("Pause");
                                             var order = rootWindow.layoutOrderRevision;
                                             if (order < 0)
                                                 return "";
@@ -2640,24 +2976,48 @@ ApplicationWindow {
                                         }
                                         leftPadding: 12
                                         onTriggered: {
+                                            if (isRotateControl) {
+                                                rootWindow.setGroupRotatePaused(groupBtn.groupName, !groupBtn.rotatePaused);
+                                                return;
+                                            }
                                             if (rootWindow.scratchLayout && layoutsCollectionModel.get(layoutIndex) === rootWindow.scratchLayout)
                                                 return;
                                             rootWindow.savedLayoutIndex = -1;
                                             rootWindow.selectLayout(layoutIndex);
                                         }
+                                        ToolTip.delay: Compact.toolTipDelay
+                                        ToolTip.timeout: Compact.toolTipTimeout
+                                        ToolTip.visible: hovered && isRotateControl
+                                        ToolTip.text: groupBtn.rotatePaused
+                                                      ? qsTr("Start this group changing layouts again.")
+                                                      : qsTr("Stop this group from changing layouts.")
                                         contentItem: Text {
                                             text: groupLayoutItem.text
                                             font.pixelSize: 11
                                             font.bold: true
-                                            color: groupLayoutItem.isActive ? "#121214" : (groupLayoutItem.hovered ? "#00f5d4" : "#eeeeee")
+                                            color: groupLayoutItem.isRotateControl
+                                                   ? (groupLayoutItem.hovered ? "#ffffff" : "#ff9e00")
+                                                   : (groupLayoutItem.isActive ? "#121214" : (groupLayoutItem.hovered ? "#00f5d4" : "#eeeeee"))
                                             horizontalAlignment: Text.AlignLeft
                                             verticalAlignment: Text.AlignVCenter
                                         }
                                         background: Rectangle {
                                             implicitWidth: 160
                                             implicitHeight: 32
-                                            color: groupLayoutItem.isActive ? "#00f5d4" : (groupLayoutItem.hovered ? "#2a3540" : "transparent")
+                                            color: groupLayoutItem.isRotateControl
+                                                   ? (groupLayoutItem.hovered ? "#3a4550" : "transparent")
+                                                   : (groupLayoutItem.isActive ? "#00f5d4" : (groupLayoutItem.hovered ? "#2a3540" : "transparent"))
                                             radius: 4
+                                            Rectangle {
+                                                visible: groupLayoutItem.isRotateControl
+                                                anchors.left: parent.left
+                                                anchors.right: parent.right
+                                                anchors.bottom: parent.bottom
+                                                anchors.leftMargin: 8
+                                                anchors.rightMargin: 8
+                                                height: 1
+                                                color: "#3a4550"
+                                            }
                                         }
                                     }
                                     onObjectAdded: groupMenu.insertItem(index, object)
@@ -2904,6 +3264,8 @@ ApplicationWindow {
             anchors.fill: parent
 
             onCurrentIndexChanged: {
+                if (!(rootWindow.layoutReorderHold || !rootWindow.layoutIndexReady || currentIndex < 0))
+                    rootWindow.armLayoutRotate();
                 if (rootWindow.layoutReorderHold || !rootWindow.layoutIndexReady || currentIndex < 0)
                     return;
                 windowLayoutSettings.currentIndex = currentIndex;

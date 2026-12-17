@@ -56,6 +56,9 @@ class ViewportsLayoutModel : public QAbstractListModel
     QMLAV_PROPERTY(QString, name, setName, nameChanged) = "";
     // Toolbar group. Empty stays on the bar. A name is hidden until that group is opened.
     QMLAV_PROPERTY(QString, group, setGroup, groupChanged) = "";
+    // Shared by every layout with the same group name. The wait is whole seconds, and 5 is the shortest.
+    QMLAV_PROPERTY(bool, rotateView, setRotateView, rotateViewChanged) = false;
+    QMLAV_PROPERTY(int, rotateSeconds, setRotateSeconds, rotateSecondsChanged) = 15;
     // A stable id of this layout (set once, saved with it). Its backups are found through it, so a rename or a move in the list
     // does not lose them.
     QMLAV_PROPERTY(QString, uid, setUid, uidChanged);

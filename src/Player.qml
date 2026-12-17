@@ -33,6 +33,25 @@ FocusScope {
 
     // --- Point the camera at a box drawn on the wide lens (3D positioning of a two-lens PTZ camera) ---
     property bool isAimMode: false   // the next drag on the picture is sent to the camera
+    // The layout that should wait while this tile is aiming or holding a PTZ button.
+    property var rotateLayout: null
+    property bool rotateHoldOn: false
+    function setRotateHold(on) {
+        on = !!on;
+        if (rotateHoldOn === on)
+            return;
+        if (!rotateLayout) {
+            rotateHoldOn = false;
+            return;
+        }
+        rotateHoldOn = on;
+        rotateLayout.rotateAimHolds += on ? 1 : -1;
+        if (rotateLayout.rotateAimHolds < 0)
+            rotateLayout.rotateAimHolds = 0;
+    }
+    function noteRotateHold() {
+        setRotateHold(aimMouseArea.isDragging || ptzPad.pressedCount > 0);
+    }
     property bool aimWide: false     // this tile's lens takes a drawn box (the "3D" badge shows)
     property bool aimIsWide: false   // ... and it is the wide lens of a two-lens PTZ (a box picks a spot in the whole scene)
     property var aimTarget: null     // { ip, http, channel, user, pass } of the camera and its own wide-lens channel
@@ -2362,6 +2381,7 @@ FocusScope {
     }
 
     Component.onDestruction: {
+        setRotateHold(false);
         if (root.targetWatching) HikvisionEvents.unwatch(root.watchedIp);
         timer.stop();
         qmlAvPlayer1.autoPlay = false;
@@ -3230,6 +3250,7 @@ FocusScope {
                 currentX = mouse.x;
                 currentY = mouse.y;
                 isDragging = true;
+                root.noteRotateHold();
             }
             onPositionChanged: {
                 if (isDragging) {
@@ -3237,11 +3258,17 @@ FocusScope {
                     currentY = Math.max(0, Math.min(mouse.y, parent.height));
                 }
             }
-            onCanceled: isDragging = false
-            onReleased: {
-                if (!isDragging)
-                    return;
+            onCanceled: {
                 isDragging = false;
+                root.noteRotateHold();
+            }
+            onReleased: {
+                if (!isDragging) {
+                    root.noteRotateHold();
+                    return;
+                }
+                isDragging = false;
+                root.noteRotateHold();
                 var x1 = Math.min(startX, currentX);
                 var y1 = Math.min(startY, currentY);
                 var w = Math.abs(startX - currentX);
@@ -4279,12 +4306,14 @@ FocusScope {
                                             if (modelData.type === "aim" || modelData.type === "home")
                                                 return;
                                             ptzPad.pressedCount++;
+                                            root.noteRotateHold();
                                             ptzPad.ptzCommand(modelData.cmd, false);
                                         }
                                         onReleased: {
                                             if (modelData.type === "aim" || modelData.type === "home")
                                                 return;
                                             ptzPad.pressedCount = Math.max(0, ptzPad.pressedCount - 1);
+                                            root.noteRotateHold();
                                             if (modelData.type === "move")
                                                 ptzPad.ptzCommand(modelData.cmd, true);
                                         }
@@ -4292,6 +4321,7 @@ FocusScope {
                                             if (modelData.type === "aim" || modelData.type === "home")
                                                 return;
                                             ptzPad.pressedCount = Math.max(0, ptzPad.pressedCount - 1);
+                                            root.noteRotateHold();
                                             if (modelData.type === "move")
                                                 ptzPad.ptzCommand(modelData.cmd, true);
                                         }

@@ -203,32 +203,114 @@ FocusScope {
         }
     }
 
-    function savedLayoutPosition(collectionIndex) {
-        var saved = savedLayoutIndices;
-        for (var i = 0; i < saved.length; ++i) {
-            if (saved[i] === collectionIndex)
-                return i;
+    function savedLayoutObjects() {
+        var saved = [];
+        var scratch = rootWindow.scratchLayout;
+        for (var i = 0; i < layoutsCollectionModel.count; ++i) {
+            var layout = layoutsCollectionModel.get(i);
+            if (layout && layout !== scratch)
+                saved.push(layout);
         }
-        return -1;
+        return saved;
+    }
+
+    function groupBlockBounds(saved, pos) {
+        var name = rootWindow.objectGroupName(saved[pos]);
+        var start = pos;
+        var end = pos;
+        if (name) {
+            while (start > 0 && rootWindow.objectGroupName(saved[start - 1]) === name)
+                start = start - 1;
+            while (end + 1 < saved.length && rootWindow.objectGroupName(saved[end + 1]) === name)
+                end = end + 1;
+        }
+        return { start: start, end: end, name: name };
+    }
+
+    // Inside a group, up and down reorder that group. At the edge, the whole group moves as one block.
+    function savedOrderAfterMove(saved, pos, direction) {
+        var bounds = groupBlockBounds(saved, pos);
+        if (bounds.name && direction < 0 && pos > bounds.start) {
+            var up = saved.slice(0);
+            var above = up[pos - 1];
+            up[pos - 1] = up[pos];
+            up[pos] = above;
+            return up;
+        }
+        if (bounds.name && direction > 0 && pos < bounds.end) {
+            var down = saved.slice(0);
+            var below = down[pos + 1];
+            down[pos + 1] = down[pos];
+            down[pos] = below;
+            return down;
+        }
+        var b0 = bounds.start;
+        var b1 = bounds.end;
+        var block = saved.slice(b0, b1 + 1);
+        if (direction < 0) {
+            if (b0 === 0)
+                return null;
+            var left = groupBlockBounds(saved, b0 - 1);
+            return saved.slice(0, left.start).concat(block).concat(saved.slice(left.start, b0)).concat(saved.slice(b1 + 1));
+        }
+        if (b1 >= saved.length - 1)
+            return null;
+        var right = groupBlockBounds(saved, b1 + 1);
+        return saved.slice(0, b0).concat(saved.slice(b1 + 1, right.end + 1)).concat(block).concat(saved.slice(right.end + 1));
+    }
+
+    function orderWithScratch(saved) {
+        var scratch = rootWindow.scratchLayout;
+        var desired = [];
+        var s = 0;
+        for (var i = 0; i < layoutsCollectionModel.count; ++i) {
+            var layout = layoutsCollectionModel.get(i);
+            if (layout === scratch)
+                desired.push(layout);
+            else {
+                desired.push(saved[s]);
+                s = s + 1;
+            }
+        }
+        return desired;
     }
 
     function canMoveSavedLayout(fromIndex, direction) {
-        var pos = savedLayoutPosition(fromIndex);
+        var moving = layoutsCollectionModel.get(fromIndex);
+        if (!moving)
+            return false;
+        var saved = savedLayoutObjects();
+        var pos = -1;
+        for (var i = 0; i < saved.length; ++i) {
+            if (saved[i] === moving) {
+                pos = i;
+                break;
+            }
+        }
         if (pos < 0)
             return false;
-        var destPos = pos + direction;
-        return destPos >= 0 && destPos < savedLayoutIndices.length;
+        return savedOrderAfterMove(saved, pos, direction) !== null;
     }
 
     // direction -1 moves the selected layout toward the top of the list, +1 toward the bottom.
-    // The toolbar buttons walk this same list.
     function moveSavedLayout(fromIndex, direction) {
         if (!canMoveSavedLayout(fromIndex, direction))
             return;
-        var destPos = savedLayoutPosition(fromIndex) + direction;
         var moving = layoutsCollectionModel.get(fromIndex);
-        var toIndex = savedLayoutIndices[destPos];
-        rootWindow.moveLayoutKeepingView(fromIndex, toIndex);
+        var saved = savedLayoutObjects();
+        var pos = -1;
+        for (var i = 0; i < saved.length; ++i) {
+            if (saved[i] === moving) {
+                pos = i;
+                break;
+            }
+        }
+        if (pos < 0)
+            return;
+        var next = savedOrderAfterMove(saved, pos, direction);
+        if (!next)
+            return;
+        rootWindow.applyLayoutOrder(orderWithScratch(next));
         for (var j = 0; j < layoutsCollectionModel.count; ++j) {
             if (layoutsCollectionModel.get(j) === moving) {
                 selectedLayoutIndex = j;
@@ -2071,9 +2153,9 @@ FocusScope {
 
                             Repeater {
                                 model: rootSideBar.savedLayoutIndices
-                                delegate: RowLayout {
+                                delegate: ColumnLayout {
                                     id: presetRow
-                                    spacing: 12
+                                    spacing: 6
                                     Layout.fillWidth: true
 
                                     property var layout: {
@@ -2082,6 +2164,55 @@ FocusScope {
                                             return null;
                                         return layoutsCollectionModel.get(modelData);
                                     }
+                                    readonly property string groupName: {
+                                        var order = rootWindow.layoutOrderRevision;
+                                        if (order < 0 || !layout || !layout.group)
+                                            return "";
+                                        return String(layout.group).trim();
+                                    }
+                                    readonly property var rotateInfo: rootWindow.groupRotateSpec(layoutsCollectionModel, groupName)
+                                    readonly property bool rotateEnabled: rotateInfo.count >= 2
+                                    readonly property bool rotateOn: !!rotateInfo.on
+                                    readonly property int rotateSeconds: rotateInfo.seconds >= 5 ? rotateInfo.seconds : 15
+                                    readonly property bool groupStarts: {
+                                        var order = rootWindow.layoutOrderRevision;
+                                        if (order < 0 || !groupName)
+                                            return false;
+                                        var saved = rootSideBar.savedLayoutIndices;
+                                        if (index <= 0)
+                                            return true;
+                                        return rootWindow.layoutGroupOf(layoutsCollectionModel, saved[index - 1]) !== groupName;
+                                    }
+                                    readonly property bool groupEnds: {
+                                        var order = rootWindow.layoutOrderRevision;
+                                        if (order < 0 || !groupName)
+                                            return false;
+                                        var saved = rootSideBar.savedLayoutIndices;
+                                        if (index < 0 || index >= saved.length - 1)
+                                            return true;
+                                        return rootWindow.layoutGroupOf(layoutsCollectionModel, saved[index + 1]) !== groupName;
+                                    }
+                                    // The next group's top line is the divider, so this row does not add a second one.
+                                    readonly property bool groupLineBelow: {
+                                        if (!groupEnds)
+                                            return false;
+                                        var order = rootWindow.layoutOrderRevision;
+                                        var saved = rootSideBar.savedLayoutIndices;
+                                        if (order < 0 || index < 0 || index >= saved.length - 1)
+                                            return true;
+                                        return rootWindow.layoutGroupOf(layoutsCollectionModel, saved[index + 1]) === "";
+                                    }
+
+                                    Rectangle {
+                                        visible: presetRow.groupStarts
+                                        Layout.fillWidth: true
+                                        Layout.preferredHeight: 1
+                                        color: "#ff9e00"
+                                    }
+
+                                    RowLayout {
+                                        spacing: 12
+                                        Layout.fillWidth: true
 
                                     // Active preset indicator
                                     Rectangle {
@@ -2091,13 +2222,15 @@ FocusScope {
                                         color: stackLayout.currentIndex === modelData ? "#00f5d4" : "transparent"
                                     }
 
-                                    // Editable preset name field
+                                    // Same width on every row, so a hidden seconds box cannot stretch the name.
                                     TextField {
                                         id: nameField
                                         text: (presetRow.layout && presetRow.layout.name) ? presetRow.layout.name : ""
                                         placeholderText: qsTr("LNG_00288").arg(index + 1)
                                         selectByMouse: true
-                                        Layout.fillWidth: true
+                                        Layout.preferredWidth: 280
+                                        Layout.minimumWidth: 280
+                                        Layout.maximumWidth: 280
                                         color: "white"
                                         background: Rectangle {
                                             color: "#0f151b"
@@ -2110,6 +2243,73 @@ FocusScope {
                                                 presetRow.layout.name = text;
                                             }
                                         }
+                                    }
+
+                                    CheckBox {
+                                        id: rotateBox
+                                        text: qsTr("Rotate view")
+                                        enabled: presetRow.rotateEnabled
+                                        checked: presetRow.rotateEnabled && presetRow.rotateOn
+                                        palette.highlight: "#00f5d4"
+                                        Layout.alignment: Qt.AlignVCenter
+                                        ToolTip.visible: hovered
+                                        ToolTip.delay: Compact.toolTipDelay
+                                        ToolTip.timeout: Compact.toolTipTimeout
+                                        ToolTip.text: presetRow.rotateEnabled
+                                                      ? qsTr("Show each layout in this group, then the next. The seconds are set on the first layout in the group.")
+                                                      : qsTr("Type the same group on at least two layouts. Those layouts then take turns.")
+                                        onClicked: {
+                                            var turnOn = !presetRow.rotateOn;
+                                            checked = Qt.binding(function() { return presetRow.rotateEnabled && presetRow.rotateOn; });
+                                            if (!presetRow.rotateEnabled || !presetRow.groupName)
+                                                return;
+                                            rootWindow.setGroupRotate(layoutsCollectionModel, presetRow.groupName, turnOn, presetRow.rotateSeconds);
+                                        }
+                                    }
+
+                                    TextField {
+                                        id: secondsField
+                                        readonly property bool shown: rootWindow.isGroupSecondsRow(layoutsCollectionModel, modelData)
+                                        opacity: shown ? 1 : 0
+                                        enabled: shown && presetRow.rotateEnabled && rotateBox.checked
+                                        selectByMouse: true
+                                        horizontalAlignment: Text.AlignHCenter
+                                        Layout.preferredWidth: 56
+                                        Layout.minimumWidth: 56
+                                        Layout.maximumWidth: 56
+                                        Layout.alignment: Qt.AlignVCenter
+                                        validator: IntValidator { bottom: 5; top: 86400 }
+                                        inputMethodHints: Qt.ImhDigitsOnly
+                                        color: "white"
+                                        text: "15"
+                                        property int shownSeconds: presetRow.rotateSeconds
+                                        onShownSecondsChanged: {
+                                            if (!activeFocus)
+                                                text = String(shownSeconds);
+                                        }
+                                        Component.onCompleted: text = String(shownSeconds)
+                                        background: Rectangle {
+                                            color: "#0f151b"
+                                            radius: 4
+                                            border.color: secondsField.activeFocus ? "#ff7a00" : "#2a3540"
+                                        }
+                                        onEditingFinished: {
+                                            if (!presetRow.rotateEnabled || !presetRow.groupName)
+                                                return;
+                                            var n = parseInt(text, 10);
+                                            if (isNaN(n) || n < 5)
+                                                n = 5;
+                                            text = String(n);
+                                            rootWindow.setGroupRotate(layoutsCollectionModel, presetRow.groupName, rotateBox.checked, n);
+                                        }
+                                    }
+
+                                    Text {
+                                        text: qsTr("seconds")
+                                        opacity: secondsField.shown ? 1 : 0
+                                        color: secondsField.enabled ? "#8898a6" : "#3a4550"
+                                        font.pixelSize: 12
+                                        Layout.alignment: Qt.AlignVCenter
                                     }
 
                                     TextField {
@@ -2125,10 +2325,29 @@ FocusScope {
                                             border.color: groupField.activeFocus ? "#ff7a00" : "#2a3540"
                                         }
                                         onEditingFinished: {
-                                            if (presetRow.layout) {
-                                                presetRow.layout.group = text.trim();
+                                            if (!presetRow.layout)
+                                                return;
+                                            var layout = presetRow.layout;
+                                            var next = text.trim();
+                                            var prev = layout.group ? String(layout.group).trim() : "";
+                                            if (prev === next)
+                                                return;
+                                            layout.group = next;
+                                            Qt.callLater(function() {
+                                                rootWindow.stackLayoutGroups();
+                                                var idx = -1;
+                                                for (var j = 0; j < layoutsCollectionModel.count; ++j) {
+                                                    if (layoutsCollectionModel.get(j) === layout) {
+                                                        idx = j;
+                                                        break;
+                                                    }
+                                                }
+                                                if (idx < 0)
+                                                    return;
+                                                rootSideBar.selectedLayoutIndex = idx;
+                                                rootWindow.adoptGroupRotate(layoutsCollectionModel, idx);
                                                 rootWindow.noteLayoutEdited();
-                                            }
+                                            });
                                         }
                                         ToolTip.delay: Compact.toolTipDelay
                                         ToolTip.timeout: Compact.toolTipTimeout
@@ -2145,9 +2364,10 @@ FocusScope {
                                         ToolTip.text: qsTr("Show this layout on the top toolbar")
                                         checked: presetRow.layout ? presetRow.layout.visible : true
                                         onCheckedChanged: {
-                                            if (presetRow.layout) {
-                                                presetRow.layout.visible = checked;
-                                            }
+                                            if (!presetRow.layout || presetRow.layout.visible === checked)
+                                                return;
+                                            presetRow.layout.visible = checked;
+                                            rootWindow.adoptGroupRotate(layoutsCollectionModel, modelData);
                                         }
                                         palette.highlight: "#00f5d4"
                                     }
@@ -2217,6 +2437,14 @@ FocusScope {
                                         ToolTip.timeout: Compact.toolTipTimeout
                                         ToolTip.visible: delPresetBtn.hovered
                                         ToolTip.text: qsTr("LNG_00286")
+                                    }
+                                    }
+
+                                    Rectangle {
+                                        visible: presetRow.groupLineBelow
+                                        Layout.fillWidth: true
+                                        Layout.preferredHeight: 1
+                                        color: "#ff9e00"
                                     }
                                 }
                             }
