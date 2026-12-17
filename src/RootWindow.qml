@@ -550,7 +550,8 @@ ApplicationWindow {
         return names;
     }
 
-    // Step through the same visible saved layouts shown on the top bar.
+    // Step through the layouts the wheel is allowed to reach.
+    // A grouped layout stays inside that group. A toolbar layout stays on the bar.
     // direction > 0 moves to the next page (scroll down), < 0 to the previous.
     function stepVisibleLayout(collection, currentIndex, direction) {
         if (!collection || collection.count < 1) return -1;
@@ -559,10 +560,16 @@ ApplicationWindow {
         if (start < 0 || start >= count) {
             start = direction > 0 ? -1 : 0;
         }
+        var group = (start >= 0 && start < count) ? layoutGroupOf(collection, start) : "";
         for (var step = 1; step <= count; ++step) {
             var idx = (start + direction * step) % count;
             if (idx < 0) idx += count;
-            if (layoutShownOnToolbar(collection, idx)) return idx;
+            if (group !== "") {
+                if (layoutIsPageable(collection, idx) && layoutGroupOf(collection, idx) === group)
+                    return idx;
+            } else if (layoutShownOnToolbar(collection, idx)) {
+                return idx;
+            }
         }
         return -1;
     }
