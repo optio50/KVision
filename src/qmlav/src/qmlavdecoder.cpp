@@ -134,6 +134,23 @@ bool QmlAVDecoder::decodeAVPacket(const AVPacketPtr &avPacket)
     return false;
 }
 
+void QmlAVDecoder::noteFailure(int ret, const char *what)
+{
+    if (ret >= 0 || !what)
+        return;
+    // EAGAIN and end of file mean the decoder has nothing ready. EXIT is a close.
+    if (ret == AVERROR_EOF || ret == AVERROR(EAGAIN) || ret == AVERROR_EXIT)
+        return;
+    // Frames before the first one we show are the open, not a fault.
+    if (!m_failureCounts)
+        return;
+    if (m_context && m_context->demuxer && m_context->demuxer->isStopping())
+        return;
+
+    logWarning() << QString("%1: \"%2\" (%3)").arg(QString::fromLatin1(what)).arg(av_err2str(ret)).arg(ret);
+    g_decodeErrors.fetch_add(1, std::memory_order_relaxed);
+}
+
 QmlAVLoopController QmlAVDecoder::worker(const AVPacketPtr &avPacket)
 {
     AVFramePtr avFrame;
@@ -151,18 +168,12 @@ QmlAVLoopController QmlAVDecoder::worker(const AVPacketPtr &avPacket)
     // Get available frame from the decoder
     int ret = avcodec_receive_frame(m_avCodecCtx, avFrame);
     if (ret < 0) {
-        // Those two return values are special and mean there is no output
-        // frame available, but there were no errors during decoding.
-        if (ret != AVERROR_EOF && ret != AVERROR(EAGAIN)) {
-            logWarning() << QString("Unable to read decoded frame: \"%1\" (%2)").arg(av_err2str(ret)).arg(ret);
-            g_decodeErrors.fetch_add(1, std::memory_order_relaxed);
-        }
+        noteFailure(ret, "Unable to read decoded frame");
 
         // Submit the packet to the decoder
         ret = avcodec_send_packet(m_avCodecCtx, avPacket);
         if (ret < 0) {
-            logWarning() << QString("Unable send packet to decoder: \"%1\" (%2)").arg(av_err2str(ret)).arg(ret);
-            g_decodeErrors.fetch_add(1, std::memory_order_relaxed);
+            noteFailure(ret, "Unable send packet to decoder");
         } else {
             m_counters.packetsDecoded++;
         }
@@ -174,6 +185,7 @@ QmlAVLoopController QmlAVDecoder::worker(const AVPacketPtr &avPacket)
             m_counters.framesDiscarded++;
             return QmlAVLoopController::Retry;
         }
+        m_failureCounts = true;
 
         if (m_frameQueueLimit.addValue(frameQueueLength())) {
 

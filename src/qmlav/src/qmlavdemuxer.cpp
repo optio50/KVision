@@ -218,7 +218,8 @@ void QmlAVDemuxer::start()
                     logDebug() << "End of media";
                     return stop(QMediaPlayer::EndOfMedia);
                 }
-                if (ret != AVERROR_EXIT) {
+                // A close returns EIO or a timeout as well as AVERROR_EXIT. That is not a fault.
+                if (ret != AVERROR_EXIT && !isStopping()) {
                     logWarning() << QString("Unable read frame: \"%1\" (%2)").arg(av_err2str(ret)).arg(ret);
                     g_decodeErrors.fetch_add(1, std::memory_order_relaxed);
                 }
@@ -243,7 +244,8 @@ void QmlAVDemuxer::start()
                 return stop(QMediaPlayer::EndOfMedia);
             }
 
-            if (ret != AVERROR_EXIT) {
+            // A close returns EIO or a timeout as well as AVERROR_EXIT. That is not a fault.
+            if (ret != AVERROR_EXIT && !isStopping()) {
                 logWarning() << QString("Unable read frame: \"%1\" (%2)").arg(av_err2str(ret)).arg(ret);
                 g_decodeErrors.fetch_add(1, std::memory_order_relaxed);
             }

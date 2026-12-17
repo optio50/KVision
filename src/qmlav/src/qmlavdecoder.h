@@ -127,6 +127,11 @@ private:
 
     Counters m_counters;
     std::atomic<bool> m_flushRequested{false};
+    // Set on the decoder thread when publishFrame accepts a frame. Same thread reads it.
+    bool m_failureCounts = false;
+
+    // A close, a retry, or frames before the first shown picture are not faults.
+    void noteFailure(int ret, const char *what);
 };
 
 class QmlAVVideoDecoder final : public QmlAVDecoder

@@ -96,6 +96,10 @@ public:
 
     QVariantMap stat() const;
     qint64 bytesRead() const { return m_bytesRead.load(std::memory_order_relaxed); }
+    // True once stop has begun. A read or decode failure after this is the close, not a fault.
+    bool isStopping() const {
+        return m_closing.load(std::memory_order_relaxed) || m_interruptCallback.isAVInterruptRequested();
+    }
     bool hasVideo() const { return m_context && m_context->videoDecoder && m_context->videoDecoder->isOpen(); }
     // True when the stream has an audio track, including while that decoder is closed.
     bool hasAudio() const { return m_audioStreamIndex.load(std::memory_order_relaxed) >= 0; }
