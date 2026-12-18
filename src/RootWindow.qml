@@ -865,7 +865,7 @@ ApplicationWindow {
         return names;
     }
 
-    // Layout indices for one group's menu. -1 is the Play/Pause row, and only while Rotate view is on.
+    // Layout indices for one group's menu. -1 is the Cycle row, and only while Cycle view is on.
     function groupMenuEntries(collection, name) {
         var rev = layoutOrderRevision;
         var entries = [];
@@ -2965,10 +2965,11 @@ ApplicationWindow {
                                         id: groupLayoutItem
                                         property int layoutIndex: modelData
                                         readonly property bool isRotateControl: layoutIndex < 0
+                                        readonly property bool cycleOn: isRotateControl && !groupBtn.rotatePaused
                                         readonly property bool isActive: !isRotateControl && stackLayout.currentIndex === layoutIndex
                                         text: {
                                             if (isRotateControl)
-                                                return groupBtn.rotatePaused ? qsTr("Play") : qsTr("Pause");
+                                                return qsTr("Cycle");
                                             var order = rootWindow.layoutOrderRevision;
                                             if (order < 0)
                                                 return "";
@@ -2991,15 +2992,32 @@ ApplicationWindow {
                                         ToolTip.text: groupBtn.rotatePaused
                                                       ? qsTr("Start this group changing layouts again.")
                                                       : qsTr("Stop this group from changing layouts.")
-                                        contentItem: Text {
-                                            text: groupLayoutItem.text
-                                            font.pixelSize: 11
-                                            font.bold: true
-                                            color: groupLayoutItem.isRotateControl
-                                                   ? (groupLayoutItem.hovered ? "#ffffff" : "#ff9e00")
-                                                   : (groupLayoutItem.isActive ? "#121214" : (groupLayoutItem.hovered ? "#00f5d4" : "#eeeeee"))
-                                            horizontalAlignment: Text.AlignLeft
-                                            verticalAlignment: Text.AlignVCenter
+                                        contentItem: Item {
+                                            Row {
+                                                anchors.left: parent.left
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                spacing: 6
+                                                Text {
+                                                    visible: groupLayoutItem.isRotateControl
+                                                    width: 14
+                                                    text: groupLayoutItem.cycleOn ? "\u2713" : ""
+                                                    font.pixelSize: 13
+                                                    font.bold: true
+                                                    color: groupLayoutItem.hovered ? "#ffffff" : "#ff9e00"
+                                                    horizontalAlignment: Text.AlignHCenter
+                                                    verticalAlignment: Text.AlignVCenter
+                                                }
+                                                Text {
+                                                    text: groupLayoutItem.text
+                                                    font.pixelSize: 11
+                                                    font.bold: true
+                                                    color: groupLayoutItem.isRotateControl
+                                                           ? (groupLayoutItem.hovered ? "#ffffff" : "#ff9e00")
+                                                           : (groupLayoutItem.isActive ? "#121214" : (groupLayoutItem.hovered ? "#00f5d4" : "#eeeeee"))
+                                                    horizontalAlignment: Text.AlignLeft
+                                                    verticalAlignment: Text.AlignVCenter
+                                                }
+                                            }
                                         }
                                         background: Rectangle {
                                             implicitWidth: 160

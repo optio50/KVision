@@ -2247,7 +2247,7 @@ FocusScope {
 
                                     CheckBox {
                                         id: rotateBox
-                                        text: qsTr("Rotate view")
+                                        text: qsTr("Cycle view")
                                         enabled: presetRow.rotateEnabled
                                         checked: presetRow.rotateEnabled && presetRow.rotateOn
                                         palette.highlight: "#00f5d4"
