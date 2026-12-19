@@ -124,9 +124,13 @@ Starting point: [Arkanista/KVision](https://github.com/Arkanista/KVision) releas
 | :---: | :---: |
 | <a href="images/screenshot_recorders.png"><img src="images/screenshot_recorders.png" width="350" alt="Recorders"/></a> | <a href="images/screenshot_detection.png"><img src="images/screenshot_detection.png" width="350" alt="Detection"/></a> |
 
-| Camera tools |
+| Camera tools | Archive |
+| :---: | :---: |
+| <a href="images/screenshot_tools.png"><img src="images/screenshot_tools.png" width="350" alt="Camera tools"/></a> | <a href="images/screenshot_archive.png"><img src="images/screenshot_archive.png" width="350" alt="Archive"/></a> |
+
+| Smart search |
 | :---: |
-| <a href="images/screenshot_tools.png"><img src="images/screenshot_tools.png" width="350" alt="Camera tools"/></a> |
+| <a href="images/screenshot_smart.png"><img src="images/screenshot_smart.png" width="350" alt="Smart search"/></a> |
 
 These screenshots are of this version. The camera pictures are fictional, and the controls, menus, and settings are the current interface.
 
