@@ -1,3 +1,4 @@
+#include "pausedpicture.h"
 #include "qmlavplayer.h"
 #include "qmlavhwoutput.h"
 #include <QDateTime>
@@ -149,11 +150,20 @@ void QmlAVPlayer::stop()
     }
 
     setStatus(QMediaPlayer::NoMedia);
-    
+
     bool wasStopped = (m_playbackState == QMediaPlayer::StoppedState);
     if (!wasStopped) {
         qDebug() << "[QmlAVPlayer]" << this << "stop() called from state:" << m_playbackState << "source:" << m_source.toDisplayString();
     }
+
+    // Copy while the decoder is still alive. The chip texture turns green once
+    // the stream is dropped. The copy is plain bytes, so the tile can keep it.
+    const bool keepFrame = m_holdLastFrame;
+    m_holdLastFrame = false;
+    QImage still;
+    if (keepFrame && m_shownPicture)
+        still = m_shownPicture->ownedImage();
+    m_shownPicture.reset();
 
     if (m_demuxer) {
         disconnect(m_demuxer, nullptr, this, nullptr);
@@ -169,27 +179,14 @@ void QmlAVPlayer::stop()
     setVideoCodec(QString());
     
     if (wasStopped) {
-        m_holdLastFrame = false;
         m_stopping.store(false);
         return;
     }
 
-    // The archive pause sets this so the grid keeps the last picture instead of a black frame.
-    // The demuxer is already gone, so nothing keeps decoding behind that picture.
-    const bool keepFrame = m_holdLastFrame;
-    m_holdLastFrame = false;
-    if (!keepFrame && m_videoSurface) {
-        if (m_videoSurface->isActive()) {
-            m_videoSurface->stop();
-        }
-        QVideoSurfaceFormat format(QSize(1, 1), QVideoFrame::Format_RGB32);
-        m_videoSurface->start(format);
-        
-        QImage blackImg(1, 1, QImage::Format_RGB32);
-        blackImg.fill(Qt::black);
-        QVideoFrame blackFrame(blackImg);
-        m_videoSurface->present(blackFrame);
-    }
+    // The archive pause keeps the copied picture. Anything else, and a pause
+    // with nothing copied, paints black instead of the freed chip texture.
+    if (m_videoSurface)
+        presentOwnedPicture(keepFrame ? still : QImage());
 
     releaseAudioOutput();
     {
@@ -208,6 +205,25 @@ void QmlAVPlayer::stop()
     setHasAudio(false);
     setFramePresented(false);
     m_stopping.store(false);
+}
+
+void QmlAVPlayer::presentOwnedPicture(const QImage &picture)
+{
+    if (!m_videoSurface)
+        return;
+    QImage still = picture;
+    if (!pausedPictureIsOwned(still.width(), still.height())) {
+        still = QImage(1, 1, QImage::Format_RGB32);
+        still.fill(Qt::black);
+    } else if (still.format() != QImage::Format_RGB32) {
+        still = still.convertToFormat(QImage::Format_RGB32);
+    }
+    if (m_videoSurface->isActive())
+        m_videoSurface->stop();
+    QVideoSurfaceFormat format(still.size(), QVideoFrame::Format_RGB32);
+    if (!m_videoSurface->start(format))
+        return;
+    m_videoSurface->present(QVideoFrame(still));
 }
 
 void QmlAVPlayer::setVideoSurface(QAbstractVideoSurface *surface)
@@ -281,6 +297,7 @@ void QmlAVPlayer::frameHandler(const std::shared_ptr<QmlAVFrame> frame)
                     const bool glRejected = qvf.handleType() == QAbstractVideoBuffer::GLTextureHandle
                             && (!presented || (hw && hw->handleFailed()));
                     if (presented && !glRejected) {
+                        m_shownPicture = vf;
                         noteFramePresented();
                         if (!m_hasVideo) {
                             setHasVideo(true);

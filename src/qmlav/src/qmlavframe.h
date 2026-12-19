@@ -3,6 +3,7 @@
 
 #include <memory>
 
+#include <QImage>
 #include <QVideoFrame>
 #include <QAudioFormat>
 
@@ -76,6 +77,9 @@ public:
     QmlAVPixelFormat pixelFormat() const { return avFrame()->format; }
     QmlAVPixelFormat swPixelFormat() const;
     QmlAVColorSpace colorSpace() const;
+
+    // Bytes the tile can keep after the decoder is gone. A chip texture is not kept.
+    QImage ownedImage() const;
 
     operator QVideoFrame() const;
 };

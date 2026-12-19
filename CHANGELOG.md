@@ -6,6 +6,7 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 * **A YouTube channel is drawn in the tile.** Copying it from a second graphics context flashed the tile black for about a quarter of a second, about once a second. Xumo is unchanged.
+* **The live wall keeps its last picture when the archive opens.** Pausing the tiles left a green frame. Each tile now keeps a copy of the picture it was showing. A tile with no picture goes black.
 
 ## [3.12.0] - 14 Dec 2026
 

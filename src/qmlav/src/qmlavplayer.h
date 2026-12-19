@@ -8,6 +8,8 @@
 #include <QAudioOutput>
 #include <QTimer>
 #include <atomic>
+#include <memory>
+#include <QImage>
 #include <QMutex>
 
 #include "hwdecode_decision.h"
@@ -109,6 +111,7 @@ protected:
     void noteDecodedVideoFrame();
     void flushLiveVideo();
     void rejectHardware();
+    void presentOwnedPicture(const QImage &picture);
 
 private:
     bool m_complete;
@@ -133,6 +136,8 @@ private:
     QString m_graphicsRowCameraName;
     QMutex m_liveVideoMutex;
     LatestHold<std::shared_ptr<QmlAVFrame>> m_liveVideo;
+    // The picture on the tile. Copied out before the stream is dropped.
+    std::shared_ptr<QmlAVVideoFrame> m_shownPicture;
 };
 
 #endif // QMLAVPLAYER_H

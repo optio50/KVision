@@ -335,6 +335,7 @@ if(NOT ANDROID)
             src/recordersecrets.cpp
             src/tests/recordersecrets_tests.cpp
             src/tests/playback_tests.cpp
+            src/tests/pausedpicture_tests.cpp
             src/tests/hwdecode_tests.cpp
             src/tests/vaapi_handoff_tests.cpp
             src/tests/linkage_switch_tests.cpp

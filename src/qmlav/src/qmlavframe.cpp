@@ -1,4 +1,5 @@
 #include "qmlavframe.h"
+#include "pausedpicture.h"
 #include "qmlavdecoder.h"
 #include "qmlavutils.h"
 #include "qmlavvideobuffer.h"
@@ -106,6 +107,33 @@ QmlAVColorSpace QmlAVVideoFrame::colorSpace() const
     }
 
     return avFrame()->colorspace;
+}
+
+QImage QmlAVVideoFrame::ownedImage() const
+{
+    if (!isValid() || !pausedPictureIsOwned(avFrame()->width, avFrame()->height))
+        return {};
+
+    const AVFrame *src = avFrame();
+    AVFramePtr downloaded;
+    if (isHWDecoded()) {
+        downloaded->format = swPixelFormat();
+        downloaded->width = src->width;
+        downloaded->height = src->height;
+        if (av_hwframe_transfer_data(downloaded, src, 0) < 0)
+            return {};
+        src = downloaded;
+    }
+
+    QImage image(src->width, src->height, QImage::Format_RGB32);
+    if (image.isNull())
+        return {};
+    const uint8_t *planes[4] = {src->data[0], src->data[1], src->data[2], src->data[3]};
+    const int strides[4] = {src->linesize[0], src->linesize[1], src->linesize[2], src->linesize[3]};
+    if (!copySoftwarePlanesToRgb32(src->format, src->width, src->height,
+                                   planes, strides, image.bits(), image.bytesPerLine()))
+        return {};
+    return image;
 }
 
 QmlAVVideoFrame::operator QVideoFrame() const
