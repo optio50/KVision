@@ -108,23 +108,27 @@ Starting point: [Arkanista/KVision](https://github.com/Arkanista/KVision) releas
 
 ## Screenshots
 
-| Main Window Grid (5x5) | Main Window (Obfuscated Feeds) |
+| Twenty cameras | Large camera and five small |
 | :---: | :---: |
-| <a href="images/screenshot_main_grid.png"><img src="images/screenshot_main_grid.png" width="350" alt="Main Window Grid"/></a> | <a href="images/screenshot_main_obfuscated.png"><img src="images/screenshot_main_obfuscated.png" width="350" alt="Main Window Obfuscated"/></a> |
+| <a href="images/screenshot_wall.png"><img src="images/screenshot_wall.png" width="350" alt="Twenty cameras"/></a> | <a href="images/screenshot_large.png"><img src="images/screenshot_large.png" width="350" alt="Large camera and five small"/></a> |
 
-| Playback Archive Timeline | System Statistics Panel (Slide-out) |
+| Camera menu | Cycle |
 | :---: | :---: |
-| <a href="images/screenshot_archive_playback.png"><img src="images/screenshot_archive_playback.png" width="350" alt="Playback Archive"/></a> | <a href="images/screenshot_stats_overlay.png"><img src="images/screenshot_stats_overlay.png" width="350" alt="System Statistics"/></a> |
+| <a href="images/screenshot_menu.png"><img src="images/screenshot_menu.png" width="350" alt="Camera menu"/></a> | <a href="images/screenshot_cycle.png"><img src="images/screenshot_cycle.png" width="350" alt="Cycle"/></a> |
 
-| NVR Settings & Recorders | NVR Cameras List |
+| One camera | Presets |
 | :---: | :---: |
-| <a href="images/screenshot_nvr_settings.png"><img src="images/screenshot_nvr_settings.png" width="350" alt="NVR Settings"/></a> | <a href="images/screenshot_nvr_cameras.png"><img src="images/screenshot_nvr_cameras.png" width="350" alt="NVR Cameras"/></a> |
+| <a href="images/screenshot_one.png"><img src="images/screenshot_one.png" width="350" alt="One camera"/></a> | <a href="images/screenshot_presets.png"><img src="images/screenshot_presets.png" width="350" alt="Presets"/></a> |
 
-| Archive Timeframe Selection | General Application Settings |
+| Recorders | Detection |
 | :---: | :---: |
-| <a href="images/screenshot_archive_setup.png"><img src="images/screenshot_archive_setup.png" width="350" alt="Archive Setup"/></a> | <a href="images/screenshot_app_settings.png"><img src="images/screenshot_app_settings.png" width="350" alt="App Settings"/></a> |
+| <a href="images/screenshot_recorders.png"><img src="images/screenshot_recorders.png" width="350" alt="Recorders"/></a> | <a href="images/screenshot_detection.png"><img src="images/screenshot_detection.png" width="350" alt="Detection"/></a> |
 
-Screenshots are from the upstream project (version 2.x) and show the original interface. This fork's controls and layout have changed since.
+| Camera tools |
+| :---: |
+| <a href="images/screenshot_tools.png"><img src="images/screenshot_tools.png" width="350" alt="Camera tools"/></a> |
+
+These screenshots are of this version. The camera pictures are fictional, and the controls, menus, and settings are the current interface.
 
 ## Build and run
 
