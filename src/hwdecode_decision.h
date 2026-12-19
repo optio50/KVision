@@ -43,6 +43,16 @@ inline bool coalesceLiveVideo(bool isVideo, bool realTime)
     return isVideo && realTime;
 }
 
+// The tile hover's frame rate. It is the frames the stream delivered during this
+// stretch of wall-clock time. A frame the window did not finish drawing still counts,
+// so a large main picture does not make the number fall behind the bitrate beside it.
+inline int streamFramesPerSecond(int frames, qint64 elapsedMs)
+{
+    if (frames <= 0 || elapsedMs <= 0)
+        return 0;
+    return qRound(static_cast<double>(frames) * 1000.0 / static_cast<double>(elapsedMs));
+}
+
 // The graphics surface stores each row wider than the picture when the width
 // does not fill the driver's row. bytesPerPixel is 2 for a 10-bit row and
 // 1 for an 8-bit row. An unknown format passes 0. That is a measurement of

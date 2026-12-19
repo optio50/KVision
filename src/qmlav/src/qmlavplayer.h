@@ -106,6 +106,7 @@ protected:
     void noteFramePresented();
     void releaseAudioOutput();
     void enqueueFrame(const std::shared_ptr<QmlAVFrame> &frame);
+    void noteDecodedVideoFrame();
     void flushLiveVideo();
     void rejectHardware();
 
@@ -125,6 +126,7 @@ private:
     int m_fps = 0;
     int m_fpsCounter = 0;
     qint64 m_lastFpsTime = 0;
+    QMutex m_fpsMutex;
     qint64 m_lastFrameAtMs = 0;
     bool m_hardwareRejectSent = false;
     QString m_graphicsRowCameraKey;

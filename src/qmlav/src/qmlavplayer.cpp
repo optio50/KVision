@@ -3,6 +3,7 @@
 #include <QDateTime>
 #include <QDebug>
 #include <QImage>
+#include <QMutexLocker>
 #include <QVector>
 #include <atomic>
 
@@ -191,10 +192,13 @@ void QmlAVPlayer::stop()
     }
 
     releaseAudioOutput();
-    if (m_fps != 0) {
-        m_fps = 0;
+    {
+        QMutexLocker lock(&m_fpsMutex);
         m_fpsCounter = 0;
         m_lastFpsTime = 0;
+    }
+    if (m_fps != 0) {
+        m_fps = 0;
         emit fpsChanged();
     }
 
@@ -277,7 +281,6 @@ void QmlAVPlayer::frameHandler(const std::shared_ptr<QmlAVFrame> frame)
                     const bool glRejected = qvf.handleType() == QAbstractVideoBuffer::GLTextureHandle
                             && (!presented || (hw && hw->handleFailed()));
                     if (presented && !glRejected) {
-                        m_fpsCounter++;
                         noteFramePresented();
                         if (!m_hasVideo) {
                             setHasVideo(true);
@@ -296,20 +299,6 @@ void QmlAVPlayer::frameHandler(const std::shared_ptr<QmlAVFrame> frame)
                     }
                 }
 
-                qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
-                if (m_lastFpsTime == 0) {
-                    m_lastFpsTime = nowMs;
-                }
-                qint64 elapsedMs = nowMs - m_lastFpsTime;
-                if (elapsedMs >= 1000) {
-                    int calculatedFps = qRound(m_fpsCounter * 1000.0 / elapsedMs);
-                    if (m_fps != calculatedFps) {
-                        m_fps = calculatedFps;
-                        emit fpsChanged();
-                    }
-                    m_fpsCounter = 0;
-                    m_lastFpsTime = nowMs;
-                }
             }
         } else if (frame->type() == QmlAVFrame::TypeAudio) {
             if (m_muted) {
@@ -434,10 +423,43 @@ void QmlAVPlayer::setSource(QmlAVPropertyType<QUrl> source)
     emit sourceChanged(source);
 }
 
+void QmlAVPlayer::noteDecodedVideoFrame()
+{
+    // The decoder thread calls this, before a live tile keeps only the newest
+    // picture. The hover number has to follow the stream, including a main
+    // picture the window has not finished drawing.
+    const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
+    int frames = 0;
+    qint64 elapsedMs = 0;
+    {
+        QMutexLocker lock(&m_fpsMutex);
+        if (m_lastFpsTime == 0)
+            m_lastFpsTime = nowMs;
+        ++m_fpsCounter;
+        elapsedMs = nowMs - m_lastFpsTime;
+        if (elapsedMs < 1000)
+            return;
+        frames = m_fpsCounter;
+        m_fpsCounter = 0;
+        m_lastFpsTime = nowMs;
+    }
+    const int fps = streamFramesPerSecond(frames, elapsedMs);
+    QMetaObject::invokeMethod(this, [this, fps]() {
+        if (m_playbackState != QMediaPlayer::PlayingState)
+            return;
+        if (m_fps != fps) {
+            m_fps = fps;
+            emit fpsChanged();
+        }
+    }, Qt::QueuedConnection);
+}
+
 void QmlAVPlayer::enqueueFrame(const std::shared_ptr<QmlAVFrame> &frame)
 {
     if (!frame)
         return;
+    if (frame->type() == QmlAVFrame::TypeVideo)
+        noteDecodedVideoFrame();
 
     // The decoder thread calls this. Live video keeps the newest frame and posts
     // one flush. Audio and file playback are posted as they arrive.

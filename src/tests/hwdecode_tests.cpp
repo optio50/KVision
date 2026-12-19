@@ -109,6 +109,16 @@ TEST(HwDecodeOptions, UnknownSettingAddsNoKeys)
     EXPECT_TRUE(out.isEmpty());
 }
 
+TEST(StreamFrameRate, CountsFramesTheStreamDelivered)
+{
+    EXPECT_EQ(streamFramesPerSecond(20, 1000), 20);
+    EXPECT_EQ(streamFramesPerSecond(30, 1500), 20);
+    EXPECT_EQ(streamFramesPerSecond(8, 1000), 8);
+    EXPECT_EQ(streamFramesPerSecond(0, 1000), 0);
+    EXPECT_EQ(streamFramesPerSecond(20, 0), 0);
+    EXPECT_EQ(streamFramesPerSecond(-1, 1000), 0);
+}
+
 TEST(LiveMailbox, KeepsTheNewestVideoAndTheAudioBesideIt)
 {
     LatestHold<int> video;

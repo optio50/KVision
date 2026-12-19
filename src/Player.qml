@@ -2964,7 +2964,10 @@ FocusScope {
                 
                 Text {
                     text: {
-                        var quality = root.isQuickPlayback ? "MAIN" : (root.streamIndex === 3 ? "THIRD" : (root.streamIndex === 2 ? "SUB" : "MAIN"));
+                        // The word follows the picture on screen. streamIndex changes as soon as a
+                        // main stream is asked for, while the tile is still showing the sub-stream.
+                        var shownSub = !root.isQuickPlayback && root.activeIsSubStream;
+                        var quality = root.isQuickPlayback ? "MAIN" : (shownSub ? "SUB" : (root.streamIndex === 3 ? "THIRD" : "MAIN"));
                         var protocol = "RTSP";
                         if (root.isHikvision && typeof hikPlayerSettings !== "undefined" && !hikPlayerSettings.useRealStreams) {
                             protocol = "HikSDK";
