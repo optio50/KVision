@@ -62,6 +62,111 @@ void keepExactPicture(QOpenGLFramebufferObject *fbo)
     fns->glBindTexture(GL_TEXTURE_2D, 0);
 }
 
+// The picture is drawn on one context and copied on another. A finish on the
+// drawing side does not make the copy side see it. The copy waits on this
+// fence and, until it signals, leaves the picture already on the tile.
+constexpr unsigned int kPictureFenceComplete = 0x9117;
+constexpr unsigned int kPictureFenceSignaled = 0x911A;
+constexpr unsigned int kPictureFenceSatisfied = 0x911C;
+
+struct PictureFenceFns {
+    void *(*make)(unsigned int, unsigned int) = nullptr;
+    unsigned int (*wait)(void *, unsigned int, unsigned long long) = nullptr;
+    void (*drop)(void *) = nullptr;
+    bool resolved = false;
+};
+
+PictureFenceFns &pictureFenceFns()
+{
+    static PictureFenceFns fns;
+    if (fns.resolved)
+        return fns;
+    fns.resolved = true;
+    QOpenGLContext *context = QOpenGLContext::currentContext();
+    if (!context)
+        return fns;
+    fns.make = reinterpret_cast<void *(*)(unsigned int, unsigned int)>(
+        context->getProcAddress(QByteArrayLiteral("glFenceSync")));
+    fns.wait = reinterpret_cast<unsigned int (*)(void *, unsigned int, unsigned long long)>(
+        context->getProcAddress(QByteArrayLiteral("glClientWaitSync")));
+    fns.drop = reinterpret_cast<void (*)(void *)>(
+        context->getProcAddress(QByteArrayLiteral("glDeleteSync")));
+    return fns;
+}
+
+void dropPictureFence(void *sync)
+{
+    if (!sync)
+        return;
+    PictureFenceFns &fns = pictureFenceFns();
+    if (fns.drop)
+        fns.drop(sync);
+}
+
+void *makePictureFence()
+{
+    PictureFenceFns &fns = pictureFenceFns();
+    if (!fns.make)
+        return nullptr;
+    return fns.make(kPictureFenceComplete, 0);
+}
+
+bool pictureFenceReady(void *sync)
+{
+    if (!sync)
+        return true;
+    PictureFenceFns &fns = pictureFenceFns();
+    if (!fns.wait)
+        return true;
+    const unsigned int got = fns.wait(sync, 0, 0);
+    return got == kPictureFenceSignaled || got == kPictureFenceSatisfied;
+}
+
+void makePictureOpaque(QOpenGLFramebufferObject *target)
+{
+    if (!target)
+        return;
+    target->bind();
+    QOpenGLContext *context = QOpenGLContext::currentContext();
+    QOpenGLFunctions *fns = context ? context->functions() : nullptr;
+    if (!fns)
+        return;
+    fns->glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_TRUE);
+    fns->glClearColor(0.f, 0.f, 0.f, 1.f);
+    fns->glClear(GL_COLOR_BUFFER_BIT);
+    fns->glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+}
+
+// Sixteen samples spread across the picture. A black bar at the edge is not
+// enough to call the frame blank. The read stays on the picture thread.
+bool drawnPictureIsBlank(QOpenGLFramebufferObject *target)
+{
+    if (!target)
+        return false;
+    target->bind();
+    QOpenGLContext *context = QOpenGLContext::currentContext();
+    QOpenGLFunctions *fns = context ? context->functions() : nullptr;
+    if (!fns)
+        return false;
+    const int width = target->width();
+    const int height = target->height();
+    if (width < 5 || height < 5)
+        return false;
+    unsigned char rgba[16 * 4] = {};
+    fns->glGetError();
+    int n = 0;
+    for (int row = 1; row <= 4; ++row) {
+        for (int col = 1; col <= 4; ++col) {
+            fns->glReadPixels(col * width / 5, row * height / 5, 1, 1,
+                              GL_RGBA, GL_UNSIGNED_BYTE, rgba + n * 4);
+            ++n;
+        }
+    }
+    if (fns->glGetError() != GL_NO_ERROR)
+        return false;
+    return youtubeFrameIsBlank(rgba, n);
+}
+
 }
 
 struct YoutubeMpvItem::Core {
@@ -134,6 +239,8 @@ public:
     GLuint frontName = 0;
     int frontW = 0;
     int frontH = 0;
+    // Signaled once the picture above is visible to the wall's context.
+    void *frontSync = nullptr;
 
     // The tile's size on the screen. mpv scales to this. The wall does not scale again.
     void setTileSize(int width, int height)
@@ -196,15 +303,16 @@ private:
         }
         if (!mpv)
             return false;
-        // VAAPI on X11 needs the display this process opens. A Wayland display
-        // makes libva crash while asking the compositor for a DRM device, so
-        // that session passes no display and copies a VAAPI frame instead.
+        // Do not pass the window display. mpv uses it to choose the chip for
+        // the copy, and the screen's chip flashes the tile once the window
+        // has moved off the chip that used to draw it. Wayland also crashes
+        // libva if its display is passed. Both still copy a finished frame.
         const QByteArray platform = QGuiApplication::platformName().toUtf8();
         const YoutubePicturePath path = youtubePicturePath(platform.constData());
         if (path != YoutubePicturePath::X11)
             mpv_set_property_string(mpv, "hwdec", youtubeHwdecName(path));
         Display *x11 = nullptr;
-        if (path == YoutubePicturePath::X11)
+        if (youtubePassesNativeDisplay(path))
             x11 = XOpenDisplay(nullptr);
         mpv_opengl_init_params glParams;
         glParams.get_proc_address = &getProc;
@@ -241,6 +349,8 @@ private:
         {
             QMutexLocker lock(&m_core->mutex);
             frontName = 0;
+            dropPictureFence(frontSync);
+            frontSync = nullptr;
             delete m_fbos[0];
             delete m_fbos[1];
             m_fbos[0] = nullptr;
@@ -297,19 +407,37 @@ private:
         // The tile changed while this frame was drawn. Leave it unpublished.
         if (!known || !m_running.load() || m_tile.load(std::memory_order_acquire) != packed)
             return;
-        if (QOpenGLFunctions *fns = m_gl->functions())
-            fns->glFinish();
+        // Opaque before the wall copies it. A later pass that only fills the
+        // transparency is what let the black behind the tile show through.
+        makePictureOpaque(target);
         // mpv may leave this texture linear. Put nearest back before the wall copies it.
         keepExactPicture(target);
+        void *ready = makePictureFence();
+        if (QOpenGLFunctions *fns = m_gl->functions()) {
+            fns->glFlush();
+            // The wait stays on this thread. The wall does not enter it.
+            fns->glFinish();
+        }
+        // A black frame is the flash. Leave the picture already published.
+        // The next draw reuses this buffer, so the black one is never copied.
+        const bool blank = drawnPictureIsBlank(target);
+        bool published = false;
         {
             QMutexLocker lock(&m_core->mutex);
-            m_slots.publish();
-            QOpenGLFramebufferObject *finished = m_fbos[m_slots.shown];
-            frontName = finished ? finished->texture() : 0;
-            frontW = finished ? finished->width() : 0;
-            frontH = finished ? finished->height() : 0;
+            if (blank && frontName != 0) {
+                dropPictureFence(ready);
+            } else {
+                dropPictureFence(frontSync);
+                frontSync = ready;
+                m_slots.publish();
+                QOpenGLFramebufferObject *finished = m_fbos[m_slots.shown];
+                frontName = finished ? finished->texture() : 0;
+                frontW = finished ? finished->width() : 0;
+                frontH = finished ? finished->height() : 0;
+                published = true;
+            }
         }
-        if (m_item && m_running.load())
+        if (published && m_item && m_running.load())
             QMetaObject::invokeMethod(m_item, "onRenderUpdate", Qt::QueuedConnection);
     }
 
@@ -324,6 +452,8 @@ private:
         {
             QMutexLocker lock(&m_core->mutex);
             frontName = 0;
+            dropPictureFence(frontSync);
+            frontSync = nullptr;
             if (m_core->render == ctx)
                 m_core->render = nullptr;
             if (m_core->x11 == m_x11)
@@ -443,19 +573,20 @@ public:
         const GLuint texture = presenter->frontName;
         const int width = presenter->frontW;
         const int height = presenter->frontH;
-        if (texture == 0 || !youtubePictureMatchesTile(fbo->width(), fbo->height(), width, height))
+        // Not finished yet: leave the picture already on the tile. Painting
+        // black in this gap is the blink, about a quarter of a second.
+        if (texture == 0 || !youtubePictureMatchesTile(fbo->width(), fbo->height(), width, height)
+                || !pictureFenceReady(presenter->frontSync))
             return;
         fbo->bind();
         QOpenGLFunctions *fns = nullptr;
         if (QOpenGLContext *current = QOpenGLContext::currentContext())
             fns = current->functions();
-        // Qt leaves blending on, then draws this tile as a translucent image.
-        // A window replaces its framebuffer. This copy does the same.
+        // One copy, opaque. A black clear before it, or a second pass that
+        // only fills the transparency, is what flashed the tile black.
         if (fns) {
             fns->glDisable(GL_BLEND);
             fns->glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-            fns->glClearColor(0.f, 0.f, 0.f, 1.f);
-            fns->glClear(GL_COLOR_BUFFER_BIT);
         }
         if (!m_blitter.isCreated())
             m_blitter.create();
@@ -465,13 +596,6 @@ public:
         // Same size as the tile, upright. Copy it across without scaling.
         m_blitter.blit(texture, transform, QOpenGLTextureBlitter::OriginBottomLeft);
         m_blitter.release();
-        // The scene graph blends this texture. A solid alpha makes that blend a copy.
-        if (fns) {
-            fns->glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_TRUE);
-            fns->glClearColor(0.f, 0.f, 0.f, 1.f);
-            fns->glClear(GL_COLOR_BUFFER_BIT);
-            fns->glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-        }
         // The picture thread already finished this texture. Waiting again here
         // holds the cameras past the screen refresh, so the tile misses frames.
         if (m_window)
@@ -507,9 +631,12 @@ private:
         }
         if (!mpv)
             return false;
-        // No Wayland display. This compositor crashes libva when one is passed.
-        // vaapi-copy uploads a normal frame into this tile.
-        mpv_set_property_string(mpv, "hwdec", youtubeHwdecName(YoutubePicturePath::WaylandCopy));
+        // No window display. Wayland crashes libva when one is passed, and an
+        // X11 display puts the copy on the screen's chip. vaapi-copy uploads
+        // a normal frame into this tile.
+        const QByteArray platform = QGuiApplication::platformName().toUtf8();
+        mpv_set_property_string(mpv, "hwdec",
+            youtubeHwdecName(youtubePicturePath(platform.constData())));
         mpv_opengl_init_params glParams;
         glParams.get_proc_address = &getProc;
         glParams.get_proc_address_ctx = nullptr;
@@ -733,8 +860,8 @@ bool YoutubeMpvItem::ensureCore()
     opt("quiet", "yes");
     opt("msg-level", "all=no");
     // libmpv is the gpu renderer aimed at this tile. vo=gpu would open its own
-    // window. X11 decodes with VAAPI on the picture thread and passes its
-    // display. Wayland decodes with vaapi-copy and draws into this tile.
+    // window. Both copy a finished frame off the chip and draw it into this
+    // tile. Neither passes its display.
     opt("vo", "libmpv");
     const QByteArray platform = QGuiApplication::platformName().toUtf8();
     opt("hwdec", youtubeHwdecName(youtubePicturePath(platform.constData())));
@@ -809,8 +936,8 @@ void YoutubeMpvItem::startPresenter()
 {
     if (!m_alive.load() || !m_core || m_presenterOn.load())
         return;
-    // Wayland draws into the tile on the window thread. A picture thread there
-    // samples black, or as a grid, and the pixel read that fixed it was choppy.
+    // X11 and Wayland draw into the tile on the window thread. A second context
+    // flashed the tile black, and a pixel read of every frame was choppy.
     const QByteArray platform = QGuiApplication::platformName().toUtf8();
     if (youtubeDrawsIntoTheTile(youtubePicturePath(platform.constData())))
         return;

@@ -4,6 +4,9 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+* **A YouTube channel is drawn in the tile.** Copying it from a second graphics context flashed the tile black for about a quarter of a second, about once a second. Xumo is unchanged.
+
 ## [3.12.0] - 14 Dec 2026
 
 ### Added

@@ -422,6 +422,16 @@ TEST(YouTube, TheTileShowsTheMpvPictureWithoutBlending)
     EXPECT_TRUE(youtubePictureSampleIsExact());
 }
 
+TEST(YouTube, ABlankFrameDoesNotReplaceThePicture)
+{
+    const unsigned char black[4] = {0, 0, 0, 255};
+    const unsigned char mixed[8] = {0, 0, 0, 255, 40, 10, 10, 255};
+    EXPECT_TRUE(youtubeFrameIsBlank(black, 1));
+    EXPECT_FALSE(youtubeFrameIsBlank(mixed, 2));
+    EXPECT_FALSE(youtubeFrameIsBlank(nullptr, 4));
+    EXPECT_FALSE(youtubeFrameIsBlank(black, 0));
+}
+
 TEST(YouTube, APlayingPictureIsRedrawnOnTheDisplayRefresh)
 {
     EXPECT_TRUE(youtubeRedrawOnRefresh(true, false, false, false));
@@ -442,10 +452,13 @@ TEST(YouTube, ACopyIsShownOnlyAtTheTileSize)
 TEST(YouTube, ThePictureDisplayFollowsTheWindowSystem)
 {
     EXPECT_EQ(youtubePicturePath("xcb"), YoutubePicturePath::X11);
-    EXPECT_STREQ(youtubeHwdecName(YoutubePicturePath::X11), "vaapi");
+    EXPECT_STREQ(youtubeHwdecName(YoutubePicturePath::X11), "vaapi-copy");
+    EXPECT_FALSE(youtubePassesNativeDisplay(YoutubePicturePath::X11));
+    EXPECT_FALSE(youtubePassesNativeDisplay(YoutubePicturePath::WaylandCopy));
+    EXPECT_FALSE(youtubePassesNativeDisplay(YoutubePicturePath::Software));
     EXPECT_EQ(youtubePicturePath("wayland"), YoutubePicturePath::WaylandCopy);
     EXPECT_TRUE(youtubeDrawsIntoTheTile(YoutubePicturePath::WaylandCopy));
-    EXPECT_FALSE(youtubeDrawsIntoTheTile(YoutubePicturePath::X11));
+    EXPECT_TRUE(youtubeDrawsIntoTheTile(YoutubePicturePath::X11));
     EXPECT_FALSE(youtubeDrawsIntoTheTile(YoutubePicturePath::Software));
     EXPECT_STREQ(youtubeHwdecName(YoutubePicturePath::WaylandCopy), "vaapi-copy");
     EXPECT_EQ(youtubePicturePath("windows"), YoutubePicturePath::Software);

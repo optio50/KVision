@@ -3,12 +3,14 @@
 #include <cstring>
 
 // How the YouTube tile decodes.
-// xcb opens an X11 display and uses VAAPI in that context.
-// wayland opens no display. A Wayland display makes libva crash while asking
-// the compositor for a DRM device. vaapi-copy still uses the graphics chip
-// and uploads a normal frame. The frame is drawn into the tile on the window
-// thread. A second framebuffer samples black or as a grid on that GL.
-// Any other window system stays in software and uses the picture thread.
+// Both window systems copy a finished frame off the chip, then draw that
+// frame into the tile on the window thread. A second graphics context flashed
+// the tile black once the window moved to another chip. The window's display
+// is not passed in. An X11 display puts the copy on the screen's chip, and a
+// Wayland display makes libva crash while asking the compositor for a DRM
+// device. The wait for the next frame stays off this thread, because the
+// cameras draw here too. Any other window system stays in software and uses
+// the picture thread.
 enum class YoutubePicturePath { Software, X11, WaylandCopy };
 
 inline YoutubePicturePath youtubePicturePath(const char *platform)
@@ -24,18 +26,23 @@ inline YoutubePicturePath youtubePicturePath(const char *platform)
 
 inline const char *youtubeHwdecName(YoutubePicturePath path)
 {
-    if (path == YoutubePicturePath::X11)
-        return "vaapi";
-    if (path == YoutubePicturePath::WaylandCopy)
+    if (path == YoutubePicturePath::X11 || path == YoutubePicturePath::WaylandCopy)
         return "vaapi-copy";
     return "no";
 }
 
-// Wayland draws into the tile. X11 keeps a picture thread so the wait for the
-// next frame does not hold the cameras.
+// The native display is what pins the copy to the screen's chip. Leave it
+// unset on every window system. Wayland also crashes libva if one is passed.
+inline bool youtubePassesNativeDisplay(YoutubePicturePath)
+{
+    return false;
+}
+
+// X11 and Wayland draw into the tile. The wait for the next frame stays off
+// this thread. Another window system keeps a picture thread.
 inline bool youtubeDrawsIntoTheTile(YoutubePicturePath path)
 {
-    return path == YoutubePicturePath::WaylandCopy;
+    return path == YoutubePicturePath::X11 || path == YoutubePicturePath::WaylandCopy;
 }
 
 // Two pictures. The wall copies the one that is finished. mpv draws into the other.
@@ -64,6 +71,20 @@ inline bool youtubePictureMatchesTile(int tileW, int tileH, int pictureW, int pi
 // than the mpv window at the same size.
 inline bool youtubePictureSampleIsExact()
 {
+    return true;
+}
+
+// A frame that is black in every sample is the flash, not a new picture.
+// One bright sample keeps the frame. The picture already on the tile stays.
+inline bool youtubeFrameIsBlank(const unsigned char *rgba, int pixels)
+{
+    if (!rgba || pixels <= 0)
+        return false;
+    for (int i = 0; i < pixels; ++i) {
+        const unsigned char *p = rgba + i * 4;
+        if (p[0] >= 12 || p[1] >= 12 || p[2] >= 12)
+            return false;
+    }
     return true;
 }
 
