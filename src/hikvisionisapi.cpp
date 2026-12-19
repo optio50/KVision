@@ -669,29 +669,68 @@ SmartHttp smartHttp(const QString &ip, const QString &user, const QString &pass,
     return http;
 }
 
-QString saveSmartCrop(const QByteArray &jpeg, double x, double y, double w, double h, const QString &dir, int index)
+struct SmartSaved {
+    QString crop;
+    QString full;
+};
+
+QRect smartTargetRect(const QImage &img, double x, double y, double w, double h)
 {
+    if (!(w > 0.0 && h > 0.0))
+        return QRect();
+    double sx = x, sy = y, sw = w, sh = h;
+    if (sx > 1.5 || sy > 1.5 || sw > 1.5 || sh > 1.5) {
+        sx /= 10000.0;
+        sy /= 10000.0;
+        sw /= 10000.0;
+        sh /= 10000.0;
+    }
+    const QRect crop(int(sx * img.width()), int(sy * img.height()),
+                     qMax(1, int(sw * img.width())), qMax(1, int(sh * img.height())));
+    const QRect fitted = crop.intersected(img.rect());
+    if (fitted.width() < 8 || fitted.height() < 8)
+        return QRect();
+    return fitted;
+}
+
+bool writeSmartJpeg(const QImage &img, const QString &path)
+{
+    return img.save(path, "JPEG", 85);
+}
+
+// A target box keeps the whole frame and the crop. No box keeps one picture.
+SmartSaved saveSmartPair(const QByteArray &jpeg, double x, double y, double w, double h, const QString &dir, int index)
+{
+    SmartSaved saved;
     QImage img;
     if (!img.loadFromData(jpeg) || img.isNull())
-        return QString();
-    if (w > 0.0 && h > 0.0) {
-        double sx = x, sy = y, sw = w, sh = h;
-        if (sx > 1.5 || sy > 1.5 || sw > 1.5 || sh > 1.5) {
-            sx /= 10000.0;
-            sy /= 10000.0;
-            sw /= 10000.0;
-            sh /= 10000.0;
-        }
-        const QRect crop(int(sx * img.width()), int(sy * img.height()),
-                         qMax(1, int(sw * img.width())), qMax(1, int(sh * img.height())));
-        const QRect fitted = crop.intersected(img.rect());
-        if (fitted.width() >= 8 && fitted.height() >= 8)
-            img = img.copy(fitted);
+        return saved;
+    const QString cropPath = dir + QStringLiteral("/smart-%1.jpg").arg(index);
+    const QRect fitted = smartTargetRect(img, x, y, w, h);
+    if (!fitted.isValid()) {
+        if (writeSmartJpeg(img, cropPath))
+            saved.crop = cropPath;
+        return saved;
     }
-    const QString path = dir + QStringLiteral("/smart-%1.jpg").arg(index);
-    if (!img.save(path, "JPEG", 85))
-        return QString();
-    return path;
+    const QString fullPath = dir + QStringLiteral("/smart-%1-full.jpg").arg(index);
+    // The crop is what the list shows. A failed whole-frame write still keeps that crop.
+    if (!writeSmartJpeg(img, fullPath)) {
+        if (writeSmartJpeg(img.copy(fitted), cropPath))
+            saved.crop = cropPath;
+        return saved;
+    }
+    if (!writeSmartJpeg(img.copy(fitted), cropPath)) {
+        QFile::remove(fullPath);
+        return saved;
+    }
+    saved.crop = cropPath;
+    saved.full = fullPath;
+    return saved;
+}
+
+QString saveSmartCrop(const QByteArray &jpeg, double x, double y, double w, double h, const QString &dir, int index)
+{
+    return saveSmartPair(jpeg, x, y, w, h, dir, index).crop;
 }
 
 QString kindLabel(const QString &kind)
@@ -757,7 +796,7 @@ void HikvisionISAPI::searchSmartTargets(const QVariantMap &recorderInfo, const Q
             return QString();
         };
 
-        auto addHit = [&](const QString &image, const QDateTime &when, const QString &kind, int channel, const QString &cameraName, const QString &detail = QString()) {
+        auto addHit = [&](const QString &image, const QDateTime &when, const QString &kind, int channel, const QString &cameraName, const QString &detail = QString(), const QString &fullImage = QString()) {
             if (!when.isValid() || (image.isEmpty() && kind != QLatin1String("event")))
                 return;
             const QString shownName = !cameraName.isEmpty() ? cameraName : cameraNameFor(channel);
@@ -768,6 +807,8 @@ void HikvisionISAPI::searchSmartTargets(const QVariantMap &recorderInfo, const Q
             hit.insert(QStringLiteral("channelId"), channel);
             hit.insert(QStringLiteral("cameraName"), shownName);
             hit.insert(QStringLiteral("detail"), detail);
+            if (!fullImage.isEmpty())
+                hit.insert(QStringLiteral("fullImage"), fullImage);
             const QString who = shownName.isEmpty() ? kindLabel(kind) : (shownName + QStringLiteral("  ") + kindLabel(kind));
             const QString withDetail = detail.isEmpty() ? who : (who + QStringLiteral("  ") + detail);
             hit.insert(QStringLiteral("label"), withDetail + QLatin1Char(' ') + when.toLocalTime().toString(QStringLiteral("h:mm:ss AP")));
@@ -833,7 +874,7 @@ void HikvisionISAPI::searchSmartTargets(const QVariantMap &recorderInfo, const Q
                     }
                     const QByteArray jpeg = jpegHttp.body;
                     const QJsonObject rect = info.value(QStringLiteral("targetRect")).toObject();
-                    const QString path = saveSmartCrop(jpeg,
+                    const SmartSaved saved = saveSmartPair(jpeg,
                         rect.value(QStringLiteral("x")).toDouble(),
                         rect.value(QStringLiteral("y")).toDouble(),
                         rect.value(QStringLiteral("width")).toDouble(),
@@ -843,8 +884,8 @@ void HikvisionISAPI::searchSmartTargets(const QVariantMap &recorderInfo, const Q
                     const int channel = info.value(QStringLiteral("channelID")).toString().toInt();
                     if (onlyChannel > 0 && channel > 0 && channel != onlyChannel)
                         continue;
-                    addHit(path, when, QStringLiteral("vehicle"), channel > 0 ? channel : onlyChannel,
-                           info.value(QStringLiteral("channelName")).toString());
+                    addHit(saved.crop, when, QStringLiteral("vehicle"), channel > 0 ? channel : onlyChannel,
+                           info.value(QStringLiteral("channelName")).toString(), QString(), saved.full);
                 }
                 const int got = doc.value(QStringLiteral("numOfMatches")).toInt();
                 position += qMax(1, got);
@@ -963,8 +1004,9 @@ void HikvisionISAPI::searchSmartTargets(const QVariantMap &recorderInfo, const Q
                 QFile pic(row.path);
                 if (!pic.open(QIODevice::ReadOnly))
                     continue;
-                const QString saved = saveSmartCrop(pic.readAll(), row.x, row.y, row.w, row.h, dirPath, indexBase + added);
-                addHit(saved.isEmpty() ? row.path : saved, row.when, kind, row.channel, row.name, row.detail);
+                const SmartSaved saved = saveSmartPair(pic.readAll(), row.x, row.y, row.w, row.h, dirPath, indexBase + added);
+                addHit(saved.crop.isEmpty() ? row.path : saved.crop, row.when, kind, row.channel, row.name, row.detail,
+                       saved.crop.isEmpty() ? QString() : saved.full);
                 ++added;
             }
             return added;
@@ -1115,19 +1157,33 @@ void HikvisionISAPI::searchSmartTargets(const QVariantMap &recorderInfo, const Q
                                 jpeg = pic.body;
                             }
                             QString path;
+                            QString full;
                             if (jpeg.startsWith("\xff\xd8\xff"))
                                 path = saveSmartCrop(jpeg, 0, 0, 0, 0, dirPath, 1000 + faceKept);
-                            if (path.isEmpty() && !sceneUrl.isEmpty()) {
+                            // The face jpeg is already the target. The scene is the whole frame.
+                            // A scene that will not download still keeps the face.
+                            if (!sceneUrl.isEmpty()) {
                                 const SmartHttp pic = smartHttp(ip, user, pass, sceneUrl, QByteArray(), 15, QByteArray(), true);
                                 if (pic.status == 401) {
                                     noteRefusal();
                                     return SmartAsk::Refused;
                                 }
-                                jpeg = pic.body;
-                                if (jpeg.startsWith("\xff\xd8\xff"))
-                                    path = saveSmartCrop(jpeg, rx, ry, rw, rh, dirPath, 1000 + faceKept);
+                                if (pic.body.startsWith("\xff\xd8\xff")) {
+                                    if (path.isEmpty()) {
+                                        const SmartSaved saved = saveSmartPair(pic.body, rx, ry, rw, rh, dirPath, 1000 + faceKept);
+                                        path = saved.crop;
+                                        full = saved.full;
+                                    } else {
+                                        QImage scene;
+                                        if (scene.loadFromData(pic.body) && !scene.isNull()) {
+                                            const QString scenePath = dirPath + QStringLiteral("/smart-%1-full.jpg").arg(1000 + faceKept);
+                                            if (writeSmartJpeg(scene, scenePath))
+                                                full = scenePath;
+                                        }
+                                    }
+                                }
                             }
-                            addHit(path, when, QStringLiteral("face"), channel > 0 ? channel : onlyChannel, QString());
+                            addHit(path, when, QStringLiteral("face"), channel > 0 ? channel : onlyChannel, QString(), QString(), full);
                             ++faceKept;
                             ++added;
                         }

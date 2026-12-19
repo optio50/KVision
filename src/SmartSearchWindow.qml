@@ -17,6 +17,7 @@ Window {
     property bool busy: false
     property string note: ""
     property var results: []
+    property bool cropToTarget: true
 
     function openForCurrent() {
         show()
@@ -247,6 +248,21 @@ Window {
             }
         }
 
+        CheckBox {
+            id: cropBox
+            checked: true
+            text: qsTr("Crop to target")
+            palette.highlight: "#00f5d4"
+            onToggled: smartWindow.cropToTarget = checked
+            contentItem: Text {
+                text: cropBox.text
+                color: "white"
+                font.pixelSize: 12
+                leftPadding: cropBox.indicator.width + 6
+                verticalAlignment: Text.AlignVCenter
+            }
+        }
+
         Text {
             Layout.fillWidth: true
             color: "#ff7a00"
@@ -268,11 +284,18 @@ Window {
             boundsBehavior: Flickable.StopAtBounds
 
             delegate: Rectangle {
+                id: card
                 width: grid.cellWidth - 8
                 height: grid.cellHeight - 8
                 color: hitArea.containsMouse ? "#24313d" : "#0f151b"
                 radius: 4
                 border.color: "#2a3540"
+                property string shownPath: {
+                    var full = modelData.fullImage || ""
+                    var crop = modelData.image || ""
+                    var path = (!smartWindow.cropToTarget && full !== "") ? full : crop
+                    return path ? ("file://" + path) : ""
+                }
 
                 Column {
                     anchors.fill: parent
@@ -282,7 +305,7 @@ Window {
                     Image {
                         width: parent.width
                         height: parent.height - 72
-                        source: modelData.image ? ("file://" + modelData.image) : ""
+                        source: card.shownPath
                         fillMode: Image.PreserveAspectFit
                         asynchronous: true
                         cache: false
