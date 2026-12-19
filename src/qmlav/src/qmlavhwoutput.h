@@ -64,8 +64,12 @@ private:
     int m_pixH;
     int m_rowW;
     int m_rowH;
+    int m_rowBytes;
+    int m_rowBpp;
+    bool m_rowMeasured;
     bool m_rowWider;
     bool m_handleFailed;
+    GC m_gc;
 
     PFNGLXBINDTEXIMAGEEXTPROC m_glXBindTexImageEXT;
     PFNGLXRELEASETEXIMAGEEXTPROC m_glXReleaseTexImageEXT;

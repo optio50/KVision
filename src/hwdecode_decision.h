@@ -7,6 +7,7 @@
 #include <QString>
 #include <QVariantMap>
 
+#include <cstring>
 #include <cstdio>
 #include <optional>
 #include <utility>
@@ -43,16 +44,56 @@ inline bool coalesceLiveVideo(bool isVideo, bool realTime)
 }
 
 // The graphics surface stores each row wider than the picture when the width
-// does not fill the driver's row. Copying that row into a window of the
-// picture width draws horizontal lines. The processor draws the picture at
-// its own width, so that picture stays there. A row that is already the
-// picture wide stays on the chip. bytesPerPixel is 2 for a 10-bit row and
-// 1 for an 8-bit row. An unknown format passes 0 and stays on the chip.
+// does not fill the driver's row. bytesPerPixel is 2 for a 10-bit row and
+// 1 for an 8-bit row. An unknown format passes 0. That is a measurement of
+// the row, not a choice of chip.
 inline bool graphicsRowWiderThanPicture(int pictureWidth, int rowBytes, int bytesPerPixel)
 {
     if (pictureWidth <= 0 || rowBytes <= 0 || bytesPerPixel <= 0)
         return false;
     return rowBytes > pictureWidth * bytesPerPixel;
+}
+
+// Bytes of one visible row. Padding past this is not part of the picture.
+inline int visibleGraphicsRowBytes(int pictureWidth, int bytesPerPixel)
+{
+    if (pictureWidth <= 0 || bytesPerPixel <= 0)
+        return 0;
+    return pictureWidth * bytesPerPixel;
+}
+
+// Copies one visible row. A driver row may be wider; those extra bytes stay
+// out of the window. A row shorter than the picture is refused.
+inline bool copyVisibleGraphicsRow(const uint8_t *src, int rowBytes, uint8_t *dst, int pictureWidth, int bytesPerPixel)
+{
+    const int visible = visibleGraphicsRowBytes(pictureWidth, bytesPerPixel);
+    if (!src || !dst || visible <= 0 || rowBytes < visible)
+        return false;
+    memcpy(dst, src, static_cast<size_t>(visible));
+    return true;
+}
+
+// How a measured hardware picture is drawn. No chip is named.
+// PutAsIs is the direct copy, used when the row already matches and when the
+// format is unknown. CopyVisible keeps the decode on the chip and copies only
+// the visible pixels of a wider row. LeaveOnProcessor is a row too short to
+// hold the picture.
+enum class GraphicsRowDraw {
+    PutAsIs,
+    CopyVisible,
+    LeaveOnProcessor
+};
+
+inline GraphicsRowDraw graphicsRowDraw(int pictureWidth, int rowBytes, int bytesPerPixel, bool measured)
+{
+    if (!measured || bytesPerPixel <= 0)
+        return GraphicsRowDraw::PutAsIs;
+    const int visible = visibleGraphicsRowBytes(pictureWidth, bytesPerPixel);
+    if (visible <= 0 || rowBytes < visible)
+        return GraphicsRowDraw::LeaveOnProcessor;
+    if (rowBytes > visible)
+        return GraphicsRowDraw::CopyVisible;
+    return GraphicsRowDraw::PutAsIs;
 }
 
 // One line the first time this camera is seen. A later stream, reconnect, or

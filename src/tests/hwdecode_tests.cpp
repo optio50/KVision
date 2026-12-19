@@ -71,6 +71,25 @@ TEST(HwDecodeOptions, GraphicsRowNamesEachCameraOnce)
     EXPECT_TRUE(takeGraphicsRowAnnouncement(&seen, QString(), QString(), 352, 240).isEmpty());
 }
 
+TEST(HwDecodeOptions, WiderGraphicsRowIsCopiedByItsVisibleWidth)
+{
+    const uint8_t src[] = {1, 2, 3, 4, 9, 9};
+    uint8_t dst[4] = {0, 0, 0, 0};
+    EXPECT_TRUE(copyVisibleGraphicsRow(src, 6, dst, 4, 1));
+    EXPECT_EQ(dst[0], 1);
+    EXPECT_EQ(dst[3], 4);
+    EXPECT_FALSE(copyVisibleGraphicsRow(src, 3, dst, 4, 1));
+    EXPECT_EQ(visibleGraphicsRowBytes(640, 1), 640);
+    EXPECT_EQ(visibleGraphicsRowBytes(1920, 2), 3840);
+    EXPECT_EQ(graphicsRowDraw(640, 640, 1, true), GraphicsRowDraw::PutAsIs);
+    EXPECT_EQ(graphicsRowDraw(640, 768, 1, true), GraphicsRowDraw::CopyVisible);
+    EXPECT_EQ(graphicsRowDraw(1920, 1920, 1, true), GraphicsRowDraw::PutAsIs);
+    EXPECT_EQ(graphicsRowDraw(1920, 4096, 2, true), GraphicsRowDraw::CopyVisible);
+    EXPECT_EQ(graphicsRowDraw(352, 200, 1, true), GraphicsRowDraw::LeaveOnProcessor);
+    EXPECT_EQ(graphicsRowDraw(640, 768, 0, true), GraphicsRowDraw::PutAsIs);
+    EXPECT_EQ(graphicsRowDraw(640, 768, 1, false), GraphicsRowDraw::PutAsIs);
+}
+
 TEST(HwDecodeOptions, WiderGraphicsRowStaysOnTheProcessor)
 {
     EXPECT_TRUE(graphicsRowWiderThanPicture(352, 384, 1));
