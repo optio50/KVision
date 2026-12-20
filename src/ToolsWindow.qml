@@ -15,7 +15,8 @@ Window {
     flags: Qt.Dialog
     title: qsTr("LNG_00299")
     width: 380
-    height: 600
+    // The contents stop at Merge Highlighted Cells. The window is that tall, so that section is the bottom.
+    height: page1Layout.implicitHeight + 32
     color: "#0f151b"
     x: rootWindow.x + (rootWindow.width - width) / 2
     y: rootWindow.y + (rootWindow.height - height) / 2
@@ -27,15 +28,12 @@ Window {
         property string windowDivision
     }
 
-    ScrollView {
-        id: page1ScrollView
-        anchors.fill: parent
-        anchors.margins: 16
-        clip: true
-
-        ColumnLayout {
+    ColumnLayout {
             id: page1Layout
-            width: page1ScrollView.width - 10
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.top: parent.top
+            anchors.margins: 16
             spacing: 20
 
             Text {
@@ -45,6 +43,17 @@ Window {
                     pixelSize: 16
                     bold: true
                 }
+            }
+
+            Text {
+                visible: rootWindow.layoutSourceGrid !== ""
+                text: qsTr("Derived from %1").arg(rootWindow.layoutSourceGrid)
+                color: "#a0aec0"
+                font.pixelSize: 13
+                // One line. A wrapping line inside this scroller grows the contents without bound.
+                Layout.preferredHeight: 18
+                Layout.maximumHeight: 18
+                elide: Text.ElideRight
             }
 
             Switch {
@@ -423,82 +432,5 @@ Window {
                     }
                 }
             }
-
-            GroupBox {
-                title: qsTr("Toolbar layouts")
-                Layout.fillWidth: true
-
-                background: Rectangle {
-                    color: "#141a21"
-                    border.color: "#2a3540"
-                    border.width: 1
-                    radius: 8
-                }
-                label: Row {
-                    spacing: 6
-                    Text {
-                        text: parent.parent.title
-                        color: "#00f5d4"
-                        font.bold: true
-                        font.pixelSize: 12
-                    }
-                    HelpMark {
-                        anchors.verticalCenter: parent.verticalCenter
-                        tip: qsTr("A ticked layout has a button on the top bar. An unticked layout stays in the list and is left off the bar.")
-                    }
-                }
-
-                ColumnLayout {
-                    enabled: toolsUnlockSwitch.checked
-                    anchors.fill: parent
-                    spacing: 6
-
-                    Repeater {
-                        model: layoutsCollectionModel
-                        delegate: Switch {
-                            id: toolbarLayoutSwitch
-                            property int layoutIndex: model.index
-                            property var layoutItem: {
-                                try { return model.layoutModel; } catch (e) { return null; }
-                            }
-                            Layout.fillWidth: true
-                            checked: layoutItem ? layoutItem.visible : true
-                            text: {
-                                var layout = layoutItem;
-                                if (!layout) return "Layout " + (layoutIndex + 1);
-                                if (layout.name && layout.name.trim() !== "") return layout.name;
-                                if (layout.isNvr) return "NVR " + layout.nvrIp;
-                                return "View " + (layoutIndex + 1);
-                            }
-                            onClicked: if (layoutItem) layoutItem.visible = checked
-
-                            indicator: Rectangle {
-                                implicitWidth: 36
-                                implicitHeight: 18
-                                y: parent.height / 2 - height / 2
-                                radius: 9
-                                color: parent.checked ? "#00f5d4" : "#1c242c"
-                                border.color: parent.checked ? "#00f5d4" : "#2a3540"
-                                Rectangle {
-                                    x: toolbarLayoutSwitch.checked ? parent.width - width - 2 : 2
-                                    y: 2
-                                    width: 14
-                                    height: 14
-                                    radius: 7
-                                    color: "white"
-                                }
-                            }
-                            contentItem: Text {
-                                text: parent.text
-                                color: "#a0aec0"
-                                font.pixelSize: 11
-                                verticalAlignment: Text.AlignVCenter
-                                leftPadding: parent.indicator.width + parent.spacing
-                            }
-                        }
-                    }
-                }
-            }
         }
-    }
 }

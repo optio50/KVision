@@ -205,6 +205,18 @@ ApplicationWindow {
     property alias viewSettings: viewSettings
     property var auxWindowsList: []
     property var activeLayoutWindow: rootWindow
+    // The cell grid the layout on screen is built on. Joined tiles do not change it.
+    readonly property string layoutSourceGrid: {
+        var win = activeLayoutWindow ? activeLayoutWindow : rootWindow;
+        var idx = win.layoutIndex;
+        if (idx < 0)
+            return "";
+        var model = layoutsCollectionModel.get(idx);
+        if (!model || model.size.width < 1 || model.size.height < 1)
+            return "";
+        return model.size.width + "x" + model.size.height;
+    }
+    
     // Permanent caches for NVR searches to avoid constantly reloading from network
     property var monthAvailabilitiesCache: ({})
     property var playbackSegmentsCache: ({})
