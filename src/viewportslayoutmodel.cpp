@@ -2,6 +2,32 @@
 
 #include "layoutbackups.h"
 
+namespace {
+
+// Ends the hold even when a later step returns. Nested holds wait for the outermost one.
+class LayoutUpdateHold
+{
+public:
+    explicit LayoutUpdateHold(ViewportsLayoutModel *model)
+        : m_model(model)
+    {
+        m_model->beginUpdate();
+    }
+
+    ~LayoutUpdateHold()
+    {
+        m_model->endUpdate();
+    }
+
+    LayoutUpdateHold(const LayoutUpdateHold &) = delete;
+    LayoutUpdateHold &operator=(const LayoutUpdateHold &) = delete;
+
+private:
+    ViewportsLayoutModel *m_model;
+};
+
+}
+
 ViewportsLayoutItem::ViewportsLayoutItem(QObject *parent)
     : QObject(parent)
 {
@@ -18,6 +44,7 @@ ViewportsLayoutModel::ViewportsLayoutModel(QObject *parent)
     : QAbstractListModel(parent)
     , m_columns(0)
     , m_rows(0)
+    , m_updateDepth(0)
 {
     const QMetaObject* meta = &ViewportsLayoutItem::staticMetaObject;
     for (int i = meta->propertyOffset(); i < meta->propertyCount(); ++i) {
@@ -53,7 +80,10 @@ QVariant ViewportsLayoutModel::data(const QModelIndex &index, int role) const
         return {};
     }
 
-    return get(index.row())->property(m_roleNames.value(role));
+    ViewportsLayoutItem *item = get(index.row());
+    if (!item)
+        return {};
+    return item->property(m_roleNames.value(role));
 }
 
 bool ViewportsLayoutModel::setData(const QModelIndex &index, const QVariant &value, int role)
@@ -62,7 +92,10 @@ bool ViewportsLayoutModel::setData(const QModelIndex &index, const QVariant &val
         return false;
     }
 
-    return get(index.row())->setProperty(m_roleNames.value(role), value);
+    ViewportsLayoutItem *item = get(index.row());
+    if (!item)
+        return false;
+    return item->setProperty(m_roleNames.value(role), value);
 }
 
 ViewportsLayoutItem *ViewportsLayoutModel::set(int index, ViewportsLayoutItem *p)
@@ -74,8 +107,10 @@ ViewportsLayoutItem *ViewportsLayoutModel::set(int index, ViewportsLayoutItem *p
     if (index >= 0 && index < m_items.size()) {
         m_items[index] = p;
 
-        QModelIndex modelIndex = QAbstractListModel::index(index, 0);
-        emit dataChanged(modelIndex, modelIndex);
+        if (m_updateDepth == 0) {
+            QModelIndex modelIndex = QAbstractListModel::index(index, 0);
+            emit dataChanged(modelIndex, modelIndex);
+        }
     }
 
     return p;
@@ -89,35 +124,72 @@ void ViewportsLayoutModel::clear() {
 
 void ViewportsLayoutModel::resize(int columns, int rows)
 {
-    int newActiveCount = rows * columns;
-    int oldActiveCount = m_columns * m_rows;
+    if (columns < 0 || rows < 0)
+        return;
 
-    if (rows >= 0 && columns >= 0) {
+    const int newActiveCount = rows * columns;
+    const int oldActiveCount = m_columns * m_rows;
+    if (columns == m_columns && rows == m_rows)
+        return;
+
+    // The wall rebuilds once, after the row insert or remove has closed.
+    LayoutUpdateHold hold(this);
+    Q_UNUSED(hold);
+
+    // rowCount() is columns times rows. Those numbers have to change inside
+    // begin/end, or a shrink asks the view to remove rows that are already gone.
+    if (newActiveCount > oldActiveCount) {
+        beginInsertRows(QModelIndex(), oldActiveCount, newActiveCount - 1);
         m_columns = columns;
         m_rows = rows;
-
-        // Ensure m_items is at least as large as the maximum active size needed
-        int maxNeeded = std::max(newActiveCount, m_items.size());
-        if (maxNeeded > m_items.size()) {
-            m_items.resize(maxNeeded);
+        if (m_items.size() < newActiveCount)
+            m_items.resize(newActiveCount);
+        // The view reads the new rows before endInsertRows returns.
+        normalize();
+        endInsertRows();
+    } else if (newActiveCount < oldActiveCount) {
+        beginRemoveRows(QModelIndex(), newActiveCount, oldActiveCount - 1);
+        m_columns = columns;
+        m_rows = rows;
+        endRemoveRows();
+        for (int i = newActiveCount; i < m_items.size(); ++i) {
+            ViewportsLayoutItem *item = m_items.at(i);
+            m_items[i] = nullptr;
+            delete item;
         }
-
-        if (newActiveCount > oldActiveCount) {
-            beginInsertRows(QModelIndex(), oldActiveCount, newActiveCount - 1);
-            normalize();
-            endInsertRows();
-        } else if (newActiveCount < oldActiveCount) {
-            beginRemoveRows(QModelIndex(), newActiveCount, oldActiveCount - 1);
-            normalize();
-            endRemoveRows();
-        } else {
-            normalize();
-        }
+        m_items.resize(newActiveCount);
+        normalize();
+    } else {
+        m_columns = columns;
+        m_rows = rows;
+        normalize();
     }
+}
+
+void ViewportsLayoutModel::beginUpdate()
+{
+    ++m_updateDepth;
+}
+
+void ViewportsLayoutModel::endUpdate()
+{
+    if (m_updateDepth <= 0)
+        return;
+    if (--m_updateDepth > 0)
+        return;
+
+    const int liveCount = m_columns * m_rows;
+    if (liveCount <= 0)
+        return;
+    // One notice for the whole grid. A notice per cell makes the wall rebuild once per cell.
+    emit dataChanged(index(0, 0), index(liveCount - 1, 0));
 }
 
 void ViewportsLayoutModel::normalize()
 {
+    LayoutUpdateHold hold(this);
+    Q_UNUSED(hold);
+
     int count = m_columns * m_rows;
 
     // Resize (never shrink, only grow if m_items is smaller than active count)
@@ -126,8 +198,10 @@ void ViewportsLayoutModel::normalize()
         emit sizeChanged(QSize(m_columns, m_rows));
     }
 
+    // Span repair stays inside the live grid. Slots past it still need an object,
+    // because a saved layout can carry more cells than its size and those are written back.
+    const int liveCount = count;
 normalize:
-    // Mormalize properties
     for (int index = 0; index < m_items.size(); ++index) {
         auto item = get(index);
 
@@ -139,11 +213,14 @@ normalize:
             item = new ViewportsLayoutItem(this);
             QQmlEngine::setContextForObject(item, engine->rootContext());
 
-            connect(item, &ViewportsLayoutItem::changed, this, [=] {
+            connect(item, &ViewportsLayoutItem::changed, this, [this, item] {
+                if (m_updateDepth > 0)
+                    return;
                 for (int i = 0; i < m_items.size(); ++i) {
                     if (item == m_items.at(i)) {
                         QModelIndex index = createIndex(i, 0);
-                        emit reinterpret_cast<ViewportsLayoutModel *>(this)->dataChanged(index, index);
+                        emit dataChanged(index, index);
+                        return;
                     }
                 }
             });
@@ -166,8 +243,10 @@ normalize:
         }
     }
 
-    for (int index = 0; index < m_items.size(); ++index) {
+    for (int index = 0; index < liveCount; ++index) {
         auto item = get(index);
+        if (!item)
+            continue;
 
         if (item->property("visible").toInt() == static_cast<int>(ViewportsLayoutItem::Visible::Visible)) {
             int columnSpan = item->property("columnSpan").toInt();
@@ -177,8 +256,10 @@ normalize:
             for (int r = 0; r < rowSpan; ++r) {
                 for (int c = 0; c < columnSpan; ++c) {
                     int hiddenIndex = dataIndex(column(index) + c, row(index) + r);
-                    if (hiddenIndex != index) {
+                    if (hiddenIndex != index && hiddenIndex >= 0 && hiddenIndex < liveCount) {
                         auto hiddenItem = get(hiddenIndex);
+                        if (!hiddenItem)
+                            continue;
                         if (hiddenItem->property("visible").toInt() == static_cast<int>(ViewportsLayoutItem::Visible::Visible)) {
                             hiddenItem->setProperty("columnSpan", -c);
                             hiddenItem->setProperty("rowSpan", -r);
@@ -193,13 +274,15 @@ normalize:
                 }
             }
         }
-
-        emit dataChanged(QModelIndex(), QModelIndex());
     }
 }
 
 void ViewportsLayoutModel::fromJSValue(const QVariantMap &model)
 {
+    // Covers the size change, the cell copy, and both rebuilds. The wall hears about it once.
+    LayoutUpdateHold hold(this);
+    Q_UNUSED(hold);
+
     QVariant val;
 
     if (model.contains("isNvr")) {
@@ -264,6 +347,8 @@ void ViewportsLayoutModel::fromJSValue(const QVariantMap &model)
         }
         normalize();
         for (int i = 0; i < std::min(m_items.size(), items.size()); ++i) {
+            if (!m_items.at(i))
+                continue;
             const QVariantMap item = items.at(i).toMap();
             QHashIterator<int, QByteArray> role(m_roleNames);
             while (role.hasNext()) {

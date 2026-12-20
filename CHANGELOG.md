@@ -8,6 +8,8 @@ All notable changes to this project will be documented in this file.
 * **Each layout in a group keeps its own cycle time.** The group still has one Cycle switch. One layout can stay up for 15 seconds and the next for 7. The shortest wait is still 5 seconds.
 
 ### Fixed
+* **Putting a layout back, and joining or splitting tiles, finishes promptly.** Each cell was rebuilding the whole wall. The wall now rebuilds once when that work is done.
+* **Replace on an older layout copy comes back.** Putting a smaller grid back told the view to remove rows that were already gone, and the window sat there. The 17 Dec copy of 14 Cams is an 18-by-17 grid.
 * **A layout stays up for the seconds it is set to.** The countdown was following how fast the window drew. A lighter layout finished early. Ten seconds now stays ten seconds.
 * **A YouTube channel is drawn in the tile.** Copying it from a second graphics context flashed the tile black for about a quarter of a second, about once a second. Xumo is unchanged.
 * **The live wall keeps its last picture when the archive opens.** Pausing the tiles left a green frame. Each tile now keeps a copy of the picture it was showing. A tile with no picture goes black.

@@ -3653,6 +3653,8 @@ FocusScope {
         if (testMode)
             return true;
 
+        // Span writes and the rebuild that follows are one update. The wall refreshes when it ends.
+        model.beginUpdate();
         if (oneTile) {
             topLeftElement.columnSpan = 1;
             topLeftElement.rowSpan = 1;
@@ -3675,6 +3677,7 @@ FocusScope {
             }
         }
         model.normalize();
+        model.endUpdate();
         d.refreshSelection();
         return true;
     }

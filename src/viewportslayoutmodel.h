@@ -87,6 +87,9 @@ public:
     Q_INVOKABLE void clear();
     Q_INVOKABLE void resize(int columns, int rows);
     Q_INVOKABLE void normalize();
+    // Hold wall updates across a restore, a resize, or a merge. The wall rebuilds once when the last hold ends.
+    Q_INVOKABLE void beginUpdate();
+    Q_INVOKABLE void endUpdate();
 
     Q_INVOKABLE void fromJSValue(const QVariantMap &model);
     Q_INVOKABLE QVariantMap toJSValue() const;
@@ -114,6 +117,7 @@ private:
 
     int m_columns;
     int m_rows;
+    int m_updateDepth;
     QHash<int, QByteArray> m_roleNames;
     QVector<ViewportsLayoutItem *> m_items;
 };
