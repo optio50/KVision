@@ -4,7 +4,11 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Changed
+* **Each layout in a group keeps its own cycle time.** The group still has one Cycle switch. One layout can stay up for 15 seconds and the next for 7. The shortest wait is still 5 seconds.
+
 ### Fixed
+* **A layout stays up for the seconds it is set to.** The countdown was following how fast the window drew. A lighter layout finished early. Ten seconds now stays ten seconds.
 * **A YouTube channel is drawn in the tile.** Copying it from a second graphics context flashed the tile black for about a quarter of a second, about once a second. Xumo is unchanged.
 * **The live wall keeps its last picture when the archive opens.** Pausing the tiles left a green frame. Each tile now keeps a copy of the picture it was showing. A tile with no picture goes black.
 

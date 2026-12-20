@@ -90,12 +90,13 @@ ApplicationWindow {
         onTriggered: rootWindow.backUpLayouts()
     }
 
-    // One second at a time, so a drag or an aim can hold the layout without losing the rest of the wait.
+    // The QML timer follows the window's draw clock. A light layout draws faster than
+    // the screen, so counting those ticks finishes early. The deadline below is the real clock.
     Timer {
         id: layoutRotateTimer
-        interval: 1000
+        interval: 200
         repeat: true
-        running: rootWindow.layoutRotateWait > 0 && rootWindow.layoutIndexReady
+        running: rootWindow.layoutRotateDeadline > 0 && rootWindow.layoutIndexReady
         onTriggered: rootWindow.tickLayoutRotate()
     }
 
@@ -204,7 +205,6 @@ ApplicationWindow {
     property alias viewSettings: viewSettings
     property var auxWindowsList: []
     property var activeLayoutWindow: rootWindow
-    
     // Permanent caches for NVR searches to avoid constantly reloading from network
     property var monthAvailabilitiesCache: ({})
     property var playbackSegmentsCache: ({})
@@ -473,7 +473,8 @@ ApplicationWindow {
     // Bumped whenever the layout order changes, so the list and the toolbar buttons re-read that order.
     property int layoutOrderRevision: 0
     // Seconds left before this window shows the next layout in the group. Each window counts its own.
-    property int layoutRotateWait: 0
+    property double layoutRotateDeadline: 0
+    property double layoutRotateHeldAt: 0
     // Group names whose turn-taking is paused. Not saved. Each window keeps its own.
     property var layoutRotatePaused: ({})
 
@@ -574,24 +575,7 @@ ApplicationWindow {
         return applyLayoutOrder(desired);
     }
 
-    // The seconds box belongs on the first layout of a group. A layout with no group keeps its own box.
-    function isGroupSecondsRow(collection, index) {
-        var rev = layoutOrderRevision;
-        if (rev < 0 || !collection)
-            return true;
-        var name = layoutGroupOf(collection, index);
-        if (!name)
-            return true;
-        for (var i = 0; i < collection.count; ++i) {
-            if (collection.get(i) === scratchLayout)
-                continue;
-            if (layoutGroupOf(collection, i) === name)
-                return Number(i) === Number(index);
-        }
-        return false;
-    }
-
-    // One stored wait per group. The first layout in the group is the one the timer reads.
+    // The group shares the Cycle switch. Each layout keeps its own wait.
     function unifyGroupRotate() {
         var collection = layoutsCollectionModel;
         var seen = {};
@@ -610,9 +594,6 @@ ApplicationWindow {
                 source = collection.get(i);
             if (!source)
                 continue;
-            var seconds = parseInt(source.rotateSeconds, 10);
-            if (isNaN(seconds) || seconds < 5)
-                seconds = 5;
             var on = source.rotateView === true;
             for (var n = 0; n < collection.count; ++n) {
                 var layout = collection.get(n);
@@ -621,7 +602,9 @@ ApplicationWindow {
                 if (layoutGroupOf(collection, n) !== name)
                     continue;
                 layout.rotateView = on;
-                layout.rotateSeconds = seconds;
+                var seconds = parseInt(layout.rotateSeconds, 10);
+                if (isNaN(seconds) || seconds < 5)
+                    layout.rotateSeconds = 5;
             }
         }
     }
@@ -687,7 +670,7 @@ ApplicationWindow {
         return indices;
     }
 
-    // The first layout in the group holds the checkbox and the wait. The others copy it.
+    // The first layout holds the group's Cycle switch. Each layout keeps its own wait.
     function groupRotateSpec(collection, name) {
         var rev = layoutOrderRevision;
         var spec = { count: 0, on: false, seconds: 15 };
@@ -715,9 +698,10 @@ ApplicationWindow {
         if (members.length < 2)
             return idle;
         var first = collection.get(members[0]);
-        if (!first || first.rotateView !== true)
+        var current = collection.get(index);
+        if (!first || first.rotateView !== true || !current)
             return idle;
-        var seconds = parseInt(first.rotateSeconds, 10);
+        var seconds = parseInt(current.rotateSeconds, 10);
         if (isNaN(seconds) || seconds < 5)
             seconds = 5;
         var next = -1;
@@ -764,48 +748,67 @@ ApplicationWindow {
     }
 
     function armLayoutRotate() {
-        if (!layoutIndexReady)
+        if (!layoutIndexReady) {
+            layoutRotateDeadline = 0;
+            layoutRotateHeldAt = 0;
             return;
+        }
         var index = stackLayout.currentIndex;
         var spec = rotateSpec(layoutsCollectionModel, index);
         var group = layoutGroupOf(layoutsCollectionModel, index);
         if (!spec.active || groupRotatePaused(group)) {
-            layoutRotateWait = 0;
+            layoutRotateDeadline = 0;
+            layoutRotateHeldAt = 0;
             return;
         }
-        layoutRotateWait = spec.seconds;
+        layoutRotateDeadline = Date.now() + spec.seconds * 1000;
+        layoutRotateHeldAt = 0;
+    }
+
+    // A drag, a reorder, or an aim pauses the remaining wait. The pause is real time,
+    // so a fast draw clock cannot eat it.
+    function layoutRotateHoldOpen(held) {
+        var now = Date.now();
+        if (held) {
+            if (layoutRotateHeldAt <= 0)
+                layoutRotateHeldAt = now;
+            return true;
+        }
+        if (layoutRotateHeldAt > 0) {
+            layoutRotateDeadline += now - layoutRotateHeldAt;
+            layoutRotateHeldAt = 0;
+        }
+        return false;
     }
 
     function tickLayoutRotate() {
-        if (layoutReorderHold || layoutRotateWait <= 0)
+        if (layoutRotateDeadline <= 0)
             return;
         var index = stackLayout.currentIndex;
         if (groupRotatePaused(layoutGroupOf(layoutsCollectionModel, index))) {
-            layoutRotateWait = 0;
+            layoutRotateDeadline = 0;
+            layoutRotateHeldAt = 0;
             return;
         }
         var wall = layoutRepeater.itemAt(index);
-        if (wall && wall.rotateHold)
+        if (layoutRotateHoldOpen(layoutReorderHold || (wall && wall.rotateHold)))
             return;
-        layoutRotateWait = layoutRotateWait - 1;
-        if (layoutRotateWait > 0)
+        if (Date.now() < layoutRotateDeadline)
             return;
         var spec = rotateSpec(layoutsCollectionModel, stackLayout.currentIndex);
         if (!spec.active || spec.next < 0 || spec.next === stackLayout.currentIndex) {
-            layoutRotateWait = spec.active ? spec.seconds : 0;
+            layoutRotateDeadline = spec.active ? Date.now() + spec.seconds * 1000 : 0;
+            layoutRotateHeldAt = 0;
             return;
         }
         selectLayout(spec.next);
     }
 
-    // Write one group's rotate switch and wait onto every layout in it.
-    function setGroupRotate(collection, name, on, seconds) {
+    // Write the Cycle switch onto every layout in the group. Each wait stays put.
+    function setGroupRotate(collection, name, on) {
         name = String(name || "").trim();
         if (!name)
             return;
-        seconds = parseInt(seconds, 10);
-        if (isNaN(seconds) || seconds < 5)
-            seconds = 5;
         var members = layoutsInGroup(collection, name);
         if (members.length < 2)
             return;
@@ -814,15 +817,15 @@ ApplicationWindow {
             if (!layout)
                 continue;
             layout.rotateView = !!on;
-            layout.rotateSeconds = seconds;
         }
         if (!on)
             writeGroupRotatePaused(name, false);
         armLayoutRotate();
     }
 
-    // A layout that joins a group takes the wait that group already has.
-    function adoptGroupRotate(collection, index) {
+    // A layout that joins a group takes that group's Cycle switch. Pass takeSeconds
+    // to start this layout on the group's current wait. The other waits stay put.
+    function adoptGroupRotate(collection, index, takeSeconds) {
         var name = layoutGroupOf(collection, index);
         if (!name) {
             armLayoutRotate();
@@ -836,11 +839,18 @@ ApplicationWindow {
         }
         var donorIndex = members[0] !== index ? members[0] : members[1];
         var donor = collection.get(donorIndex);
-        if (!donor) {
+        var layout = collection.get(index);
+        if (!donor || !layout) {
             armLayoutRotate();
             return;
         }
-        setGroupRotate(collection, name, donor.rotateView, donor.rotateSeconds);
+        if (takeSeconds) {
+            var seconds = parseInt(donor.rotateSeconds, 10);
+            if (isNaN(seconds) || seconds < 5)
+                seconds = 15;
+            layout.rotateSeconds = seconds;
+        }
+        setGroupRotate(collection, name, donor.rotateView === true);
     }
 
     function toolbarLayoutIndices(collection) {

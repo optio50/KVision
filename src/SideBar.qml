@@ -2173,7 +2173,14 @@ FocusScope {
                                     readonly property var rotateInfo: rootWindow.groupRotateSpec(layoutsCollectionModel, groupName)
                                     readonly property bool rotateEnabled: rotateInfo.count >= 2
                                     readonly property bool rotateOn: !!rotateInfo.on
-                                    readonly property int rotateSeconds: rotateInfo.seconds >= 5 ? rotateInfo.seconds : 15
+                                    readonly property int rotateSeconds: {
+                                        var order = rootWindow.layoutOrderRevision;
+                                        var layout = presetRow.layout;
+                                        if (order < 0 || !layout)
+                                            return 15;
+                                        var seconds = parseInt(layout.rotateSeconds, 10);
+                                        return (isNaN(seconds) || seconds < 5) ? 15 : seconds;
+                                    }
                                     readonly property bool groupStarts: {
                                         var order = rootWindow.layoutOrderRevision;
                                         if (order < 0 || !groupName)
@@ -2256,22 +2263,22 @@ FocusScope {
                                         ToolTip.delay: Compact.toolTipDelay
                                         ToolTip.timeout: Compact.toolTipTimeout
                                         ToolTip.text: presetRow.rotateEnabled
-                                                      ? qsTr("Show each layout in this group, then the next. The seconds are set on the first layout in the group.")
+                                                      ? qsTr("Show each layout in this group, then the next. Each layout keeps its own seconds.")
                                                       : qsTr("Type the same group on at least two layouts. Those layouts then take turns.")
                                         onClicked: {
                                             var turnOn = !presetRow.rotateOn;
                                             checked = Qt.binding(function() { return presetRow.rotateEnabled && presetRow.rotateOn; });
                                             if (!presetRow.rotateEnabled || !presetRow.groupName)
                                                 return;
-                                            rootWindow.setGroupRotate(layoutsCollectionModel, presetRow.groupName, turnOn, presetRow.rotateSeconds);
+                                            rootWindow.setGroupRotate(layoutsCollectionModel, presetRow.groupName, turnOn);
                                         }
                                     }
 
                                     TextField {
                                         id: secondsField
-                                        readonly property bool shown: rootWindow.isGroupSecondsRow(layoutsCollectionModel, modelData)
-                                        opacity: shown ? 1 : 0
-                                        enabled: shown && presetRow.rotateEnabled && rotateBox.checked
+                                        readonly property bool shown: true
+                                        opacity: 1
+                                        enabled: presetRow.rotateEnabled
                                         selectByMouse: true
                                         horizontalAlignment: Text.AlignHCenter
                                         Layout.preferredWidth: 56
@@ -2294,13 +2301,15 @@ FocusScope {
                                             border.color: secondsField.activeFocus ? "#ff7a00" : "#2a3540"
                                         }
                                         onEditingFinished: {
-                                            if (!presetRow.rotateEnabled || !presetRow.groupName)
+                                            if (!presetRow.rotateEnabled || !presetRow.layout)
                                                 return;
                                             var n = parseInt(text, 10);
                                             if (isNaN(n) || n < 5)
                                                 n = 5;
                                             text = String(n);
-                                            rootWindow.setGroupRotate(layoutsCollectionModel, presetRow.groupName, rotateBox.checked, n);
+                                            presetRow.layout.rotateSeconds = n;
+                                            if (stackLayout.currentIndex === modelData)
+                                                rootWindow.armLayoutRotate();
                                         }
                                     }
 
@@ -2345,7 +2354,7 @@ FocusScope {
                                                 if (idx < 0)
                                                     return;
                                                 rootSideBar.selectedLayoutIndex = idx;
-                                                rootWindow.adoptGroupRotate(layoutsCollectionModel, idx);
+                                                rootWindow.adoptGroupRotate(layoutsCollectionModel, idx, true);
                                                 rootWindow.noteLayoutEdited();
                                             });
                                         }
