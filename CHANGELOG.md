@@ -5,6 +5,7 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Changed
+* **The detection frame says both rows have to match.** A frame is drawn when the kind of report and the target are both ticked. An empty kind row draws no frame. Face detection follows only its own tick.
 * **Layout and grid tools names the grid.** One line in the window shows the cell grid the layout on screen is derived from, such as 18x18 or 6x6. The title bar is unchanged. Joined tiles do not change that size.
 * **Layout and grid tools ends at merge.** The toolbar-layout list is no longer on that window. The window stops at Merge Highlighted Cells, and that section is the bottom of the window. Those ticks stay in Settings.
 * **Each layout in a group keeps its own cycle time.** The group still has one Cycle switch. One layout can stay up for 15 seconds and the next for 7. The shortest wait is still 5 seconds.

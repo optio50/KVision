@@ -560,7 +560,7 @@ When a camera reports a target, the tile shows a frame with a label, for example
 * The frame stays for the number of seconds you choose (Settings > Detection) after the last report.
 
 ### Settings > Detection
-* **Detection frame**: turns the frames on, sets how long they stay, and lets you pick which kinds of report and which targets draw a frame. These choices change **only the frame and label on the tile** (and the Frames.log file). They do **not** change what the detection log or the saved pictures hold.
+* **Detection frame**: turns the frames on, sets how long they stay, and lets you pick which kinds of report and which targets draw a frame. A frame is drawn when the kind of report and the target are both ticked. An empty kind row draws no frame. Face detection follows only its own tick. These choices change **only the frame and label on the tile** (and the Frames.log file). They do **not** change what the detection log or the saved pictures hold.
 * **Where detection events come from**: for a camera behind a recorder, take its reports from the camera itself or through the recorder. The list can mix the two per camera. Each camera is read from one place only, so nothing is logged twice.
 * **Plain motion**: some cameras (a panoramic camera, for example) can only say that something moved. Two tick boxes choose whether to write it to the log (one line when movement starts, the next only after 10 seconds of stillness) and whether to show a MOTION frame. Both are off by default.
 * **Detection log and pictures**: keep logging after KVision is closed (a small background service), and how many event pictures are kept per camera (the newest ones; older ones are deleted).

@@ -176,7 +176,9 @@ The same changes as the list above, in more detail. The original application alr
     recorder needs, for each camera, the smart-event metadata switched on in the camera, its detection rule and zone
     set up, and "Notify Surveillance Center" on the recorder's trigger for that event.
   - Tick the kinds of report that may show a frame (Motion, Line crossing, Intrusion, Region entrance, Region exit,
-    Other smart events) and the targets (Human, Vehicle, Animal, Other). The detection log keeps every report.
+    Face detection, Other smart events) and the targets (Human, Vehicle, Animal, Other). A frame is drawn when the
+    kind and the target are both ticked. An empty kind row draws no frame. Face detection follows only its own tick.
+    The detection log keeps every report.
   - The frame label and border scale with the tile's height, down to a floor that stays readable.
 
 - **Detection log and log window:** every labelled report is written to `logs/Detection.log` in the configuration folder, one line each, in the order received, for example `10 Nov 2026 08:52:24, Human detected, Line crossing, Front door, 10.0.0.17, recorder 10.0.0.2 ch 17`. The time is the camera's own time for the event; a line ends with `received HH:mm:ss` when KVision read the report 10 seconds or more late (for example after a stall). `logs/Frames.log` records each frame a tile showed. Right-click a Hikvision tile and choose **Detection events...** to open a small window with the newest 10 entries, a **Load 25 more** button, a Refresh button and an **Only this camera** filter. Double-click an entry, or press its play button, to open playback for that camera starting 10 seconds before the event. A moment with no recording (for example a standalone camera without an SD card) simply shows no video.

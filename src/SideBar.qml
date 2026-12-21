@@ -2640,7 +2640,7 @@ FocusScope {
 
                                     HelpMark {
                                         Layout.alignment: Qt.AlignTop
-                                        tip: qsTr("These tick boxes only change what is drawn on a tile: the colored border and the label. They do not change what the camera detects, what is written to the detection log, or which event pictures are saved. (Plain motion that names no target is logged only if \"Write plain motion to the detection log\" is on, and Frames.log, which lists what the tiles showed, does follow these tick boxes.)")
+                                        tip: qsTr("A frame is drawn when the kind of report and the target are both ticked. An empty kind row draws no frame. Face detection follows only its own tick. These tick boxes only change what is drawn on a tile: the colored border and the label. They do not change what the camera detects, what is written to the detection log, or which event pictures are saved. (Plain motion that names no target is logged only if \"Write plain motion to the detection log\" is on, and Frames.log, which lists what the tiles showed, does follow these tick boxes.)")
                                     }
                                 }
 
@@ -2681,7 +2681,7 @@ FocusScope {
 
                                     HelpMark {
                                         Layout.alignment: Qt.AlignTop
-                                        tip: qsTr("These tick boxes only change what is drawn on a tile: the colored border and the label. They do not change what the camera detects, what is written to the detection log, or which event pictures are saved. (Plain motion that names no target is logged only if \"Write plain motion to the detection log\" is on, and Frames.log, which lists what the tiles showed, does follow these tick boxes.)")
+                                        tip: qsTr("A frame is drawn when the kind of report and the target are both ticked. An empty kind row draws no frame. Face detection follows only its own tick. These tick boxes only change what is drawn on a tile: the colored border and the label. They do not change what the camera detects, what is written to the detection log, or which event pictures are saved. (Plain motion that names no target is logged only if \"Write plain motion to the detection log\" is on, and Frames.log, which lists what the tiles showed, does follow these tick boxes.)")
                                     }
                                 }
 
@@ -2703,6 +2703,14 @@ FocusScope {
                                             onToggled: generalSettings.targetTargets = rootSideBar.toggledList(generalSettings.targetTargets, modelData.key, checked)
                                         }
                                     }
+                                }
+
+                                SelectableLabel {
+                                    text: qsTr("A frame is drawn when the kind of report and the target are both ticked. An empty kind row draws no frame. Face detection follows only its own tick.")
+                                    textColor: "#6f7f8c"
+                                    font.pixelSize: 10
+                                    wrapMode: TextEdit.Wrap
+                                    Layout.fillWidth: true
                                 }
 
                                 SelectableLabel {
