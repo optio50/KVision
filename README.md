@@ -201,7 +201,7 @@ The same changes as the list above, in more detail. The original application alr
 ### Playback
 
 - **NVR smart events on the timeline:** previous and next event controls jump the playhead between them.
-- **Frame advance and speed:** step one video frame at a time for both Hikvision archive playback and RTSP recordings, and play at 6x.
+- **Frame advance and speed:** step one video frame at a time for both Hikvision archive playback and RTSP recordings. The speed buttons are 1×, 2×, 4×, and 6×. 1× plays the sound. 2×, 4×, and 6× are silent.
 - **Quick playback controls:** seek, event markers, previous/next event and frame step.
 - **Timeline range download:** click the timeline twice to set the start and end, then download that range. The download dialog can be closed after a finished transfer. A spinner timer is shown, and the shared session is kept after an event search.
 - **Snapshots:** save the full image or the zoomed view. Files are named `Recorder_Channel_Camera_yyyy-MM-dd_HHmmss.jpg` and stored in per-date folders. The time in the name is the camera/NVR time of the frame shown (the recorder's clock in live view), not the PC clock, so it matches the on-screen camera time even when that text is zoomed out of view.
@@ -267,9 +267,8 @@ The same changes as the list above, in more detail. The original application alr
 
 ### Snapshot Capture & Path Configuration
 
-* **Instant Snapshot Capturing**: Take high-quality, virtually lossless snapshots (JPEG format, quality 98) directly from any active viewport in both Live View and Playback Archive.
-* **Camera Icon Overlay**: Viewports feature a subtle camera overlay icon in the toolbar. Clicking it flashes the icon orange (`#ff7a00`) for exactly 1 second to confirm successful capture.
-* **High-Resolution Archive Captures**: Playback snapshots are captured at the stream's full native source resolution directly from the decoded frame buffer in memory, bypassing any display scaling or window size constraints.
+* **Live snapshot**: On a live Hikvision tile, the camera icon asks that camera for its own snapshot. A channel on a recorder asks the camera behind that channel. Quick playback saves the picture on screen. If the camera does not answer, the picture on screen is saved instead. A successful save flashes the icon orange (`#ff7a00`) for 1 second.
+* **Archive snapshot**: In the archive window, the snapshot is the picture on screen, at the stream's own resolution, whatever size the tile is on the monitor.
 * **Snapshot folders match downloads**: Snapshots stay in the pictures folder, but use the same date folder and name as downloaded video: `~/Pictures/CCTV/2026-06-11/Yard_1_Front_Door_2026-06-11_143005.jpg`. Archive snapshots use the playhead time.
 * **Custom Paths Configuration**: Configure default storage paths for snapshots and downloaded videos in the Settings panel. This copy defaults to `~/Pictures/CCTV` and `~/Videos/CCTV`.
 * **Native Directory Browser**: Click the `...` browser buttons to open a native directory selector. The dialog opens at the folder currently shown in the text input, falling back to the user's home folder (`~/`) if the field is empty or points to a non-existent path.

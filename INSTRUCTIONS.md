@@ -23,6 +23,7 @@ This manual describes KVision 3.12. The Changelog tab in the options window list
 12. [The Right-Click Menu and Quick Tools](#12-the-right-click-menu-and-quick-tools)
 13. [Detection Events: Frames, Log and Pictures](#13-detection-events-frames-log-and-pictures)
 14. [Camera Tools (Backup, Clock, Firmware, Reboot)](#14-camera-tools-backup-clock-firmware-reboot)
+15. [Watch TV](#15-watch-tv)
 
 ---
 
@@ -45,7 +46,7 @@ This section describes the meaning of all graphical icons and buttons used in th
 * {ICON:hamburger} **More Options**: Opens the sliding toolbox for advanced division sizes, ratios, and cell merging.
 
 ### Viewport Overlays (Cameras)
-* {ICON:snapshot} **Snapshot**: Captures a lossless full-resolution image and saves it as a JPEG file.
+* {ICON:snapshot} **Snapshot**: On a live Hikvision tile, asks that camera for its own snapshot. A recorder channel asks the camera behind it. Quick playback saves the picture on screen.
 * {ICON:play} **Camera Archive**: Launches the timeline playback window for this camera (15 minutes backward).
 * {ICON:quick_play} **Quick Playback (Miniplayer)**: Initiates an in-viewport archive playback of the last 30 minutes, allowing you to quickly review recent footage directly in the camera tile without leaving Live view.
 * {ICON:grid_1x1} **Try 1:1**: Displays the video stream in its original, native resolution without stretching.
@@ -75,7 +76,7 @@ This section describes the meaning of all graphical icons and buttons used in th
 * {ICON:refresh_recordings} **Refresh recordings**: Refreshes and re-queries available recording segments from the device.
 * {ICON:zoom_1h} / {ICON:zoom_8h} / {ICON:zoom_24h} **Timeline Zoom Presets**: Scales the visible window of the timeline (to 1 hour, 8 hours, or 24 hours) for high-precision navigation.
 * {ICON:timeline_center} **Center Timeline**: Centers the timeline view precisely around the current playback timestamp.
-* {ICON:speed_1x} / {ICON:speed_2x} / {ICON:speed_4x} **Playback Speed**: Adjusts the video playback multiplier (standard 1x speed, 2x accelerated, or 4x rapid play).
+* {ICON:speed_1x} / {ICON:speed_2x} / {ICON:speed_4x} / {ICON:speed_6x} **Playback Speed**: Sets the archive playback speed to 1×, 2×, 4×, or 6×. 1× plays the sound. 2×, 4×, and 6× are silent.
 * {ICON:download} **Download**: Opens the download tool to export a defined video segment from the device.
 * {ICON:jump_back_60} / {ICON:jump_back_45} / {ICON:jump_back_15} **Jump Backward**: Rewinds the playback timestamp by 60, 45, or 15 seconds.
 * {ICON:play} / {ICON:pause} **Play / Pause**: Initiates or pauses the archive video stream playback.
@@ -282,7 +283,7 @@ The main window of the program displays the live feed:
 
 ### Viewport Overlay Buttons
 In the bottom-right corner of each camera tile/viewport, a control panel with five functional icons is displayed when hovering the mouse cursor over it (depending on UI preferences). A camera that supports them also shows a **microphone** button (hold it to talk through the camera's speaker; right-click it for the speaker volume, which is saved on the camera) and a **PTZ** button that opens the pan/tilt/zoom pad with presets:
-1. **Camera Icon (Snapshot)**: Allows you to take a screenshot from the camera feed. The snapshot is saved in the full, native resolution of the stream directly from the decoder frame buffer, avoiding any losses due to the current size of the viewport tile or screen resolution scaling. Successful snapshot saving is confirmed by the camera icon flashing orange (`#ff7a00`) for exactly 1 second.
+1. **Camera Icon (Snapshot)**: On a live Hikvision tile, asks that camera for its own snapshot. A channel on a recorder asks the camera behind that channel. Quick playback saves the picture on screen, and so does a camera that does not answer. A successful save flashes the camera icon orange (`#ff7a00`) for 1 second.
 2. **Play Icon (Archive)**: Used to quickly open the recordings archive. Clicking this button automatically launches the timeline `PlaybackWindow` for this specific camera, starting the playback **exactly 15 minutes before the current system time** (a convenient quick backward offset).
 3. **Circular Arrow Icon (Quick Playback / Miniplayer)**: Activates a quick in-viewport playback of camera archive recordings from the last 30 minutes directly inside the camera tile without leaving the live grid or launching the full archive window.
    * **Control Panel**: When active, a sliding control panel appears at the bottom of the viewport containing:
@@ -308,6 +309,9 @@ Layouts allow you to organize the arrangement of cameras on the screen. From the
 * **Create New Presets**: Add your own layout with any configuration of columns and rows (e.g., 2x2, 3x3, 4x4).
 * **Assign Cameras**: Right-click an empty viewport and choose **Add camera**, then pick a recorder or expand it and pick a channel. On a filled viewport, **Replace camera** does the same. You can also focus a viewport and use the green **"+" (Add)** button in the NVR cameras window. Viewport positions can be swapped from the right-click menu (**Swap viewports**) of the source viewport, then clicking the target viewport.
 
+### Cycling a group
+Type the same name in the **Group** box on at least two layouts. **Cycle view** on one of them turns the cycle on for the whole group. Each layout has its own seconds box. The shortest wait is 5 seconds, and a new layout starts at 15. Changing one layout's seconds leaves the others as they are. A layout that joins a group takes that group's Cycle switch and starts with that group's wait. Its seconds can be changed afterwards. The countdown uses real seconds. A drag, a held PTZ button, or aiming the camera pauses the remaining wait. The group's button on the toolbar opens a menu, and its **Cycle** row stops and starts that wait.
+
 ### Top Bar Buttons (Top Tool Bar)
 The top sliding toolbar provides a comprehensive set of navigation and application control buttons:
 1. **Close Window (Red ✕ Button)**: Closes the active window. To prevent accidental clicks, it intercepts the closing event and prompts you with a dialog box to confirm exiting the application.
@@ -326,7 +330,7 @@ The top sliding toolbar provides a comprehensive set of navigation and applicati
 14. **Preset/View Buttons**: Buttons on the right side of the toolbar for the layouts whose Toolbar tick is on. They follow the order of the Presets list. Clicking a button switches to that layout. The active view highlights in bright light-turquoise.
 
 ### Advanced Grid Customization & Ratios (Layout & Grid Tools)
-Opening the Hamburger (More Options) menu brings up a specialized layout toolbox. To activate its controls:
+Opening the Hamburger (More Options) menu brings up the layout toolbox. One line under the title names the cell grid the layout on screen is derived from, such as 18×18 or 6×6. Joined tiles do not change that number. The window stops at Merge Highlighted Cells. To use the controls:
 1. **Unlock tools pane**: Toggle the "Unlock tools pane" switch at the very top. This is an explicit safety measure to prevent accidental changes to complex layouts.
 2. **Custom Window Division (F2 or Press-and-Hold)**: The toolbox displays grid division buttons from 1x1 to 9x9. An extremely advanced feature is the ability to **override and edit division sizes**. If you click-and-hold any grid button with the left mouse button (or focus it and press **F2**), a text box appears. You can type any custom or asymmetrical division (such as `2x3`, `1x4`, etc.) and press Enter. The button is instantly reprogrammed, and clicking it applies your custom layout to the main viewport.
 3. **Geometry Ratios**: Allows forcing the grid display to specific aspect ratios:
@@ -370,7 +374,7 @@ Available by clicking the clock/play icon next to a specific camera or recorder.
   * **Refresh icon**: Forces a fresh search of recordings. Clicking it sweeps the local cache of recording availability segments for all active channels and submits new queries to the NVR, which is highly useful to load files recorded just a few moments ago (replacing the old text button).
   * **Today (Today's date/number) icon**: Instantly jumps back to the current day (replacing the old text button).
 * **Playback Speed Shortcuts**:
-  * **„1x”, „2x”, and „4x” icons**: Instantly change the playback speed multiplier.
+  * **„1x”, „2x”, „4x”, and „6x” icons**: Set the playback speed. 1× plays the sound. 2×, 4×, and 6× are silent. A new recording file starts at 1×, and the speed you chose is put back when that file's header arrives.
 * **VCR Jump Buttons**:
   * **„15”, „45”, and „60” icons with circular arrows**: Let you quickly skip backward or forward by the specified number of seconds.
 * **Recording Availability Bars**: Colored bars representing the found video segments on the recorder's disk are rendered below the timeline. A caching system prevents them from flickering while dragging.
@@ -495,13 +499,13 @@ Presents an interactive timeline showing the complete release history, updates, 
 
 ## 11. Taking Snapshots and Path Configuration
 
-The application allows you to quickly capture high-quality snapshots from any camera viewport in both Live View and Playback Archive mode.
+A snapshot can be taken from a live tile or from playback.
 
 ### Taking Snapshots:
 1. A camera icon overlay button is available in the bottom-right corner of each viewport (detailed in Section 4).
-2. Clicking the camera icon captures the frame and saves it as a JPEG image (quality 98 - virtually lossless).
+2. On a live Hikvision tile, the button asks that camera for its own snapshot. A channel on a recorder asks the camera behind that channel. Quick playback saves the picture on screen. If the camera does not answer, the picture on screen is saved instead.
 3. A successful capture is confirmed by the camera icon flashing orange (`#ff7a00`) for exactly 1 second.
-4. **Full Resolution**: In Playback Archive mode, snapshots are saved at the stream's full native source resolution directly from the decoder's frame buffer, regardless of the active viewport size on screen or display scaling.
+4. **Playback**: In the archive window, the snapshot is the picture on screen, at the stream's own resolution, whatever size the tile is on the monitor.
 5. **Folder and filename**: Snapshots use the same layout as downloaded video. They are saved under the snapshots folder in a `yyyy-MM-dd` directory, named `Recorder_Channel_Camera_yyyy-MM-dd_HHmmss.jpg`. Archive snapshots use the playhead time. Live snapshots use the current time.
 
 ### Saving Path Configurations:
@@ -530,6 +534,7 @@ Right-click a camera tile to open its menu. Some entries show only when they app
 * **Remove camera**, **Swap viewports**, **Stream selection** (Auto, MAIN only, SUB only), **Playback** and **Snapshot**.
 * **Open camera web UI**: opens the camera's own web page in your browser (the browser can be chosen in Settings > General > Web browser).
 * **Detection frame**: turns the frame and label on or off for this camera only. It works only when the detection frame is switched on in Settings > Detection.
+* **Detection sound**: plays the sound chosen in Settings > Detection on this camera. It starts off. The sound plays when the report would draw a frame, and it still plays when that frame is off. The same camera waits 10 seconds before it plays again.
 * **Detection events...**: opens the detection log for this camera (Section 13).
 * **Quick tools**: a sub-menu with:
   * **Reload**: restarts this tile's stream.
@@ -539,7 +544,7 @@ Right-click a camera tile to open its menu. Some entries show only when they app
   * **VCA > Target Boxes**: draws a box on every person or vehicle the camera is tracking, green, and red while that target sets off a rule. Same smart data, and the camera is not changed. The tick is remembered per camera.
   * **Noise filter (camera sound)**: the camera's own "Environmental Noise Filtering" switch. A tick shows when it is on. It is an on/off switch only.
   * **Activate Flashing Light**: makes the camera's built-in light flash. The camera stops it after its own programmed time. Some newer cameras (a G3 was tried) accept the command but have no on-demand strobe, so nothing flashes; the tooltip says so.
-  * **Play Warning Message**: makes the camera play the sound, volume and number of times already set on it (its web page: Event > Audio Alarm). **It is loud.**
+  * **Play Warning Message**: opens this camera's own warning messages. Choosing one plays it once. **It is loud.** The warning saved on the camera stays as it is. If Audio Alarm is off, that switch is turned on for the message and then put back.
   * **Reboot Camera**: restarts this one camera after you confirm. The camera is offline for a minute or two and records nothing meanwhile. A recorder is never restarted from here.
 
 The camera controls in Quick tools show only on a camera that reports the feature, and each one changes only the camera you right-clicked.
@@ -561,6 +566,7 @@ When a camera reports a target, the tile shows a frame with a label, for example
 
 ### Settings > Detection
 * **Detection frame**: turns the frames on, sets how long they stay, and lets you pick which kinds of report and which targets draw a frame. A frame is drawn when the kind of report and the target are both ticked. An empty kind row draws no frame. Face detection follows only its own tick. These choices change **only the frame and label on the tile** (and the Frames.log file). They do **not** change what the detection log or the saved pictures hold.
+* **Detection sound**: the clip and its volume. The clips are Pop, Ping, Tick, Drop, Chime, Delete, Bell, Bubble, Alarm, Warning, Whoop Whoop, Motion, and Other Alarm. Ping is the one it starts with. The volume is KVision's own, and it starts quiet. The computer's main volume still applies, so a muted output stays silent. Each camera is switched on from its right-click menu, or from the detection frame window, and the sound starts off. A camera plays it when a report would draw a frame, and it still plays when that frame is off. The same camera waits 10 seconds before it plays again. Two pictures of that camera share the wait. The background logger does not play it.
 * **Where detection events come from**: for a camera behind a recorder, take its reports from the camera itself or through the recorder. The list can mix the two per camera. Each camera is read from one place only, so nothing is logged twice.
 * **Plain motion**: some cameras (a panoramic camera, for example) can only say that something moved. Two tick boxes choose whether to write it to the log (one line when movement starts, the next only after 10 seconds of stillness) and whether to show a MOTION frame. Both are off by default.
 * **Detection log and pictures**: keep logging after KVision is closed (a small background service), and how many event pictures are kept per camera (the newest ones; older ones are deleted).
@@ -592,3 +598,12 @@ These are kept in `~/.config/KVision/logs` (**Open configuration folder** in the
 * **Camera settings (read only)...**: reads a camera's device and firmware, time and network, video streams, picture settings, detection rules and what each does, the hours of its speaker and light, memory card, recording and users (names only). A two-lens camera is read once per lens, and those sections are named with the lens. *All cameras* reads every camera into one table, and a two-lens camera's Motion, Intrusion and Line crossing cells name each lens. Closing the window stops that read. Nothing in it can change a camera.
 * **Camera clock and firmware**: *Check* shows one camera in the box. *Check all* opens a window with one card per camera, filled in as each camera answers, with a count of how many are fine and how many need a look. It compares each camera's clock with this computer's and shows its firmware version, build date and model. A clock more than two minutes off is flagged. It also shows a note about the newest firmware for that model and a button that opens Hikvision's own page for it. KVision never installs firmware.
 * **Reboot a camera**: restarts a camera that is not on a tile (the right-click **Reboot Camera** does the same for a tile). You are asked first.
+
+---
+
+## 15. Watch TV
+
+Right-click a tile and choose **Watch TV**. That tile lists free-TV groups such as News, Sports, and Movies. **Live**, at the top, fills the layout with every channel and what is on now and next. Picking a channel plays it and returns the tile to the size it was. The other tiles stay on their cameras. **Camera** or **Close TV** puts the tile back. The channel address is read when you pick the channel and is not saved with the layout. The channel can include its commercials. The tile asks for one lighter picture instead of every size the channel offers. The TV has its own volume, starting at half. The cameras keep the volume saved on the layout. The volume bar hides after a few seconds and comes back when the pointer is over the picture. The mouse wheel on that tile does not change the layout or zoom. Without a public internet connection the Watch TV entry is not in the menu. A VPN that leaves the United States can keep the guide from loading.
+
+### YouTube
+Watch TV also offers YouTube. Settings, under Watch TV, lists news channels, and a tick chooses which of them appear on the tile. The tile uses yt-dlp to open the picture. `./install.sh` downloads that program when KVision does not already have a copy. A channel's videos link opens that channel's videos, twenty-five at a time. Load More fetches the next twenty-five. That address is not saved. On a video, the bar can pause, jump ten seconds, and move to a point on the line. Low, Med, and High ask for a picture near 360p, 480p, and 720p, starting at Med. A live channel can be paused and the picture size changed. Cameras stay on the camera player.
