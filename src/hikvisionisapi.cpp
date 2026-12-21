@@ -1017,7 +1017,7 @@ void HikvisionISAPI::searchSmartTargets(const QVariantMap &recorderInfo, const Q
         const int vehiclesFromLog = ((vehicle || eventsOnly) && !ip.isEmpty())
                 ? addLogged(QStringLiteral("Vehicle"), QStringLiteral("vehicle"), 400, 4000) : 0;
         if ((human || eventsOnly) && !ip.isEmpty())
-            addLogged(QStringLiteral("Human"), QStringLiteral("human"), 200, 3000);
+            addLogged(QStringLiteral("Human"), QStringLiteral("human"), 1000, 3000);
         if ((other || eventsOnly) && !ip.isEmpty())
             addLogged(QStringLiteral("Other"), QStringLiteral("other"), 400, 5000);
 
@@ -1299,10 +1299,11 @@ void HikvisionISAPI::searchSmartTargets(const QVariantMap &recorderInfo, const Q
                 };
                 // Human pictures are the human-recognition captures (file type 0x2f). The behaviour
                 // search on this recorder is vehicle pictures, so it is not used for Human.
+                const int humanFromRecorder = 300;
                 int humanKept = 0;
                 if (human && !narrowEvents) {
                     for (const QVariant &item : channels) {
-                        if (humanKept >= 100)
+                        if (humanKept >= humanFromRecorder)
                             break;
                         const int logical = item.toMap().value(QStringLiteral("channelId")).toInt();
                         if (logical <= 0)
@@ -1332,7 +1333,7 @@ void HikvisionISAPI::searchSmartTargets(const QVariantMap &recorderInfo, const Q
                         }
                         sawSupport = true;
                         int guard = 0;
-                        while (guard++ < 200 && humanKept < 100) {
+                        while (guard++ < 1000 && humanKept < humanFromRecorder) {
                             NET_DVR_FIND_PICTURE_V40 ret;
                             std::memset(&ret, 0, sizeof(ret));
                             const LONG state = NET_DVR_FindNextPicture_V40(find, &ret);
