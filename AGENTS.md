@@ -49,7 +49,7 @@ A still of a recorder channel comes from the camera behind that channel (`src/sn
 
 `src/qmlav/` is the FFmpeg path for non-Hikvision streams and stays. `src/hikvision_sdk/` is the vendor SDK. Apt does not provide it. Link it with RPATH, not RUNPATH.
 
-Live decode must keep working on other machines. Do not force the graphics chip on every computer. Mute and "Disable audio entirely" share `generalSettings.disableAudio` and must not reload a live stream. AAC repair is per camera, off until ticked, and only for live view (`src/rtspaudiocompat.cpp`).
+Live decode must keep working on other machines. Do not force the graphics chip on every computer. Auto probes VA-API and draws through that surface. Do not add an NVDEC or CUDA drawing path. An NVIDIA machine uses the chip after `nvidia-vaapi-driver` is installed. The normal NVIDIA driver does not provide VA-API. The installer warns when that package is missing. It does not install the package or the proprietary driver. Mute and "Disable audio entirely" share `generalSettings.disableAudio` and must not reload a live stream. AAC repair is per camera, off until ticked, and only for live view (`src/rtspaudiocompat.cpp`).
 
 Confirmation dialogs stay `modal: true` and `dim: false` so the wall behind them is not tinted.
 

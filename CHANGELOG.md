@@ -5,6 +5,7 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Changed
+* **The installer names the NVIDIA package when it is missing.** An NVIDIA card with no `nvidia-vaapi-driver` is told that hardware decode stays on the processor, and how to install the package after the proprietary driver. The installer does not install either piece. Intel and AMD are left alone.
 * **Human smart search keeps more pictures.** A human search lists the newest 1000 Detection-event pictures, plus up to 300 from the recorder. Vehicle and Other stay at 400.
 * **The detection frame says both rows have to match.** A frame is drawn when the kind of report and the target are both ticked. An empty kind row draws no frame. Face detection follows only its own tick.
 * **Layout and grid tools names the grid.** One line in the window shows the cell grid the layout on screen is derived from, such as 18x18 or 6x6. The title bar is unchanged. Joined tiles do not change that size.

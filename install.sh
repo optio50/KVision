@@ -11,6 +11,8 @@
 # binary in ~/.local/share/kvision/. If that download fails, KVision still installs.
 # The mpv library is only for YouTube in Watch TV. If it cannot be installed,
 # KVision still installs and says so. Cameras are unaffected.
+# An NVIDIA card is only reported. The proprietary driver and nvidia-vaapi-driver
+# are not installed. Intel and AMD need nothing from this check.
 set -euo pipefail
 
 ROOT=$(CDPATH= cd -- "$(dirname -- "$(readlink -f "$0")")" && pwd)
@@ -25,6 +27,8 @@ YTDLP_BIN=$YTDLP_DIR/yt-dlp
 NO_YOUTUBE=0
 # Printed again at the end when YouTube's library could not be installed.
 YOUTUBE_PLAYER_NOTE=
+# Printed again at the end when an NVIDIA card has no VA-API package.
+NVIDIA_VAAPI_NOTE=
 
 PACKAGES=(
     build-essential cmake git pkg-config
@@ -278,6 +282,59 @@ restart_background_logger() {
     fi
 }
 
+# Hardware decode asks through VA-API. The normal NVIDIA driver does not answer,
+# and this script does not install a display driver. A missing package is a note.
+warn_nvidia_decode() {
+    local dev vendor class nvidia=0 other=0 pci_root
+    # A normal install leaves these unset. A test can point them at a fixture.
+    pci_root=${KVISION_PCI_DEVICES:-/sys/bus/pci/devices}
+    for dev in "$pci_root"/*; do
+        [ -r "$dev/vendor" ] && [ -r "$dev/class" ] || continue
+        vendor=$(cat "$dev/vendor" 2>/dev/null || true)
+        class=$(cat "$dev/class" 2>/dev/null || true)
+        case $class in
+            0x0300*|0x0302*|0x0380*) ;;
+            *) continue ;;
+        esac
+        if [ "$vendor" = "0x10de" ]; then
+            nvidia=1
+        else
+            other=1
+        fi
+    done
+    [ "$nvidia" -eq 1 ] || return 0
+
+    local pkg=0 driver=0
+    if [ "${KVISION_NVIDIA_VAAPI_PKG:-}" = "installed" ]; then
+        pkg=1
+    elif [ "${KVISION_NVIDIA_VAAPI_PKG:-}" = "missing" ]; then
+        pkg=0
+    elif dpkg-query -W -f='${db:Status-Status}' nvidia-vaapi-driver 2>/dev/null | grep -qx installed; then
+        pkg=1
+    fi
+    if [ "${KVISION_NVIDIA_DRIVER:-}" = "active" ]; then
+        driver=1
+    elif [ "${KVISION_NVIDIA_DRIVER:-}" = "inactive" ]; then
+        driver=0
+    elif [ -e /dev/nvidiactl ] || [ -d /proc/driver/nvidia ]; then
+        driver=1
+    fi
+    if [ "$pkg" -eq 1 ] && [ "$driver" -eq 1 ]; then
+        return 0
+    fi
+
+    if [ "$pkg" -eq 1 ]; then
+        NVIDIA_VAAPI_NOTE="The package nvidia-vaapi-driver is installed, and the proprietary NVIDIA driver is not in use. Hardware decode stays on the processor until that driver is in use. Install the proprietary driver from your distribution's repositories, then log out and back in. Do not use the driver file from NVIDIA's website. The manual's Hardware decode section says the same thing."
+    elif [ "$other" -eq 1 ]; then
+        NVIDIA_VAAPI_NOTE="An NVIDIA card is present, and nvidia-vaapi-driver is not installed. Intel or AMD graphics on this computer answer VA-API with their normal driver, and nothing else is required when that chip is in use. If the pictures stay on the processor, install the proprietary NVIDIA driver from your distribution's repositories, then that distribution's nvidia-vaapi-driver package. On Debian, Ubuntu, and related systems: sudo apt install nvidia-vaapi-driver. Log out and back in. Do not use the driver file from NVIDIA's website. The manual's Hardware decode section says the same thing. KVision does not install either piece."
+    elif [ "$driver" -eq 1 ]; then
+        NVIDIA_VAAPI_NOTE="The NVIDIA driver is installed, and nvidia-vaapi-driver is not. Hardware decode stays on the processor until that package is installed from your distribution's repositories. On Debian, Ubuntu, and related systems: sudo apt install nvidia-vaapi-driver. Log out and back in. The manual's Hardware decode section says the same thing. KVision does not install it."
+    else
+        NVIDIA_VAAPI_NOTE="This computer's graphics card is NVIDIA, and the proprietary driver is not in use. Hardware decode asks through VA-API. The open-source driver does not answer, so the pictures stay on the processor. Install the proprietary NVIDIA driver from your distribution's repositories, then that distribution's nvidia-vaapi-driver package. On Debian, Ubuntu, and related systems: sudo apt install nvidia-vaapi-driver. Log out and back in. Do not use the driver file from NVIDIA's website. The manual's Hardware decode section says the same thing. KVision does not install either piece."
+    fi
+    printf '\n\033[1;33mNVIDIA hardware decode\033[0m\n%s\n' "$NVIDIA_VAAPI_NOTE"
+}
+
 finish() {
     local version yver
     version=$("$ROOT/build/kvision" --version 2>/dev/null | head -n1 || true)
@@ -295,6 +352,10 @@ finish() {
     fi
     if [ -n "$YOUTUBE_PLAYER_NOTE" ]; then
         echo "$YOUTUBE_PLAYER_NOTE"
+    fi
+    if [ -n "$NVIDIA_VAAPI_NOTE" ]; then
+        echo
+        echo "$NVIDIA_VAAPI_NOTE"
     fi
 }
 
@@ -318,6 +379,7 @@ do_update() {
     git -C "$ROOT" pull --ff-only || fail "Could not update. Check your internet connection."
     maybe_restart_installer "$started"
     install_dependencies
+    warn_nvidia_decode
     build
     ensure_ytdlp update
     add_menu_entry
@@ -348,7 +410,7 @@ for arg in "$@"; do
 done
 
 case "$action" in
-    "")          check_system; install_dependencies; build; ensure_ytdlp install; add_menu_entry; finish ;;
+    "")          check_system; install_dependencies; warn_nvidia_decode; build; ensure_ytdlp install; add_menu_entry; finish ;;
     --update)    do_update ;;
     --uninstall) do_uninstall ;;
     -h|--help)   usage ;;
