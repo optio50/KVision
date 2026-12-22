@@ -1326,6 +1326,49 @@ FocusScope {
                         onClicked: tabsColumn.selectTab(4)
                     }
 
+                    Button {
+                        id: btnManual
+                        Layout.fillWidth: true
+                        height: 40
+                        hoverEnabled: true
+
+                        background: Rectangle {
+                            color: rootWindow.manualOpen ? "#1c242c" : (btnManual.hovered ? "#141a21" : "transparent")
+                            radius: 6
+
+                            Rectangle {
+                                anchors.left: parent.left
+                                width: 3
+                                height: parent.height
+                                color: "#00f5d4"
+                                visible: rootWindow.manualOpen
+                            }
+                        }
+
+                        contentItem: RowLayout {
+                            anchors.fill: parent
+                            anchors.leftMargin: 12
+                            spacing: 12
+
+                            Item {
+                                implicitWidth: 14
+                                implicitHeight: 14
+                            }
+
+                            Text {
+                                text: qsTr("Manual")
+                                color: rootWindow.manualOpen ? "#00f5d4" : (btnManual.hovered ? "white" : "#8898a6")
+                                font {
+                                    pixelSize: 12
+                                    bold: rootWindow.manualOpen
+                                }
+                                Layout.fillWidth: true
+                            }
+                        }
+
+                        onClicked: rootWindow.openManual()
+                    }
+
                     // Import / Export Settings Page Button
                     Button {
                         id: btnImportExport

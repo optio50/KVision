@@ -2428,44 +2428,6 @@ ApplicationWindow {
             }
 
             Button {
-                id: instructionsButton
-                Layout.preferredWidth: rootWindow.toolbarPx(30)
-                Layout.preferredHeight: rootWindow.toolbarPx(30)
-                Layout.alignment: Qt.AlignVCenter
-
-                contentItem: Image {
-                    anchors.centerIn: parent
-                    width: rootWindow.toolbarPx(16)
-                    height: rootWindow.toolbarPx(16)
-                    sourceSize.width: rootWindow.toolbarPx(16)
-                    sourceSize.height: rootWindow.toolbarPx(16)
-                    fillMode: Image.PreserveAspectFit
-                    source: {
-                        var colorStr = instructionsButton.hovered ? "%23facc15" : "%23eab308";
-                        return "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='" + colorStr + "' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'><path d='M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z'></path><path d='M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z'></path></svg>";
-                    }
-                }
-
-                background: Rectangle {
-                    color: instructionsButton.pressed ? "#cc121214" : (instructionsButton.hovered ? "#3a4550" : "#1c242c")
-                    radius: rootWindow.toolbarPx(15)
-                    border.color: instructionsButton.hovered ? "#facc15" : "#2a3540"
-                    border.width: 1
-                }
-
-                onClicked: {
-                    instructionsWindow.show();
-                    instructionsWindow.raise();
-                    instructionsWindow.requestActivate();
-                }
-
-                ToolTip.delay: Compact.toolTipDelay
-                ToolTip.timeout: Compact.toolTipTimeout
-                ToolTip.visible: instructionsButton.hovered
-                ToolTip.text: qsTr("LNG_00013")
-            }
-
-            Button {
                 id: systemStatsSwitch
                 checkable: true
                 checked: false
@@ -3603,6 +3565,14 @@ ApplicationWindow {
         });
     }
 
+
+    readonly property bool manualOpen: instructionsWindow.visible
+
+    function openManual() {
+        instructionsWindow.show();
+        instructionsWindow.raise();
+        instructionsWindow.requestActivate();
+    }
 
     InstructionsWindow {
         id: instructionsWindow
