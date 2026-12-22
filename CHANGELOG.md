@@ -34,6 +34,7 @@ All notable changes to this project will be documented in this file.
 * **Each layout in a group keeps its own cycle time.** The group still has one Cycle switch. One layout can stay up for 15 seconds and the next for 7. The shortest wait is still 5 seconds.
 
 ### Fixed
+* **A download keeps reading ffmpeg's error text.** The convert no longer stops because that text filled the pipe.
 * **The recorder secrets lock stays quiet.** While a window is open, the background logger reads settings once a second. That read was locking the secrets file and then letting go, so the lock file appeared and vanished. A read locks it only when a password still has to be moved out of the settings.
 * **Pin keeps the top bar down, and the tiles start below it.** The pin writes the saved setting. While it is on, the wall starts under the bar. An open group menu or the log menu keeps the bar from sliding away.
 * **Putting a layout back, and joining or splitting tiles, finishes promptly.** Each cell was rebuilding the whole wall. The wall now rebuilds once when that work is done.

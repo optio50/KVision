@@ -1,5 +1,6 @@
 #include "hikvisiondownloader.h"
 #include "downloadclip.h"
+#include "ffmpegerrortail.h"
 #include "hikvisionmanager.h"
 #include "qmlav/src/qmlavdemuxer.h"
 #include <QDebug>
@@ -175,6 +176,20 @@ HikvisionDownloader::HikvisionDownloader(QObject *parent)
     m_ffmpegProcess->setWorkingDirectory(QCoreApplication::applicationDirPath());
     connect(m_ffmpegProcess, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), this, &HikvisionDownloader::onFfmpegFinished);
     connect(m_ffmpegProcess, &QProcess::errorOccurred, this, &HikvisionDownloader::onFfmpegError);
+    connect(m_ffmpegProcess, &QProcess::readyReadStandardError, this, &HikvisionDownloader::drainFfmpegError);
+}
+
+void HikvisionDownloader::beginFfmpeg(const QString &program, const QStringList &args)
+{
+    m_ffmpegErrorTail.clear();
+    m_ffmpegProcess->start(program, args);
+}
+
+void HikvisionDownloader::drainFfmpegError()
+{
+    if (!m_ffmpegProcess)
+        return;
+    m_ffmpegErrorTail = appendFfmpegErrorTail(m_ffmpegErrorTail, m_ffmpegProcess->readAllStandardError());
 }
 
 void HikvisionDownloader::releaseOwnedLogin()
@@ -533,7 +548,7 @@ void HikvisionDownloader::startJoin()
          << QStringLiteral("-i") << QDir::toNativeSeparators(m_joinListPath)
          << QStringLiteral("-c") << QStringLiteral("copy")
          << QDir::toNativeSeparators(m_joinedFilePath);
-    m_ffmpegProcess->start(ffmpegBin, args);
+    beginFfmpeg(ffmpegBin, args);
 }
 
 void HikvisionDownloader::finishJoin(bool copied)
@@ -841,7 +856,7 @@ void HikvisionDownloader::startConversion()
          << QStringLiteral("-c:v") << QStringLiteral("copy")
          << QStringLiteral("-c:a") << QStringLiteral("aac")
          << QDir::toNativeSeparators(m_finalFilePath);
-    m_ffmpegProcess->start(ffmpegBin, args);
+    beginFfmpeg(ffmpegBin, args);
 }
 
 void HikvisionDownloader::finishSegmentConversionSuccess(bool removeTempFile)
@@ -894,6 +909,7 @@ void HikvisionDownloader::onFfmpegError(QProcess::ProcessError error)
 
 void HikvisionDownloader::onFfmpegFinished(int exitCode, QProcess::ExitStatus exitStatus)
 {
+    drainFfmpegError();
     if (m_stopping || !m_isConverting) {
         return;
     }
@@ -920,7 +936,7 @@ void HikvisionDownloader::onFfmpegFinished(int exitCode, QProcess::ExitStatus ex
              << QStringLiteral("-c:v") << QStringLiteral("copy")
              << QStringLiteral("-an")
              << QDir::toNativeSeparators(m_finalFilePath);
-        m_ffmpegProcess->start(ffmpegBin, args);
+        beginFfmpeg(ffmpegBin, args);
         return;
     }
 
@@ -930,18 +946,8 @@ void HikvisionDownloader::onFfmpegFinished(int exitCode, QProcess::ExitStatus ex
         return;
     }
 
-    QByteArray stderrOutput = m_ffmpegProcess->readAllStandardError();
-    QString shortError = QString::fromUtf8(stderrOutput.trimmed());
-    if (shortError.isEmpty()) {
+    QString shortError = ffmpegErrorSummary(m_ffmpegErrorTail);
+    if (shortError.isEmpty())
         shortError = tr("LNG_00490");
-    } else {
-        QStringList lines = shortError.split('\n');
-        if (!lines.isEmpty()) {
-            shortError = lines.last().trimmed();
-            if (shortError.isEmpty() && lines.size() > 1) {
-                shortError = lines[lines.size() - 2].trimmed();
-            }
-        }
-    }
     handleConversionFailure(shortError);
 }

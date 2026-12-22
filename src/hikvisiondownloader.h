@@ -8,6 +8,7 @@
 #include <QProcess>
 #include <QList>
 #include <QPair>
+#include <QStringList>
 #include <QThread>
 #include <memory>
 #include <mutex>
@@ -48,8 +49,10 @@ private slots:
     void checkProgress();
     void onFfmpegFinished(int exitCode, QProcess::ExitStatus exitStatus);
     void onFfmpegError(QProcess::ProcessError error);
+    void drainFfmpegError();
 
 private:
+    void beginFfmpeg(const QString &program, const QStringList &args);
     void startNextSegment();
     void startConversion();
     void finishSegmentConversionSuccess(bool removeTempFile);
@@ -69,6 +72,7 @@ private:
     QString m_tempFilePath;
     QString m_finalFilePath;
     QProcess *m_ffmpegProcess;
+    QByteArray m_ffmpegErrorTail;
     qint64 m_lastFileSize = 0;
     int m_stalledTicks = 0;
     bool m_ffmpegFallbackAttempted = false;

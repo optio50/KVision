@@ -1,3 +1,4 @@
+#include "ffmpegerrortail.h"
 #include "hwdecode_decision.h"
 #include "layoutlogin.h"
 
@@ -36,4 +37,23 @@ TEST(LayoutLogin, ARefusalBlocksAndATimeoutDoesNot)
     EXPECT_EQ(layoutLoginChoice(true, true, false, LayoutProbe::None), LayoutLoginChoice::Block);
     EXPECT_EQ(layoutLoginChoice(true, false, false, LayoutProbe::Blocked), LayoutLoginChoice::Block);
     EXPECT_EQ(layoutLoginChoice(true, false, false, LayoutProbe::Opened), LayoutLoginChoice::Open);
+}
+
+TEST(FfmpegErrorTail, StaysBoundedWhileTheProcessRuns)
+{
+    QByteArray tail;
+    tail = appendFfmpegErrorTail(tail, QByteArray());
+    EXPECT_TRUE(tail.isEmpty());
+    EXPECT_TRUE(ffmpegErrorSummary(tail).isEmpty());
+
+    tail = appendFfmpegErrorTail(tail, QByteArray("first\n"));
+    tail = appendFfmpegErrorTail(tail, QByteArray(7000, 'a'));
+    tail = appendFfmpegErrorTail(tail, QByteArray("\nlast line\n"));
+    EXPECT_LE(tail.size(), 8192);
+    EXPECT_EQ(ffmpegErrorSummary(tail), QStringLiteral("last line"));
+
+    const QByteArray huge(20000, 'b');
+    const QByteArray kept = appendFfmpegErrorTail(QByteArray("keep"), huge, 100);
+    EXPECT_EQ(kept.size(), 100);
+    EXPECT_EQ(kept, huge.right(100));
 }
