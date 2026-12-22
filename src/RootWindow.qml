@@ -889,14 +889,14 @@ ApplicationWindow {
         return names;
     }
 
-    // Layout indices for one group's menu. -1 is the Cycle row, and only while Cycle view is on.
+    // Layout indices for one group's menu. -1 is Cycle. -2 is Pause.
     function groupMenuEntries(collection, name) {
         var rev = layoutOrderRevision;
         var entries = [];
         if (rev < 0 || !collection || !name)
             return entries;
-        if (groupRotateSpec(collection, name).on)
-            entries.push(-1);
+        entries.push(-1);
+        entries.push(-2);
         var members = layoutsInGroup(collection, name);
         for (var i = 0; i < members.length; ++i)
             entries.push(members[i]);
@@ -3023,12 +3023,17 @@ ApplicationWindow {
                                     delegate: MenuItem {
                                         id: groupLayoutItem
                                         property int layoutIndex: modelData
-                                        readonly property bool isRotateControl: layoutIndex < 0
-                                        readonly property bool cycleOn: isRotateControl && !groupBtn.rotatePaused
-                                        readonly property bool isActive: !isRotateControl && stackLayout.currentIndex === layoutIndex
+                                        readonly property bool isCycle: layoutIndex === -1
+                                        readonly property bool isPause: layoutIndex === -2
+                                        readonly property bool cycleOn: rootWindow.groupRotateSpec(layoutsCollectionModel, groupBtn.groupName).on
+                                        readonly property bool cyclePaused: rootWindow.groupRotatePaused(groupBtn.groupName)
+                                        readonly property bool isActive: layoutIndex >= 0 && stackLayout.currentIndex === layoutIndex
+                                        enabled: isPause ? cycleOn : true
                                         text: {
-                                            if (isRotateControl)
+                                            if (isCycle)
                                                 return qsTr("Cycle");
+                                            if (isPause)
+                                                return cyclePaused ? qsTr("Resume") : qsTr("Pause");
                                             var order = rootWindow.layoutOrderRevision;
                                             if (order < 0)
                                                 return "";
@@ -3036,8 +3041,13 @@ ApplicationWindow {
                                         }
                                         leftPadding: 12
                                         onTriggered: {
-                                            if (isRotateControl) {
-                                                rootWindow.setGroupRotatePaused(groupBtn.groupName, !groupBtn.rotatePaused);
+                                            if (isCycle) {
+                                                rootWindow.setGroupRotate(layoutsCollectionModel, groupBtn.groupName, !cycleOn);
+                                                return;
+                                            }
+                                            if (isPause) {
+                                                if (cycleOn)
+                                                    rootWindow.setGroupRotatePaused(groupBtn.groupName, !cyclePaused);
                                                 return;
                                             }
                                             if (rootWindow.scratchLayout && layoutsCollectionModel.get(layoutIndex) === rootWindow.scratchLayout)
@@ -3047,17 +3057,17 @@ ApplicationWindow {
                                         }
                                         ToolTip.delay: Compact.toolTipDelay
                                         ToolTip.timeout: Compact.toolTipTimeout
-                                        ToolTip.visible: hovered && isRotateControl
-                                        ToolTip.text: groupBtn.rotatePaused
-                                                      ? qsTr("Start this group changing layouts again.")
-                                                      : qsTr("Stop this group from changing layouts.")
+                                        ToolTip.visible: hovered && (isCycle || isPause)
+                                        ToolTip.text: isPause
+                                                      ? qsTr("Pause holds the layout on screen. Resume continues the wait.")
+                                                      : qsTr("Cycle shows each layout in this group, then the next.")
                                         contentItem: Item {
                                             Row {
                                                 anchors.left: parent.left
                                                 anchors.verticalCenter: parent.verticalCenter
                                                 spacing: 6
                                                 Text {
-                                                    visible: groupLayoutItem.isRotateControl
+                                                    visible: groupLayoutItem.isCycle
                                                     width: 14
                                                     text: groupLayoutItem.cycleOn ? "\u2713" : ""
                                                     font.pixelSize: 13
@@ -3070,9 +3080,8 @@ ApplicationWindow {
                                                     text: groupLayoutItem.text
                                                     font.pixelSize: 11
                                                     font.bold: false
-                                                    color: groupLayoutItem.isRotateControl
-                                                           ? (groupLayoutItem.hovered ? "#38BDF8" : "#A1A1AA")
-                                                           : (groupLayoutItem.isActive ? "#38BDF8" : (groupLayoutItem.hovered ? "#38BDF8" : "#F4F4F5"))
+                                                    color: !groupLayoutItem.enabled ? "#71717A"
+                                                           : ((groupLayoutItem.isActive || groupLayoutItem.hovered || (groupLayoutItem.isCycle && groupLayoutItem.cycleOn)) ? "#38BDF8" : "#F4F4F5")
                                                     horizontalAlignment: Text.AlignLeft
                                                     verticalAlignment: Text.AlignVCenter
                                                 }
@@ -3084,7 +3093,7 @@ ApplicationWindow {
                                             color: (groupLayoutItem.hovered || groupLayoutItem.isActive) ? "#3F3F46" : "transparent"
                                             radius: 4
                                             Rectangle {
-                                                visible: groupLayoutItem.isRotateControl
+                                                visible: groupLayoutItem.isPause
                                                 anchors.left: parent.left
                                                 anchors.right: parent.right
                                                 anchors.bottom: parent.bottom

@@ -8,6 +8,7 @@ All notable changes to this project will be documented in this file.
 * **A maximized camera can step on a timer.** While one camera fills the layout, the top bar shows Cycle and a seconds box. It starts at 5 seconds. The shortest wait is 5. Cycle waits, then shows the next camera in that layout, the same step as the mouse wheel. A drag, a held PTZ button, or aiming pauses the remaining wait. Watch TV and an open recording hold the wait. The layout Cycle that changes whole layouts is unchanged.
 
 ### Changed
+* **A group menu can turn Cycle on, and Pause is its own row.** Cycle writes the group's rotate switch. Pause holds the layout on screen. The Settings checkbox still changes the same switch.
 * **Menus open at once, with short rows and no dim over the wall.** A menu has no fade and no dark overlay. The rows are shorter. The right-click menu, a group menu, and the auxiliary layout menu use the same rows. Qt still opens each menu in its own window.
 * **The installer names the NVIDIA package when it is missing.** An NVIDIA card with no `nvidia-vaapi-driver` is told that hardware decode stays on the processor, and how to install the package after the proprietary driver. The installer does not install either piece. Intel and AMD are left alone.
 * **Human smart search keeps more pictures.** A human search lists the newest 1000 Detection-event pictures, plus up to 300 from the recorder. Vehicle and Other stay at 400.
