@@ -293,7 +293,7 @@ The same changes as the list above, in more detail. The original application alr
 ### Global Application Settings & UI
 
 * **Auto-Collapsing Top Bar**: The top options toolbar automatically collapses when the mouse leaves its boundary to maximize video workspace. This behavior is toggleable in Settings or directly using the pin icon on the top bar.
-* **Top Bar Controls**: Compact layout controls on the top bar: fullscreen button (with green visual state), window minimize button (with cyan/blue icon), grid locking switch, options, and a hamburger menu for advanced options.
+* **Top Bar Controls**: Compact layout controls on the top bar: fullscreen button (with green visual state), window minimize button (with cyan/blue icon), grid locking switch, options, and a grid button for advanced options.
 * **Close Confirmation**: Intercepts both system window close buttons and exit button actions, requesting confirmation before quitting.
 * **Custom Layout Presets**: Create custom layout presets with configurable row and column counts (e.g., 2x2, 3x3, 4x4).
 * **Global Shortcuts**: Complete control via keyboard hotkeys:

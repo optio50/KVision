@@ -42,7 +42,7 @@ This section describes the meaning of all graphical icons and buttons used in th
 * {ICON:stats} **Stats**: Toggles the sliding system statistics panel (CPU, RAM, GPU, Net).
 * **Recorder status**: Green when the last recorder check was clean, red when a recorder reported a problem. Opens the NVR Status window. Shown while recorder monitoring is on and at least one recorder is saved.
 * {ICON:lock} **Grid Lock**: On an extra window. Disables grid division adjustments to protect the layout that window is showing.
-* {ICON:hamburger} **More Options**: Opens the sliding toolbox for advanced division sizes, ratios, and cell merging.
+* {ICON:hamburger} **Grid Tools**: Opens the sliding toolbox for advanced division sizes, ratios, and cell merging.
 
 ### Viewport Overlays (Cameras)
 * {ICON:snapshot} **Snapshot**: On a live Hikvision tile, asks that camera for its own snapshot. A recorder channel asks the camera behind it. Quick playback saves the picture on screen.
@@ -324,13 +324,13 @@ The top sliding toolbar provides a comprehensive set of navigation and applicati
 6. **📺 NEW WINDOW**: Opens a new, independent, and fully configurable `Auxiliary Window`, perfect for expanding your camera layouts across multiple monitor setups.
 7. **📊 STATS Switch**: Toggle switch to slide out the System Statistics monitoring panel from the left screen edge.
 8. **Recorder status**: A round button, green when the last check was clean (tooltip *NVR status: OK*) and red when a recorder reported a problem (tooltip *NVR errors detected!*). It is shown while recorder monitoring is on and at least one recorder is saved. Clicking it opens **NVR Status**. Each row shows the recorder, OK or ERROR, the time of the last check, and the problem. **Check now** runs the check again. A login this window already saw rejected is tried once more from that button. The five-minute check does not send that password again. The first check runs a few seconds after KVision opens, then about every five minutes. Live pictures use a separate connection, so a camera can stay on screen while this check fails. When a status read fails, KVision drops that login and tries once more. A camera with one or two channels that still fails stays off the red button. A recorder with more channels still turns it red. **Offline** on a row stops video, detection, logging and this check for that recorder's cameras until you untick it. What is checked is chosen under **Settings > NVR**.
-9. **More Options (Hamburger Menu with three lines)**: Button opening the sliding `Layout & Grid Tools` toolbox for advanced grid tuning, geometry adjustments, and debugging options (detailed below). Grid size, including 1x1 through 4x4 and the larger sizes, is set there and in Settings. An extra window still has 1x1 through 4x4 for the layout it is showing.
+9. **Grid Tools**: Button opening the sliding `Layout & Grid Tools` toolbox for advanced grid tuning, geometry adjustments, and debugging options (detailed below). The mark is a grid, two lines across and two lines down. The tip says Grid Tools. Grid size, including 1x1 through 4x4 and the larger sizes, is set there and in Settings. An extra window still has 1x1 through 4x4 for the layout it is showing.
 10. **Preset/View Buttons**: Buttons on the right side of the toolbar for the layouts whose Toolbar tick is on. They follow the order of the Presets list. Clicking a button switches to that layout. The active view highlights in bright light-turquoise.
 
 **Manual** is a row in Settings, under the gear. It opens this window. An extra window still has the yellow book on its bar.
 
 ### Advanced Grid Customization & Ratios (Layout & Grid Tools)
-Opening the Hamburger (More Options) menu brings up the layout toolbox. One line under the title names the cell grid the layout on screen is derived from, such as 18×18 or 6×6. Joined tiles do not change that number. The window stops at Merge Highlighted Cells. To use the controls:
+Opening Grid Tools brings up the layout toolbox. One line under the title names the cell grid the layout on screen is derived from, such as 18×18 or 6×6. Joined tiles do not change that number. The window stops at Merge Highlighted Cells. To use the controls:
 1. **Unlock tools pane**: Toggle the "Unlock tools pane" switch under the layout name. This is an explicit safety measure to prevent accidental changes to complex layouts. **New layout** adds an empty 1x1 and selects it. The name box edits that layout, and Settings edits the same name.
 2. **Custom Window Division (F2 or Press-and-Hold)**: The toolbox displays grid division buttons from 1x1 to 9x9. An extremely advanced feature is the ability to **override and edit division sizes**. If you click-and-hold any grid button with the left mouse button (or focus it and press **F2**), a text box appears. You can type any custom or asymmetrical division (such as `2x3`, `1x4`, etc.) and press Enter. The button is instantly reprogrammed, and clicking it applies your custom layout to the main viewport.
 3. **Hero layouts**: Text buttons under the grid squares. The labels are P+2, 1+5, 3P+3, 1+P+3, 1+7, 1+12, 2+8, 3+4, P+8, 2P, 2+4P, 1+2P+8 and 1+16. Each cell is 16:9. A span twice as wide as it is tall is 32:9. A 4:3 picture is force-fit into a 16:9 cell. The shape is written on the layout that is open. The name stays. Cells past the new size are dropped. The buttons wait while the pane is locked, while a tile is full screen, or while grid size is locked.
@@ -407,7 +407,7 @@ From the Playback Archive window, you can download selected segments of recordin
 
 ## 9. Advanced Settings and Customization in Options Window
 
-The options window (`SideBar`, opened with the **Options** button) shows five tabs: **Recorders**, **Presets**, **Settings**, **Import / Export** and **Changelog**. The two items numbered 1 and 2 below are not tabs: the viewport settings are a dialog opened from a tile's right-click menu (**Quick tools > Change settings**), and the layout tools are the window opened by the hamburger button on the top bar.
+The options window (`SideBar`, opened with the **Options** button) shows five tabs: **Recorders**, **Presets**, **Settings**, **Import / Export** and **Changelog**. The two items numbered 1 and 2 below are not tabs: the viewport settings are a dialog opened from a tile's right-click menu (**Quick tools > Change settings**), and the layout tools are the window opened by the grid button on the top bar.
 
 ### 1. Viewport Settings (right-click a tile > Quick tools > Change settings)
 A dialog for the selected tile. It has:
@@ -420,7 +420,7 @@ A dialog for the selected tile. It has:
     Do not set `-analyzeduration` to `0` on a stream with no audio. The Settings note below says why.
 * Muting and unmuting a tile is done with the **M** key or the speaker button on the tile, not in this dialog.
 
-### 2. Layout & Grid Tools (hamburger button on the top bar)
+### 2. Layout & Grid Tools (grid button on the top bar)
 A window with four groups: **Window Division**, **Hero layouts**, **Geometry Ratio** and **Grid Operations**. Turn on its unlock switch first. See Section 5 for the details.
 * **Asymmetric Cell Merging (Merge Highlighted Cells)**: Hold **Ctrl** or **Shift** and click to select several adjacent tiles, or hold **Shift** and use the **Arrow keys**, then click "Merge Highlighted Cells" to join them into one larger tile. This allows asymmetric layouts, for example one large camera with smaller feeds around it.
 

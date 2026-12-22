@@ -2806,6 +2806,7 @@ ApplicationWindow {
 
                 Button {
                     id: moreOptionsButton
+                    text: qsTr("Grid Tools")
                     Layout.preferredWidth: rootWindow.toolbarPx(30)
                     Layout.preferredHeight: rootWindow.toolbarPx(30)
                     Layout.alignment: Qt.AlignVCenter
@@ -2819,7 +2820,7 @@ ApplicationWindow {
                         fillMode: Image.PreserveAspectFit
                         source: {
                             var colorStr = moreOptionsButton.hovered ? "white" : "%238898a6";
-                            return "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='" + colorStr + "' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'><line x1='3' y1='12' x2='21' y2='12'></line><line x1='3' y1='6' x2='21' y2='6'></line><line x1='3' y1='18' x2='21' y2='18'></line></svg>";
+                            return "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='" + colorStr + "' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'><line x1='3' y1='8' x2='21' y2='8'></line><line x1='3' y1='16' x2='21' y2='16'></line><line x1='8' y1='3' x2='8' y2='21'></line><line x1='16' y1='3' x2='16' y2='21'></line></svg>";
                         }
                     }
 
@@ -2841,7 +2842,7 @@ ApplicationWindow {
                     ToolTip.delay: Compact.toolTipDelay
                     ToolTip.timeout: Compact.toolTipTimeout
                     ToolTip.visible: moreOptionsButton.hovered
-                    ToolTip.text: qsTr("LNG_00009")
+                    ToolTip.text: moreOptionsButton.text
                 }
             }
 
