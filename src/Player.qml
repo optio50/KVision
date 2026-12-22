@@ -182,6 +182,8 @@ FocusScope {
     }
     property int index: -1
     property bool isFullScreen: false
+    // True when this camera is under a maximized picture, or the window is minimized.
+    property bool pictureCovered: false
     property var layoutModel: null
 
     property int loops: 1
@@ -2821,6 +2823,7 @@ FocusScope {
             id: qmlAvPlayer1
 
             autoLoad: false
+            covered: root.pictureCovered
             graphicsRowCameraKey: root.graphicsRowCameraKey
             graphicsRowCameraName: root.graphicsRowCameraName
             property bool isSubStreamOfPlayer: false
@@ -2877,6 +2880,7 @@ FocusScope {
             id: qmlAvPlayer2
 
             autoLoad: false
+            covered: root.pictureCovered
             graphicsRowCameraKey: root.graphicsRowCameraKey
             graphicsRowCameraName: root.graphicsRowCameraName
             property bool isSubStreamOfPlayer: false

@@ -43,6 +43,18 @@ inline bool coalesceLiveVideo(bool isVideo, bool realTime)
     return isVideo && realTime;
 }
 
+// A covered live camera keeps its socket and draws one picture in four.
+// arrival counts covered live pictures that reached the window, starting at 0.
+// A camera on screen, a recording, and sound are drawn every time.
+inline bool presentCoveredLiveFrame(bool covered, bool isVideo, bool realTime, int arrival)
+{
+    if (!covered || !isVideo || !realTime)
+        return true;
+    if (arrival < 0)
+        return true;
+    return (arrival % 4) == 0;
+}
+
 // The tile hover's frame rate. It is the frames the stream delivered during this
 // stretch of wall-clock time. A frame the window did not finish drawing still counts,
 // so a large main picture does not make the number fall behind the bitrate beside it.

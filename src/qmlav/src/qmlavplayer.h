@@ -30,6 +30,8 @@ class QmlAVPlayer : public QObject, public QQmlParserStatus
     Q_PROPERTY(qint64 lastFrameAtMs READ lastFrameAtMs NOTIFY lastFrameAtMsChanged)
     // One stop only. Set before clearing the source to leave the last picture up.
     Q_PROPERTY(bool holdLastFrame READ holdLastFrame WRITE setHoldLastFrame)
+    // Under a maximized camera, or while the window is minimized. The socket stays open.
+    Q_PROPERTY(bool covered READ covered WRITE setCovered NOTIFY coveredChanged)
     Q_PROPERTY(bool paused READ paused WRITE setPaused NOTIFY pausedChanged)
     // YouTube only. Set before source when the picture file has no sound.
     Q_PROPERTY(QUrl audioSource READ audioSource WRITE setAudioSource NOTIFY audioSourceChanged)
@@ -70,6 +72,8 @@ public:
     qint64 lastFrameAtMs() const { return m_lastFrameAtMs; }
     bool holdLastFrame() const { return m_holdLastFrame; }
     void setHoldLastFrame(bool hold) { m_holdLastFrame = hold; }
+    bool covered() const { return m_covered; }
+    void setCovered(bool covered);
     bool paused() const { return m_paused; }
     QUrl audioSource() const { return m_audioSource; }
     Q_INVOKABLE qint64 positionMs() const;
@@ -80,6 +84,7 @@ public:
 signals:
     void fpsChanged();
     void lastFrameAtMsChanged();
+    void coveredChanged();
     // The window rejected a GL texture. The tile retries once without the hardware keys.
     void hardwareRejected();
     void pausedChanged();
@@ -123,6 +128,8 @@ private:
     QmlAVAudioIODevice m_audioIODevice;
     QAudioOutput *m_audioOutput;
     bool m_holdLastFrame = false;
+    bool m_covered = false;
+    int m_coveredArrivals = 0;
     bool m_paused = false;
     QUrl m_audioSource;
     bool m_audioArmed = false;

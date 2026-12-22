@@ -781,6 +781,12 @@ FocusScope {
                 return MediaPlayer.Infinite;
             });
             player.isFullScreen = Qt.binding(function() { return root.fullScreenIndex === index; });
+            // A camera under the maximized picture, or every camera while the window is minimized.
+            player.pictureCovered = Qt.binding(function() {
+                if (typeof rootWindow !== "undefined" && rootWindow.isWindowMinimized)
+                    return true;
+                return root.fullScreenIndex >= 0 && root.fullScreenIndex !== index;
+            });
             player.tightenOnDrag = Qt.binding(function() {
                 return viewportItem.fullScreen || (root.size.width === 1 && root.size.height === 1);
             });

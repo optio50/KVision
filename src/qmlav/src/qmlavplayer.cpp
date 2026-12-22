@@ -226,6 +226,16 @@ void QmlAVPlayer::presentOwnedPicture(const QImage &picture)
     m_videoSurface->present(QVideoFrame(still));
 }
 
+void QmlAVPlayer::setCovered(bool covered)
+{
+    if (m_covered == covered)
+        return;
+    m_covered = covered;
+    // The next picture is shown as soon as this camera is on screen again.
+    m_coveredArrivals = 0;
+    emit coveredChanged();
+}
+
 void QmlAVPlayer::setVideoSurface(QAbstractVideoSurface *surface)
 {
     qDebug() << "[QmlAVPlayer]" << this << "setVideoSurface old:" << m_videoSurface << "new:" << surface << "playbackState:" << m_playbackState;
@@ -244,6 +254,14 @@ void QmlAVPlayer::frameHandler(const std::shared_ptr<QmlAVFrame> frame)
     }
     if (m_playbackState == QMediaPlayer::PlayingState) {
         if (frame->type() == QmlAVFrame::TypeVideo) {
+            const bool live = frame->realTime();
+            if (!presentCoveredLiveFrame(m_covered, true, live, m_coveredArrivals)) {
+                ++m_coveredArrivals;
+                return;
+            }
+            if (m_covered && live)
+                ++m_coveredArrivals;
+
             auto vf = std::static_pointer_cast<QmlAVVideoFrame>(frame);
             QVideoFrame qvf = *vf;
 
