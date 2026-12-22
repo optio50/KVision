@@ -2370,7 +2370,7 @@ FocusScope {
         HikvisionManager.proxyChannelsReady.connect(onReady);
     }
 
-    function openPlayback() {
+    function openPlayback(timelineHours) {
         var recInfo = {
             "ip": root.recorderIp,
             "port": root.sdkPort || root.recorderPort || 8000,
@@ -2386,7 +2386,7 @@ FocusScope {
         var frameH = (frame && frame.width > 100 && frame.height > 100) ? frame.height : 0;
 
         if (typeof rootWindow !== "undefined" && rootWindow) {
-            rootWindow.openPlaybackWindow(recInfo, root.channelId, camName, 0, frameW, frameH);
+            rootWindow.openPlaybackWindow(recInfo, root.channelId, camName, 0, frameW, frameH, timelineHours);
         }
     }
 
@@ -3940,7 +3940,7 @@ FocusScope {
                         hoverEnabled: true
                         cursorShape: Qt.PointingHandCursor
                         onContainsMouseChanged: playerHoverArea.updateHoverState()
-                        onClicked: root.openPlayback()
+                        onClicked: root.openPlayback(0.5)
                     }
 
                     ToolTip.delay: Compact.toolTipDelay

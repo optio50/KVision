@@ -1696,11 +1696,14 @@ ApplicationWindow {
         Context.startAuxiliaryProcess();
     }
 
-    function openPlaybackWindow(recInfo, channelId, cameraName, startMs, frameW, frameH) {
+    function openPlaybackWindow(recInfo, channelId, cameraName, startMs, frameW, frameH, timelineHours) {
         var at = startMs > 0 ? startMs : 0;
         var oneCamera = !!(recInfo && channelId > 0);
+        var hours = timelineHours > 0 ? timelineHours : 0;
         if (playbackWindowLoader.active) {
             if (playbackWindowLoader.item) {
+                if (hours > 0)
+                    playbackWindowLoader.item.focusTimeline(hours);
                 if (at > 0) {
                     // Already open: show the camera at that moment in the window as it is.
                     playbackWindowLoader.item.openCameraAt(recInfo, { "channelId": channelId, "name": cameraName }, at);
@@ -1717,7 +1720,8 @@ ApplicationWindow {
                 "recorderInfo": recInfo,
                 "channelId": channelId,
                 "cameraName": cameraName,
-                "initialStartMs": at
+                "initialStartMs": at,
+                "initialTimelineHours": hours
             };
             if (oneCamera) {
                 // Right-click Playback (and the tile's playback button): fit this camera, and

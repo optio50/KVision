@@ -27,7 +27,9 @@ Window {
     // the seek finishes, and that clock must not drag the playhead back.
     property real playheadHoldMs: 0
     readonly property real currentPlayheadMs: playheadTimeMs - currentDate.getTime()
-    property real zoomHours: (typeof rootWindow !== "undefined" && rootWindow.generalSettings) ? rootWindow.generalSettings.playbackTimelineHours : 2
+    // Set by the button that opened this window. 0 keeps the saved timeline length.
+    property real initialTimelineHours: 0
+    property real zoomHours: initialTimelineHours > 0 ? initialTimelineHours : ((typeof rootWindow !== "undefined" && rootWindow.generalSettings) ? rootWindow.generalSettings.playbackTimelineHours : 2)
     property real panOffsetMs: 0
     property bool isPlaying: false
     property bool autoFollowEnabled: true
@@ -967,9 +969,13 @@ Window {
         dStart.setHours(0, 0, 0, 0)
         currentDate = dStart
         playheadTimeMs = targetTime.getTime()
-        
-        var viewDurationMs = zoomHours * 3600000
-        panOffsetMs = currentPlayheadMs - viewDurationMs / 2
+
+        if (initialTimelineHours > 0)
+            focusTimeline(initialTimelineHours)
+        else {
+            var viewDurationMs = zoomHours * 3600000
+            panOffsetMs = currentPlayheadMs - viewDurationMs / 2
+        }
         
         loadRecordersList();
         
@@ -1274,9 +1280,13 @@ Window {
                     
                     currentDate = dStart;
                     playheadTimeMs = targetTimeMs;
-                    
-                    var viewDurationMs = zoomHours * 3600000;
-                    panOffsetMs = (targetTimeMs - dStart.getTime()) - viewDurationMs / 2;
+
+                    if (initialTimelineHours > 0)
+                        focusTimeline(initialTimelineHours)
+                    else {
+                        var viewDurationMs = zoomHours * 3600000;
+                        panOffsetMs = (targetTimeMs - dStart.getTime()) - viewDurationMs / 2;
+                    }
                     
                     if (playbackWindow.recorderInfo && recorderIp === playbackWindow.recorderInfo.ip && channelId === playbackWindow.channelId) {
                         timeline.segments = segments;
@@ -1294,7 +1304,10 @@ Window {
             fStart.setHours(0, 0, 0, 0);
             currentDate = fStart;
             playheadTimeMs = fallbackMs;
-            panOffsetMs = (fallbackMs - fStart.getTime()) - (zoomHours * 3600000) / 2;
+            if (initialTimelineHours > 0 && !(initialStartMs > 0))
+                focusTimeline(initialTimelineHours)
+            else
+                panOffsetMs = (fallbackMs - fStart.getTime()) - (zoomHours * 3600000) / 2;
             playAtTime(fStart, playheadTimeMs - fStart.getTime());
             initialStartMs = 0;
         }
@@ -1779,6 +1792,17 @@ Window {
                 playAtTime(currentDate, currentPlayheadMs)
             }
         }
+    }
+
+    // Put this many hours on screen, ending at the current time.
+    // 24 hours runs from the same clock time yesterday through now.
+    function focusTimeline(hours) {
+        if (!(hours > 0))
+            return
+        zoomHours = hours
+        var now = new Date()
+        panOffsetMs = (now.getTime() - currentDate.getTime()) - hours * 3600000
+        timeline.requestPaint()
     }
 
     function zoomToLast(hours) {

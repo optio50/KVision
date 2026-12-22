@@ -283,7 +283,7 @@ The main window of the program displays the live feed:
 ### Viewport Overlay Buttons
 In the bottom-right corner of each camera tile/viewport, a control panel with five functional icons is displayed when hovering the mouse cursor over it (depending on UI preferences). A camera that supports them also shows a **microphone** button (hold it to talk through the camera's speaker; right-click it for the speaker volume, which is saved on the camera) and a **PTZ** button that opens the pan/tilt/zoom pad with presets:
 1. **Camera Icon (Snapshot)**: On a live Hikvision tile, asks that camera for its own snapshot. A channel on a recorder asks the camera behind that channel. Quick playback saves the picture on screen, and so does a camera that does not answer. A successful save flashes the camera icon orange (`#ff7a00`) for 1 second.
-2. **Play Icon (Archive)**: Used to quickly open the recordings archive. Clicking this button automatically launches the timeline `PlaybackWindow` for this specific camera, starting the playback **exactly 15 minutes before the current system time** (a convenient quick backward offset).
+2. **Play Icon (Archive)**: Opens this camera's recordings. The timeline shows the half hour ending at the current time.
 3. **Circular Arrow Icon (Quick Playback / Miniplayer)**: Activates a quick in-viewport playback of camera archive recordings from the last 30 minutes directly inside the camera tile without leaving the live grid or launching the full archive window.
    * **Control Panel**: When active, a sliding control panel appears at the bottom of the viewport containing:
      * **Play/Pause**: Pauses or resumes the playback stream.
@@ -362,6 +362,7 @@ Available by clicking the clock/play icon next to a specific camera or recorder.
 
 ### Timeline & Controls:
 * **Quick Start (15 minutes back)**: When opening the archive from the live view, the player automatically starts from a moment falling **exactly 15 minutes before the current system time** (instead of starting at midnight). This allows for immediate viewing of an event that just occurred.
+* **Opening from a camera**: Right-click **Playback** shows the 24 hours ending now. The same clock time yesterday is at the left, and the current time is at the right. The play icon on the tile shows the half hour ending now. Another way of opening the archive uses the timeline length saved in Settings.
 * **Navigation**: The timeline can be scrolled left and right by dragging it with the left mouse button.
 * **Zoom (Scaling)**: You can smoothly change the timeline scale with the mouse scroll wheel (or Zoom buttons) – from viewing the entire day down to a precise 10-minute precision view.
 * **Quick Zoom Shortcuts**: The bottom control bar features dedicated circular icon buttons to instantly scale the timeline view:
@@ -532,7 +533,8 @@ A snapshot can be taken from a live tile or from playback.
 Right-click a camera tile to open its menu. Some entries show only when they apply (for example, the web page entry shows only for a Hikvision camera) or when the matching permission is on in Settings. A 4:3 picture in a 16:9 tile fills the tile on its own, so there are no black bars beside it. A picture only a little wider than its tile, such as a panoramic that does not match the tile exactly, fills the tile the other way, so there are no bars above and below. A picture more than about a third wider than the tile keeps those bars. A 16:9 picture in a matching tile is left at its own shape, and a 4:3 layout is left alone.
 
 * **Replace camera / Add camera**: put a different camera on this tile (see Section 3).
-* **Remove camera**, **Swap viewports**, **Stream selection** (Auto, MAIN only, SUB only), **Playback** and **Snapshot**.
+* **Remove camera**, **Swap viewports**, **Stream selection** (Auto, MAIN only, SUB only), and **Snapshot**.
+* **Playback**: opens this camera's archive with the 24 hours ending now on the timeline. The same clock time yesterday is at the left, and the current time is at the right.
 * **Open camera web UI**: opens the camera's own web page in your browser (the browser can be chosen in Settings > General > Web browser).
 * **Detection frame**: turns the frame and label on or off for this camera only. It works only when the detection frame is switched on in Settings > Detection.
 * **Detection sound**: plays the sound chosen in Settings > Detection on this camera. It starts off. The sound plays when the report would draw a frame, and it still plays when that frame is off. The same camera waits 10 seconds before it plays again.

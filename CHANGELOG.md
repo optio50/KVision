@@ -11,6 +11,7 @@ All notable changes to this project will be documented in this file.
 * **A maximized camera can step on a timer.** While one camera fills the layout, the top bar shows Cycle and a seconds box. It starts at 5 seconds. The shortest wait is 5. Cycle waits, then shows the next camera in that layout, the same step as the mouse wheel. A drag, a held PTZ button, or aiming pauses the remaining wait. Watch TV and an open recording hold the wait. The layout Cycle that changes whole layouts is unchanged.
 
 ### Changed
+* **The archive timeline follows the button that opened it.** Right-click Playback shows the 24 hours ending now, from the same clock time yesterday to the current time. The play icon on the tile shows the half hour ending now. The saved timeline length is unchanged.
 * **A covered camera shows one picture in four.** When one camera fills the wall, or the window is minimized, the cameras you cannot see keep their connection and show one picture in four. A camera on screen stays at full rate.
 * **A layout tries one login before the rest of its cameras connect.** A refused password does not open the other cameras on that recorder. A timeout still lets them connect. A recorder that is already logged in does not wait.
 * **The grid button is named Grid Tools.** The tip on that button says Grid Tools. An extra window uses the same tip.

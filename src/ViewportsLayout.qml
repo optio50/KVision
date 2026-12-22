@@ -2324,7 +2324,7 @@ FocusScope {
                             onTriggered: {
                                 var player = playerPool.activePlayersMap[model.index];
                                 if (player) {
-                                    player.openPlayback();
+                                    player.openPlayback(24);
                                 }
                             }
                         }
