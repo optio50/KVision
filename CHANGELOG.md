@@ -9,6 +9,7 @@ All notable changes to this project will be documented in this file.
 * **A maximized camera can step on a timer.** While one camera fills the layout, the top bar shows Cycle and a seconds box. It starts at 5 seconds. The shortest wait is 5. Cycle waits, then shows the next camera in that layout, the same step as the mouse wheel. A drag, a held PTZ button, or aiming pauses the remaining wait. Watch TV and an open recording hold the wait. The layout Cycle that changes whole layouts is unchanged.
 
 ### Changed
+* **A tile with an audio track shows a speaker.** It sits left of the yellow detection mark, in the tile's cyan. A click sets that tile's volume to 0. The name hides with a hidden cursor, and it stays off an empty tile.
 * **The archive lists recorders first.** A camera that records on its own follows, by name. A pasted stream is left out. The saved recorder list is unchanged.
 * **Manual moves from the main bar into Settings.** The row sits under the gear and opens this window. An extra window still has the yellow book.
 * **Lock leaves the main bar.** An extra window still turns grid lock on and off. Tools and Settings stay disabled while it is on.

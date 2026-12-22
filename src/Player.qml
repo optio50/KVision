@@ -2704,6 +2704,35 @@ FocusScope {
             source: "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ffe14a' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><polygon points='11 5 6 9 2 9 2 15 6 15 11 19 11 5'></polygon><path d='M19.07 4.93a10 10 0 0 1 0 14.14M15.54 8.46a5 5 0 0 1 0 7.07'></path></svg>"
         }
 
+        // This tile is playing a stream that has an audio track, and the volume is up.
+        // A saved volume on a camera with no audio does not light the mark.
+        Item {
+            id: liveSoundMark
+            z: 13
+            anchors.top: parent.top
+            anchors.right: parent.right
+            anchors.topMargin: Math.round(6 * targetFrame.labelScale)
+            anchors.rightMargin: detectionSoundMark.visible
+                    ? (detectionSoundMark.width + Math.round(10 * targetFrame.labelScale))
+                    : Math.round(6 * targetFrame.labelScale)
+            width: Math.max(14, Math.round(18 * targetFrame.labelScale))
+            height: width
+            visible: root.hasAudio && root.volume > 0.001 && !root.muted
+
+            Image {
+                anchors.fill: parent
+                sourceSize: Qt.size(32, 32)
+                fillMode: Image.PreserveAspectFit
+                source: "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2300f5d4' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><polygon points='11 5 6 9 2 9 2 15 6 15 11 19 11 5'></polygon><path d='M19.07 4.93a10 10 0 0 1 0 14.14M15.54 8.46a5 5 0 0 1 0 7.07'></path></svg>"
+            }
+
+            MouseArea {
+                anchors.fill: parent
+                cursorShape: Qt.PointingHandCursor
+                onClicked: volumeControl.setVolume(0)
+            }
+        }
+
         Rectangle {
             id: talkBanner
             z: 12
@@ -3115,7 +3144,7 @@ FocusScope {
                 bottomMargin: root.isQuickPlayback ? (quickPlaybackControlsPanel.height + 12) : 6
             }
             
-            visible: !(typeof rootWindow !== "undefined" && rootWindow.infoBadgesIdleHidden) && (!viewSettings.showInfoOnHoverOnly || playerHoverArea.containsMouse) && viewSettings.showCameraInfo && root.badgeText !== ""
+            visible: !(typeof rootWindow !== "undefined" && rootWindow.infoBadgesIdleHidden) && (!viewSettings.showInfoOnHoverOnly || playerHoverArea.isHovered) && viewSettings.showCameraInfo && root.badgeText !== "" && (root.source !== "" || root.isHikvision)
             
             color: "#66121214"
             border {
@@ -3124,7 +3153,15 @@ FocusScope {
             }
             radius: 4
             
-            implicitWidth: Math.min(cameraInfoText.implicitWidth + 8, parent ? parent.width - 12 : cameraInfoText.implicitWidth + 8)
+            implicitWidth: {
+                var reserve = 12;
+                if (liveSoundMark.visible)
+                    reserve += liveSoundMark.width + 6;
+                if (detectionSoundMark.visible)
+                    reserve += detectionSoundMark.width + 6;
+                var cap = parent ? Math.max(0, parent.width - reserve) : cameraInfoText.implicitWidth + 8;
+                return Math.min(cameraInfoText.implicitWidth + 8, cap);
+            }
             implicitHeight: cameraInfoText.implicitHeight + 4
             
             Text {
