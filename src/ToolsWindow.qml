@@ -132,7 +132,7 @@ Window {
                     ToolTip.delay: Compact.toolTipDelay
                     ToolTip.timeout: Compact.toolTipTimeout
                     ToolTip.visible: hovered
-                    ToolTip.text: qsTr("Add an empty layout. Type its name, then pick a grid.")
+                    ToolTip.text: qsTr("Add an empty layout. Type its name, then pick a grid or a hero.")
                 }
             }
 
@@ -342,6 +342,71 @@ Window {
                                     return Qt.size(size[0], size[1]);
                                 }
                                 return null;
+                            }
+                        }
+                    }
+                }
+            }
+
+            GroupBox {
+                title: qsTr("Hero layouts")
+                Layout.fillWidth: true
+
+                background: Rectangle {
+                    color: "#141a21"
+                    border.color: "#2a3540"
+                    border.width: 1
+                    radius: 8
+                }
+                label: Row {
+                    spacing: 6
+                    Text {
+                        text: parent.parent.title
+                        color: "#00f5d4"
+                        font.bold: true
+                        font.pixelSize: 12
+                    }
+                    HelpMark {
+                        anchors.verticalCenter: parent.verticalCenter
+                        tip: qsTr("Each cell is 16:9. A span twice as wide as it is tall is 32:9. A 4:3 picture is force-fit into a 16:9 cell. The shape is saved on the layout that is open. Cells past the new size are dropped. These wait while this pane is locked, while a tile is full screen, or while grid size is locked.")
+                    }
+                }
+
+                GridLayout {
+                    enabled: toolsUnlockSwitch.checked && !(Utils.currentLayout() && Utils.currentLayout().fullScreenIndex >= 0)
+                    columns: 3
+                    anchors.fill: parent
+                    rowSpacing: 8
+                    columnSpacing: 8
+
+                    Repeater {
+                        model: rootWindow.heroIds
+                        delegate: Button {
+                            id: heroToolBtn
+                            text: modelData
+                            enabled: !generalSettings.lockGridSize
+                            highlighted: rootWindow.heroMatches(modelData)
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: 36
+                            onClicked: {
+                                if (generalSettings.lockGridSize)
+                                    return;
+                                rootWindow.applyHeroLayout(modelData);
+                            }
+                            background: Rectangle {
+                                color: heroToolBtn.pressed ? "#cc121214" : (heroToolBtn.highlighted ? "#ff7a00" : (heroToolBtn.hovered ? "#3a4550" : "#1c242c"))
+                                radius: 6
+                                border.color: heroToolBtn.highlighted ? "#ff9e00" : (heroToolBtn.hovered ? "#8898a6" : "#2a3540")
+                                border.width: 1
+                                opacity: heroToolBtn.enabled ? 1.0 : 0.4
+                            }
+                            contentItem: Text {
+                                text: heroToolBtn.text
+                                color: heroToolBtn.enabled ? (heroToolBtn.highlighted ? "#ffffff" : (heroToolBtn.hovered ? "#ffffff" : "#a0aec0")) : "#555555"
+                                font.bold: heroToolBtn.highlighted
+                                font.pixelSize: 11
+                                horizontalAlignment: Text.AlignHCenter
+                                verticalAlignment: Text.AlignVCenter
                             }
                         }
                     }

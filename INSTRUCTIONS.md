@@ -331,12 +331,13 @@ The top sliding toolbar provides a comprehensive set of navigation and applicati
 
 ### Advanced Grid Customization & Ratios (Layout & Grid Tools)
 Opening the Hamburger (More Options) menu brings up the layout toolbox. One line under the title names the cell grid the layout on screen is derived from, such as 18×18 or 6×6. Joined tiles do not change that number. The window stops at Merge Highlighted Cells. To use the controls:
-1. **Unlock tools pane**: Toggle the "Unlock tools pane" switch at the very top. This is an explicit safety measure to prevent accidental changes to complex layouts.
+1. **Unlock tools pane**: Toggle the "Unlock tools pane" switch under the layout name. This is an explicit safety measure to prevent accidental changes to complex layouts. **New layout** adds an empty 1x1 and selects it. The name box edits that layout, and Settings edits the same name.
 2. **Custom Window Division (F2 or Press-and-Hold)**: The toolbox displays grid division buttons from 1x1 to 9x9. An extremely advanced feature is the ability to **override and edit division sizes**. If you click-and-hold any grid button with the left mouse button (or focus it and press **F2**), a text box appears. You can type any custom or asymmetrical division (such as `2x3`, `1x4`, etc.) and press Enter. The button is instantly reprogrammed, and clicking it applies your custom layout to the main viewport.
-3. **Geometry Ratios**: Allows forcing the grid display to specific aspect ratios:
+3. **Hero layouts**: Text buttons under the grid squares. The labels are P+2, 1+5, 3P+3, 1+P+3, 1+7, 1+12, 2+8, 3+4, P+8, 2P, 2+4P, 1+2P+8 and 1+16. Each cell is 16:9. A span twice as wide as it is tall is 32:9. A 4:3 picture is force-fit into a 16:9 cell. The shape is written on the layout that is open. The name stays. Cells past the new size are dropped. The buttons wait while the pane is locked, while a tile is full screen, or while grid size is locked.
+4. **Geometry Ratios**: Allows forcing the grid display to specific aspect ratios:
    * **16:9 Aspect Ratio**: Locks and scales the grid container to widescreen 16:9 format (standard for modern IP cameras).
    * **4:3 Aspect Ratio**: Adapts the grid container to the traditional 4:3 ratio (common in legacy analog/IP cameras).
-4. **Grid Operations (Merge Highlighted Cells)**: Access the asymmetric cell merging feature (detailed in Section 9, item 2).
+5. **Grid Operations (Merge Highlighted Cells)**: Access the asymmetric cell merging feature (detailed in Section 9, item 2).
 
 ---
 
@@ -420,7 +421,7 @@ A dialog for the selected tile. It has:
 * Muting and unmuting a tile is done with the **M** key or the speaker button on the tile, not in this dialog.
 
 ### 2. Layout & Grid Tools (hamburger button on the top bar)
-A window with three groups: **Window Division**, **Geometry Ratio** and **Grid Operations**. Turn on its unlock switch first. See Section 5 for the details.
+A window with four groups: **Window Division**, **Hero layouts**, **Geometry Ratio** and **Grid Operations**. Turn on its unlock switch first. See Section 5 for the details.
 * **Asymmetric Cell Merging (Merge Highlighted Cells)**: Hold **Ctrl** or **Shift** and click to select several adjacent tiles, or hold **Shift** and use the **Arrow keys**, then click "Merge Highlighted Cells" to join them into one larger tile. This allows asymmetric layouts, for example one large camera with smaller feeds around it.
 
 ### 3. Recorders tab (Server Icon)

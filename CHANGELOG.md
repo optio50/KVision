@@ -5,6 +5,7 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Added
+* **Layout and grid tools has hero shapes.** The buttons are P+2, 1+5, 3P+3, 1+P+3, 1+7, 1+12, 2+8, 3+4, P+8, 2P, 2+4P, 1+2P+8 and 1+16. Each cell is 16:9. A span twice as wide as it is tall is 32:9. Cells past the new size are dropped. The layout name stays.
 * **Layout and grid tools can add an empty layout.** The button adds a 1x1 layout, selects it, and the name box edits that layout. Settings edits the same name.
 * **The archive shows a small live view of the selected camera.** It uses the substream and sits in a corner. The cross hides it, and Live brings it back. The recording keeps playing.
 * **A maximized camera can step on a timer.** While one camera fills the layout, the top bar shows Cycle and a seconds box. It starts at 5 seconds. The shortest wait is 5. Cycle waits, then shows the next camera in that layout, the same step as the mouse wheel. A drag, a held PTZ button, or aiming pauses the remaining wait. Watch TV and an open recording hold the wait. The layout Cycle that changes whole layouts is unchanged.

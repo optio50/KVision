@@ -679,6 +679,85 @@ ApplicationWindow {
         return index;
     }
 
+    // Each cell of the grid is 16:9. A square span stays 16:9.
+    // A span twice as wide as it is tall is 32:9. The grid itself is square.
+    readonly property var heroIds: ["P+2", "1+5", "3P+3", "1+P+3", "1+7", "1+12", "2+8", "3+4", "P+8", "2P", "2+4P", "1+2P+8", "1+16"]
+
+    function heroSpec(id) {
+        var specs = {
+            "P+2": { c: 2, r: 2, slots: [[0,0,2,1],[0,1,1,1],[1,1,1,1]] },
+            "1+5": { c: 3, r: 3, slots: [[0,0,2,2],[2,0,1,1],[2,1,1,1],[0,2,1,1],[1,2,1,1],[2,2,1,1]] },
+            "3P+3": { c: 3, r: 3, slots: [[0,0,2,1],[2,0,1,1],[0,1,2,1],[2,1,1,1],[0,2,2,1],[2,2,1,1]] },
+            "1+P+3": { c: 3, r: 3, slots: [[0,0,2,2],[2,0,1,1],[2,1,1,1],[0,2,2,1],[2,2,1,1]] },
+            "1+7": { c: 4, r: 4, slots: [[0,0,3,3],[3,0,1,1],[3,1,1,1],[3,2,1,1],[0,3,1,1],[1,3,1,1],[2,3,1,1],[3,3,1,1]] },
+            "1+12": { c: 4, r: 4, slots: [[0,0,2,2],[2,0,1,1],[3,0,1,1],[2,1,1,1],[3,1,1,1],[0,2,1,1],[1,2,1,1],[2,2,1,1],[3,2,1,1],[0,3,1,1],[1,3,1,1],[2,3,1,1],[3,3,1,1]] },
+            "2+8": { c: 4, r: 4, slots: [[0,0,2,2],[2,0,2,2],[0,2,1,1],[1,2,1,1],[2,2,1,1],[3,2,1,1],[0,3,1,1],[1,3,1,1],[2,3,1,1],[3,3,1,1]] },
+            "3+4": { c: 4, r: 4, slots: [[0,0,2,2],[2,0,2,2],[0,2,2,2],[2,2,1,1],[3,2,1,1],[2,3,1,1],[3,3,1,1]] },
+            "P+8": { c: 4, r: 4, slots: [[0,0,4,2],[0,2,1,1],[1,2,1,1],[2,2,1,1],[3,2,1,1],[0,3,1,1],[1,3,1,1],[2,3,1,1],[3,3,1,1]] },
+            "2P": { c: 4, r: 4, slots: [[0,0,4,2],[0,2,4,2]] },
+            "2+4P": { c: 4, r: 4, slots: [[0,0,2,2],[2,0,2,2],[0,2,2,1],[2,2,2,1],[0,3,2,1],[2,3,2,1]] },
+            "1+2P+8": { c: 4, r: 4, slots: [[0,0,2,2],[2,0,2,1],[2,1,2,1],[0,2,1,1],[1,2,1,1],[2,2,1,1],[3,2,1,1],[0,3,1,1],[1,3,1,1],[2,3,1,1],[3,3,1,1]] },
+            "1+16": { c: 5, r: 5, slots: [[0,0,3,3],[3,0,1,1],[4,0,1,1],[3,1,1,1],[4,1,1,1],[3,2,1,1],[4,2,1,1],[0,3,1,1],[1,3,1,1],[2,3,1,1],[3,3,1,1],[4,3,1,1],[0,4,1,1],[1,4,1,1],[2,4,1,1],[3,4,1,1],[4,4,1,1]] }
+        };
+        return specs[id] || null;
+    }
+
+    function applyHeroLayout(id) {
+        if (generalSettings.lockGridSize)
+            return;
+        var wall = Utils.currentLayout();
+        if (wall && wall.fullScreenIndex >= 0)
+            return;
+        var spec = rootWindow.heroSpec(id);
+        if (!spec)
+            return;
+        if (scratchLayout && Utils.currentModel() === scratchLayout && savedLayoutIndex >= 0)
+            rootWindow.selectLayout(savedLayoutIndex);
+        var layout = Utils.currentModel();
+        if (!layout || layout === scratchLayout)
+            return;
+        layout.size = Qt.size(spec.c, spec.r);
+        layout.aspectRatio = Qt.size(16, 9);
+        rootWindow.setRootWindowRatio(layout.aspectRatio);
+        layout.beginUpdate();
+        for (var i = 0; i < layout.count; ++i) {
+            var cell = layout.get(i);
+            if (!cell)
+                continue;
+            cell.columnSpan = 1;
+            cell.rowSpan = 1;
+            cell.visible = 0;
+        }
+        for (var s = 0; s < spec.slots.length; ++s) {
+            var slot = spec.slots[s];
+            var item = layout.get(slot[0], slot[1]);
+            if (!item)
+                continue;
+            item.columnSpan = slot[2];
+            item.rowSpan = slot[3];
+            item.visible = 0;
+        }
+        layout.endUpdate();
+        layout.normalize();
+        rootWindow.noteLayoutEdited();
+    }
+
+    function heroMatches(id) {
+        var spec = rootWindow.heroSpec(id);
+        var layout = Utils.currentModel();
+        if (!spec || !layout || !layout.size || layout === scratchLayout)
+            return false;
+        if (layout.size.width !== spec.c || layout.size.height !== spec.r)
+            return false;
+        for (var s = 0; s < spec.slots.length; ++s) {
+            var slot = spec.slots[s];
+            var item = layout.get(slot[0], slot[1]);
+            if (!item || item.columnSpan !== slot[2] || item.rowSpan !== slot[3])
+                return false;
+        }
+        return true;
+    }
+
     function layoutGroupOf(collection, index) {
         try {
             var layout = collection.get(index);
