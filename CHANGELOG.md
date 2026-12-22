@@ -5,6 +5,7 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Changed
+* **The 1 hour and 8 hour buttons play from the middle of that span.** The 24 hour button shows the calendar day and plays from its middle, or from the middle of the hours already passed when midday is still ahead.
 * **Right-click Playback starts one hour before now.** The play icon on the tile starts half an hour before the current time. The saved start offset is unchanged.
 * **Routine console notes stay quiet without --verbose.** The SDK IPv6 bind line, a standalone camera's recording search, and a stream read timeout print only with `--verbose`. Hardware decode and the archive picture path still print. A refused login still prints.
 

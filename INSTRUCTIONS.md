@@ -73,7 +73,7 @@ This section describes the meaning of all graphical icons and buttons used in th
 * {ICON:next_day} **Next Day**: Navigates to recordings of the next calendar day.
 * {ICON:today} **Today**: Instantly shifts the playback focus to the current calendar day.
 * {ICON:refresh_recordings} **Refresh recordings**: Refreshes and re-queries available recording segments from the device.
-* {ICON:zoom_1h} / {ICON:zoom_8h} / {ICON:zoom_24h} **Timeline Zoom Presets**: Scales the visible window of the timeline (to 1 hour, 8 hours, or 24 hours) for high-precision navigation.
+* {ICON:zoom_1h} / {ICON:zoom_8h} / {ICON:zoom_24h} **Timeline Zoom Presets**: The 1 hour and 8 hour buttons show that many hours ending now and play from the middle. The 24 hour button shows the calendar day and plays from its middle.
 * {ICON:timeline_center} **Center Timeline**: Centers the timeline view precisely around the current playback timestamp.
 * {ICON:speed_1x} / {ICON:speed_2x} / {ICON:speed_4x} / {ICON:speed_6x} **Playback Speed**: Sets the archive playback speed to 1×, 2×, 4×, or 6×. 1× plays the sound. 2×, 4×, and 6× are silent.
 * {ICON:download} **Download**: Opens the download tool to export a defined video segment from the device.
@@ -365,9 +365,9 @@ Available by clicking the clock/play icon next to a specific camera or recorder.
 * **Navigation**: The timeline can be scrolled left and right by dragging it with the left mouse button.
 * **Zoom (Scaling)**: You can smoothly change the timeline scale with the mouse scroll wheel (or Zoom buttons) – from viewing the entire day down to a precise 10-minute precision view.
 * **Quick Zoom Shortcuts**: The bottom control bar features dedicated circular icon buttons to instantly scale the timeline view:
-  * **„1h” icon**: Zooms the timeline in for detailed inspection over a 1-hour span.
-  * **„8h” icon**: Zooms the timeline to display an 8-hour span.
-  * **„24h” icon**: Resets zoom to fit the full 24-hour day on a single screen.
+  * **„1h” icon**: Shows the last hour, ending now, and plays from the middle of that hour.
+  * **„8h” icon**: Shows the last 8 hours, ending now, and plays from the middle of that span.
+  * **„24h” icon**: Shows the calendar day, midnight to midnight, and plays from the middle of that day. When midday is still ahead, it plays from the middle of the hours already passed.
   * **Center (Target) icon**: Immediately centers the timeline so that the red playback indicator is exactly in the middle of the screen (replacing the old text button).
 * **Date Navigation (Calendar & Days)**: Controls beside the displayed date allow rapid jumps:
   * **„<” (Previous Day)** and **„>” (Next Day)** buttons: Let you jump 24 hours back or forward instantly without opening the calendar dialog.

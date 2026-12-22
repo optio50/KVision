@@ -1826,19 +1826,40 @@ Window {
         playAtTime(day, playMs - day.getTime())
     }
 
+    // Last `hours` ending now. Playback starts in the middle of that span,
+    // on a moment that is already recorded.
     function zoomToLast(hours) {
-        var now = new Date()
-        var d = new Date(now)
-        d.setHours(0, 0, 0, 0)
-        currentDate = d
-        
-        var msSinceMidnight = now.getHours() * 3600000 + now.getMinutes() * 60000 + now.getSeconds() * 1000
+        if (!(hours > 0))
+            return
+        var nowMs = Date.now()
+        var viewMs = hours * 3600000
+        var startMs = nowMs - viewMs
+        var playMs = startMs + viewMs / 2
+        var day = new Date(playMs)
+        day.setHours(0, 0, 0, 0)
+        currentDate = day
         zoomHours = hours
-        var viewDurationMs = zoomHours * 3600000
-        panOffsetMs = msSinceMidnight - viewDurationMs
-        
+        panOffsetMs = startMs - day.getTime()
         searchRecordingsForDate(currentDate)
-        playAtTime(currentDate, msSinceMidnight)
+        playAtTime(day, playMs - day.getTime())
+    }
+
+    // Calendar day, midnight to midnight. Playback starts at midday, or in the
+    // middle of the hours already passed when midday is still ahead.
+    function showFullDayCentered() {
+        var now = new Date()
+        var day = new Date(now)
+        day.setHours(0, 0, 0, 0)
+        var noon = new Date(day)
+        noon.setHours(12, 0, 0, 0)
+        var playMs = noon.getTime()
+        if (playMs > now.getTime())
+            playMs = day.getTime() + (now.getTime() - day.getTime()) / 2
+        currentDate = day
+        zoomHours = 24
+        panOffsetMs = 0
+        searchRecordingsForDate(currentDate)
+        playAtTime(day, playMs - day.getTime())
     }
 
     Popup {
@@ -3852,11 +3873,7 @@ Window {
                                     var colorStr = zoom24hBtn.hovered ? "%2300f5d4" : "%238898a6"
                                     return "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='" + colorStr + "' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><rect x='3' y='4' width='18' height='18' rx='2' ry='2'></rect><line x1='16' y1='2' x2='16' y2='6'></line><line x1='8' y1='2' x2='8' y2='6'></line><line x1='3' y1='10' x2='21' y2='10'></line><text x='12' y='18' font-family='sans-serif' font-size='8.5' font-weight='bold' fill='" + colorStr + "' stroke='none' text-anchor='middle'>24h</text></svg>"
                                 }
-                                onClicked: {
-                                    zoomHours = 24
-                                    panOffsetMs = 0
-                                    timeline.requestPaint()
-                                }
+                                onClicked: showFullDayCentered()
                                 ToolTip.delay: Compact.toolTipDelay
                                 ToolTip.timeout: Compact.toolTipTimeout
                                 ToolTip.visible: hovered
