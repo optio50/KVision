@@ -653,6 +653,32 @@ ApplicationWindow {
         saveTimer.restart();
     }
 
+    // An empty layout, shown at once, so the grid tools can set its shape and name.
+    function createBlankLayout() {
+        var layout = layoutsCollectionModel.append();
+        if (!layout)
+            return -1;
+        layout.visible = true;
+        layout.name = "";
+        layout.group = "";
+        layout.rotateView = false;
+        layout.aspectRatio = Qt.size(16, 9);
+        layout.size = Qt.size(1, 1);
+        var index = -1;
+        for (var i = 0; i < layoutsCollectionModel.count; ++i) {
+            if (layoutsCollectionModel.get(i) === layout) {
+                index = i;
+                break;
+            }
+        }
+        if (index < 0)
+            return -1;
+        savedLayoutIndex = -1;
+        selectLayout(index);
+        noteLayoutEdited();
+        return index;
+    }
+
     function layoutGroupOf(collection, index) {
         try {
             var layout = collection.get(index);

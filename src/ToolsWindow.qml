@@ -56,6 +56,86 @@ Window {
                 elide: Text.ElideRight
             }
 
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 8
+
+                TextField {
+                    id: layoutNameField
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 36
+                    enabled: {
+                        var layout = Utils.currentModel();
+                        return layout && layout !== rootWindow.scratchLayout;
+                    }
+                    selectByMouse: true
+                    placeholderText: qsTr("Layout name")
+                    color: "white"
+                    font.pixelSize: 13
+                    background: Rectangle {
+                        color: "#0f151b"
+                        radius: 4
+                        border.color: layoutNameField.activeFocus ? "#ff7a00" : "#2a3540"
+                        border.width: 1
+                    }
+                    property string shownName: {
+                        var rev = rootWindow.layoutOrderRevision;
+                        if (rev < 0)
+                            return "";
+                        var layout = Utils.currentModel();
+                        if (!layout || layout === rootWindow.scratchLayout)
+                            return "";
+                        return layout.name || "";
+                    }
+                    onShownNameChanged: {
+                        if (!activeFocus)
+                            text = shownName;
+                    }
+                    Component.onCompleted: text = shownName
+                    onEditingFinished: {
+                        var layout = Utils.currentModel();
+                        if (!layout || layout === rootWindow.scratchLayout)
+                            return;
+                        var next = text.trim();
+                        if ((layout.name || "") === next)
+                            return;
+                        layout.name = next;
+                        rootWindow.noteLayoutEdited();
+                    }
+                }
+
+                Button {
+                    id: newLayoutButton
+                    text: qsTr("New layout")
+                    Layout.preferredWidth: newLayoutLabel.implicitWidth + 28
+                    Layout.preferredHeight: 36
+                    onClicked: {
+                        toolsUnlockSwitch.checked = true;
+                        rootWindow.createBlankLayout();
+                        layoutNameField.text = "";
+                        layoutNameField.forceActiveFocus();
+                    }
+                    background: Rectangle {
+                        color: newLayoutButton.pressed ? "#cc121214" : (newLayoutButton.hovered ? "#3a4550" : "#1c242c")
+                        radius: 6
+                        border.color: newLayoutButton.hovered ? "#8898a6" : "#2a3540"
+                        border.width: 1
+                    }
+                    contentItem: Text {
+                        id: newLayoutLabel
+                        text: newLayoutButton.text
+                        color: newLayoutButton.hovered ? "#ffffff" : "#a0aec0"
+                        font.pixelSize: 11
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
+                    }
+                    ToolTip.delay: Compact.toolTipDelay
+                    ToolTip.timeout: Compact.toolTipTimeout
+                    ToolTip.visible: hovered
+                    ToolTip.text: qsTr("Add an empty layout. Type its name, then pick a grid.")
+                }
+            }
+
             Switch {
                 id: toolsUnlockSwitch
                 text: qsTr("LNG_00298")
@@ -116,7 +196,7 @@ Window {
                     }
                     HelpMark {
                         anchors.verticalCenter: parent.verticalCenter
-                        tip: qsTr("Click a square to use that grid. Hold a square down, or focus it and press F2, to type a different size such as 2x3. Enter keeps that size on the square. Escape cancels. The squares wait while this pane is locked, while a tile is full screen, or while grid size is locked on the top bar.")
+                        tip: qsTr("Click a square to use that grid. Hold a square down, or focus it and press F2, to type a different size such as 2x3. Enter keeps that size on the square. Escape cancels. The squares wait while this pane is locked, while a tile is full screen, or while grid size is locked.")
                     }
                 }
 
