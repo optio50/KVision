@@ -13,6 +13,7 @@
         <file>src/RootWindow.qml</file>
         <file>src/AuxiliaryWindow.qml</file>
         <file>src/InstructionsWindow.qml</file>
+        <file>src/ManualView.qml</file>
         <file>src/ViewportSettingsDialog.qml</file>
         <file>src/ToolsWindow.qml</file>
         <file>src/HeroIcon.qml</file>
@@ -35,6 +36,7 @@
         <file>images/menu-recorders.svg</file>
         <file>images/menu-backup.svg</file>
         <file>images/menu-changelog.svg</file>
+        <file>images/menu-manual.svg</file>
         <file>images/menu.svg</file>
         <file>images/menu-collapse.svg</file>
         <file>images/menu-item-collapse.svg</file>

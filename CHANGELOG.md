@@ -13,11 +13,12 @@ All notable changes to this project will be documented in this file.
 ### Changed
 * **The grid button is named Grid Tools.** The tip on that button says Grid Tools. An extra window uses the same tip.
 * **The grid tools button is a grid.** The mark is two lines across and two lines down. An extra window uses the same mark.
+* **Settings shows a book on Manual.** The row under the gear fills this page.
 * **Hero layouts show the shape.** Each button draws that layout. Cyan is a 16:9 cell. Orange is a span twice as wide as it is tall.
 * **Window division is one box.** Type columns x rows, such as 6x6 or 2x3, and press Enter. A smaller size drops cells past it.
 * **A tile with an audio track shows a speaker.** It sits left of the yellow detection mark, in the tile's cyan. A click sets that tile's volume to 0. The name hides with a hidden cursor, and it stays off an empty tile.
 * **The archive lists recorders first.** A camera that records on its own follows, by name. A pasted stream is left out. The saved recorder list is unchanged.
-* **Manual moves from the main bar into Settings.** The row sits under the gear and opens this window. An extra window still has the yellow book.
+* **Manual moves from the main bar into Settings.** The row sits under the gear and fills this page. An extra window uses the same page.
 * **Lock leaves the main bar.** An extra window still turns grid lock on and off. Tools and Settings stay disabled while it is on.
 * **The empty archive button leaves the main bar.** A camera still opens its recordings from the tile or the right-click menu.
 * **The 1x1 to 4x4 buttons leave the main bar.** Layout and grid tools, Settings, and an extra window still set the size of the layout that is open.

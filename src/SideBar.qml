@@ -27,6 +27,10 @@ FocusScope {
     implicitHeight: 600
 
     property int state: SideBar.Expanded
+
+    function showManual() {
+        tabsColumn.selectTab(7);
+    }
     property int currentViewportIndex: Utils.currentLayout() ? Utils.currentLayout().focusIndex : -1
 
     onVisibleChanged: {
@@ -1333,7 +1337,7 @@ FocusScope {
                         hoverEnabled: true
 
                         background: Rectangle {
-                            color: rootWindow.manualOpen ? "#1c242c" : (btnManual.hovered ? "#141a21" : "transparent")
+                            color: tabsColumn.activeIndex === 7 ? "#1c242c" : (btnManual.hovered ? "#141a21" : "transparent")
                             radius: 6
 
                             Rectangle {
@@ -1341,7 +1345,7 @@ FocusScope {
                                 width: 3
                                 height: parent.height
                                 color: "#00f5d4"
-                                visible: rootWindow.manualOpen
+                                visible: tabsColumn.activeIndex === 7
                             }
                         }
 
@@ -1353,20 +1357,35 @@ FocusScope {
                             Item {
                                 implicitWidth: 14
                                 implicitHeight: 14
+
+                                Image {
+                                    id: imgManual
+                                    source: "qrc:/images/menu-manual.svg"
+                                    anchors.fill: parent
+                                    fillMode: Image.PreserveAspectFit
+                                    layer.enabled: true
+                                }
+
+                                ColorOverlay {
+                                    anchors.fill: imgManual
+                                    source: imgManual
+                                    color: tabsColumn.activeIndex === 7 ? "#00f5d4" : (btnManual.hovered ? "white" : "#8898a6")
+                                    cached: true
+                                }
                             }
 
                             Text {
                                 text: qsTr("Manual")
-                                color: rootWindow.manualOpen ? "#00f5d4" : (btnManual.hovered ? "white" : "#8898a6")
+                                color: tabsColumn.activeIndex === 7 ? "#00f5d4" : (btnManual.hovered ? "white" : "#8898a6")
                                 font {
                                     pixelSize: 12
-                                    bold: rootWindow.manualOpen
+                                    bold: tabsColumn.activeIndex === 7
                                 }
                                 Layout.fillWidth: true
                             }
                         }
 
-                        onClicked: rootWindow.openManual()
+                        onClicked: rootSideBar.showManual()
                     }
 
                     // Import / Export Settings Page Button
@@ -5194,6 +5213,12 @@ FocusScope {
                         }
                     }
                 }
+            }
+
+            // PAGE 7: Manual. The row between the gear and Import / Export selects this page.
+            ManualView {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
             }
         }
     }

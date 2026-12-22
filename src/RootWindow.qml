@@ -1067,7 +1067,7 @@ ApplicationWindow {
         var focus = rootWindow.activeFocusItem;
         if (focus && (focus instanceof TextInput || focus instanceof TextEdit)) return;
         if (quitConfirmDialog.visible || nvrStatusDialog.visible || aacRepairDialog.visible) return;
-        if (sidebarWindow.visible || toolsWindow.visible || instructionsWindow.visible) return;
+        if (sidebarWindow.visible || toolsWindow.visible) return;
         if (rootWindow.isPlaybackWindowOpen) return;
         if (layoutWheelDebounce.running) {
             wheel.accepted = true;
@@ -3412,6 +3412,12 @@ ApplicationWindow {
         Loader {
             id: sideBarLoader
             anchors.fill: parent
+            onLoaded: {
+                if (rootWindow.pendingManual && item) {
+                    item.showManual();
+                    rootWindow.pendingManual = false;
+                }
+            }
         }
     }
 
@@ -3672,28 +3678,25 @@ ApplicationWindow {
     }
 
 
-    readonly property bool manualOpen: instructionsWindow.visible
+    property bool pendingManual: false
 
+    // The first start opens Settings on the manual page. The row inside Settings selects it directly.
     function openManual() {
-        instructionsWindow.show();
-        instructionsWindow.raise();
-        instructionsWindow.requestActivate();
-    }
-
-    InstructionsWindow {
-        id: instructionsWindow
-        visible: false
+        pendingManual = true;
+        sidebarWindow.visible = true;
+        sidebarWindow.raise();
+        sidebarWindow.requestActivate();
+        if (sideBarLoader.item) {
+            sideBarLoader.item.showManual();
+            pendingManual = false;
+        }
     }
 
     Timer {
         id: firstRunHelpTimer
         interval: 350
         repeat: false
-        onTriggered: {
-            instructionsWindow.show();
-            instructionsWindow.raise();
-            instructionsWindow.requestActivate();
-        }
+        onTriggered: rootWindow.openManual()
     }
 
     ConfirmDialog {

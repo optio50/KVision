@@ -38,7 +38,7 @@ This section describes the meaning of all graphical icons and buttons used in th
 * {ICON:minimize} **Minimize**: Minimizes the application window to the system taskbar.
 * {ICON:options} **Options**: Opens or closes the configuration options window (settings and recorders).
 * {ICON:new_window} **New Window**: Opens a new, independent auxiliary window for camera streams.
-* {ICON:instructions} **Instructions**: Settings has a Manual row that opens this window. An extra window still has the yellow book.
+* {ICON:instructions} **Instructions**: Settings has a Manual row that fills this page. An extra window uses the same page.
 * {ICON:stats} **Stats**: Toggles the sliding system statistics panel (CPU, RAM, GPU, Net).
 * **Recorder status**: Green when the last recorder check was clean, red when a recorder reported a problem. Opens the NVR Status window. Shown while recorder monitoring is on and at least one recorder is saved.
 * {ICON:lock} **Grid Lock**: On an extra window. Disables grid division adjustments to protect the layout that window is showing.
@@ -327,7 +327,7 @@ The top sliding toolbar provides a comprehensive set of navigation and applicati
 9. **Grid Tools**: Button opening the sliding `Layout & Grid Tools` toolbox for advanced grid tuning, geometry adjustments, and debugging options (detailed below). The mark is a grid, two lines across and two lines down. The tip says Grid Tools. Grid size is typed there as columns x rows, such as 6x6 or 2x3. An extra window still has 1x1 through 4x4 for the layout it is showing.
 10. **Preset/View Buttons**: Buttons on the right side of the toolbar for the layouts whose Toolbar tick is on. They follow the order of the Presets list. Clicking a button switches to that layout. The active view highlights in bright light-turquoise.
 
-**Manual** is a row in Settings, under the gear. It opens this window. An extra window still has the yellow book on its bar.
+**Manual** is a row in Settings, under the gear, with the book. It fills this page. An extra window uses the same page.
 
 ### Advanced Grid Customization & Ratios (Layout & Grid Tools)
 Opening Grid Tools brings up the layout toolbox. One line under the title names the cell grid the layout on screen is derived from, such as 18×18 or 6×6. Joined tiles do not change that number. The window stops at Merge Highlighted Cells. To use the controls:
