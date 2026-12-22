@@ -4,11 +4,13 @@
 
 #include <QCoreApplication>
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QLockFile>
 #include <QSettings>
 #include <QTemporaryDir>
 #include <QUrl>
@@ -318,6 +320,32 @@ TEST(RecorderSecrets, MigratesIniAndDoesNotWipeWhenTheKeyIsMissing)
     EXPECT_EQ(RecorderSecrets::recordersFromConfig(other), QStringLiteral("[]"));
     EXPECT_EQ(passwordOf(RecorderSecrets::openRecorders(onDisk, conf), QStringLiteral("10.0.0.8")),
               QStringLiteral("pw-one"));
+}
+
+TEST(RecorderSecrets, ReadingASealedListDoesNotTakeTheLock)
+{
+    QTemporaryDir dir;
+    ASSERT_TRUE(dir.isValid());
+    const QString conf = dir.filePath(QStringLiteral("KVision.conf"));
+    const QString stored = compact(QJsonArray{
+        recorder(QStringLiteral("10.0.0.8"), QStringLiteral("admin"), QStringLiteral("pw-one"), true)});
+    {
+        QSettings settings(conf, QSettings::IniFormat);
+        settings.beginGroup(QStringLiteral("Hikvision"));
+        settings.setValue(QStringLiteral("recordersJson"), stored);
+        settings.endGroup();
+        settings.sync();
+    }
+    ASSERT_EQ(passwordOf(RecorderSecrets::recordersFromConfig(conf), QStringLiteral("10.0.0.8")),
+              QStringLiteral("pw-one"));
+
+    QLockFile held(RecorderSecrets::secretsFileFor(conf) + QStringLiteral(".lock"));
+    ASSERT_TRUE(held.tryLock(1000));
+    QElapsedTimer timer;
+    timer.start();
+    const QString again = RecorderSecrets::recordersFromConfig(conf);
+    EXPECT_LT(timer.elapsed(), 500);
+    EXPECT_EQ(passwordOf(again, QStringLiteral("10.0.0.8")), QStringLiteral("pw-one"));
 }
 
 TEST(RecorderSecrets, FillLoginUsesTheNamedRecorderAndSkipsABlankUser)

@@ -480,6 +480,37 @@ QString RecorderSecrets::openOverlay(const QString &storedJson, const QString &c
     return QString::fromUtf8(QJsonDocument(obj).toJson(QJsonDocument::Compact));
 }
 
+namespace {
+
+// A password key, even an empty one, or a stream address that still carries a
+// login. The background logger reads this list once a second while a window is
+// open. Sealing an already-sealed list only locks the secret file and unlocks it.
+bool valueStillHoldsSecret(const QJsonValue &value)
+{
+    if (value.isObject()) {
+        const QJsonObject obj = value.toObject();
+        if (obj.contains(QStringLiteral("password")))
+            return true;
+        if (obj.contains(QStringLiteral("streamUrl"))) {
+            const QUrl url(obj.value(QStringLiteral("streamUrl")).toString());
+            if (!url.userInfo().isEmpty())
+                return true;
+        }
+        for (auto it = obj.constBegin(); it != obj.constEnd(); ++it) {
+            if (valueStillHoldsSecret(it.value()))
+                return true;
+        }
+    } else if (value.isArray()) {
+        for (const QJsonValue &item : value.toArray()) {
+            if (valueStillHoldsSecret(item))
+                return true;
+        }
+    }
+    return false;
+}
+
+} // namespace
+
 QString RecorderSecrets::recordersFromConfig(const QString &configFile)
 {
     if (configFile.isEmpty())
@@ -493,6 +524,10 @@ QString RecorderSecrets::recordersFromConfig(const QString &configFile)
     // A missing key is not "the user deleted every recorder". Sealing that
     // default would wipe a secret file that belongs to this config directory.
     if (!present)
+        return live;
+    QJsonParseError parseErr;
+    const QJsonDocument storedDoc = QJsonDocument::fromJson(stored.toUtf8(), &parseErr);
+    if (parseErr.error != QJsonParseError::NoError || !storedDoc.isArray() || !valueStillHoldsSecret(storedDoc.array()))
         return live;
     const QString sealed = sealRecorders(live, configFile);
     if (!sealed.isEmpty() && sealed != stored && sealed != live) {
