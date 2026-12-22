@@ -4,6 +4,7 @@
 #include "snapshotpicture.h"
 #include "downloadlogin.h"
 #include "loginguard.h"
+#include "layoutlogin.h"
 #include "statuslogin.h"
 #include <QDebug>
 #include <QUrl>
@@ -681,6 +682,88 @@ void HikvisionManager::logout(const QString &ip)
         return;
     }
     logoutBlocking(ip);
+}
+
+namespace {
+
+QString layoutProbeKey(const QString &host, const QString &user, const QString &password)
+{
+    return QString::number(host.size()) + QLatin1Char('\n') + host
+            + QLatin1Char('\n') + QString::number(user.size()) + QLatin1Char('\n') + user
+            + QLatin1Char('\n') + password;
+}
+
+}
+
+bool HikvisionManager::sessionMatches(const QString &host, int port, const QString &username, const QString &password)
+{
+    auto same = [&](int sessionPort, const QString &sessionUser, const QString &sessionPassword, LONG id) {
+        if (id < 0)
+            return false;
+        if (sessionUser != username || sessionPassword != password)
+            return false;
+        return !(port > 0 && sessionPort > 0 && sessionPort != port);
+    };
+
+    std::lock_guard<std::mutex> lock(m_sharedSessionsMutex);
+    if (m_sessions.contains(host)) {
+        const SessionInfo session = m_sessions.value(host);
+        if (same(session.port, session.username, session.password, session.lUserID))
+            return true;
+    }
+    if (m_sharedSessions.contains(host)) {
+        const SharedSession session = m_sharedSessions.value(host);
+        if (same(session.port, session.username, session.password, session.lUserID))
+            return true;
+    }
+    return false;
+}
+
+void HikvisionManager::startLayoutProbe(const QString &host, int port, const QString &username, const QString &password)
+{
+    startWorker([this, host, port, username, password]() {
+        const LONG id = getSession(host, port, username, password);
+        const bool refused = id < 0 && LoginGuard::instance().isRefused(host, username, password);
+        const int outcome = static_cast<int>(refused ? LayoutProbe::Blocked : LayoutProbe::Opened);
+        {
+            std::lock_guard<std::mutex> lock(m_layoutProbeMutex);
+            m_layoutProbe.insert(layoutProbeKey(host, username, password), outcome);
+        }
+        qDebug() << "[Hikvision] layout login" << (refused ? "refused" : "open") << host;
+        QMetaObject::invokeMethod(this, [this, host]() {
+            emit layoutLoginSettled(host);
+        }, Qt::QueuedConnection);
+    });
+}
+
+int HikvisionManager::layoutStreamGate(const QString &ip, int port, const QString &username, const QString &password)
+{
+    const QString host = cleanHost(ip);
+    const QString user = username.trimmed();
+    if (host.isEmpty() || user.isEmpty() || password.isEmpty())
+        return static_cast<int>(LayoutLoginChoice::Open);
+    if (LoginGuard::instance().isRefused(host, user, password))
+        return static_cast<int>(LayoutLoginChoice::Block);
+    if (sessionMatches(host, port, user, password))
+        return static_cast<int>(LayoutLoginChoice::Open);
+
+    bool start = false;
+    LayoutProbe probe = LayoutProbe::None;
+    {
+        std::lock_guard<std::mutex> lock(m_layoutProbeMutex);
+        const QString key = layoutProbeKey(host, user, password);
+        const auto it = m_layoutProbe.constFind(key);
+        if (it == m_layoutProbe.cend()) {
+            m_layoutProbe.insert(key, static_cast<int>(LayoutProbe::Running));
+            start = true;
+            probe = LayoutProbe::Running;
+        } else {
+            probe = static_cast<LayoutProbe>(it.value());
+        }
+    }
+    if (start)
+        startLayoutProbe(host, port > 0 ? port : 8000, user, password);
+    return static_cast<int>(layoutLoginChoice(true, false, false, probe));
 }
 
 bool HikvisionManager::isLogged(const QString &ip)

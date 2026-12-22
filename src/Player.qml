@@ -944,6 +944,13 @@ FocusScope {
             var tvKey = tvChannelKey(source);
             newCameraId = tvKey !== "" ? ("tv_" + tvKey) : ("viewport_" + root.index);
         } else if (hikPlayerSettings.useRealStreams) {
+            // One login is tried before the other cameras on this recorder open.
+            var holdForLogin = false;
+            if (username && password) {
+                var loginGate = HikvisionManager.layoutStreamGate(recorderIp, sdkPort || 8000, username, password);
+                holdForLogin = loginGate !== 0;
+            }
+            if (!holdForLogin) {
             var targetIp = recorderIp;
             var targetChannel = channelId;
             var targetRtspPort = rtspPort || 554;
@@ -971,6 +978,7 @@ FocusScope {
             }
             newCameraId = targetIp + "_" + targetChannel + "_" + streamId;
             console.log("[Player] Selected stream " + streamIndex + " channel " + channelId);
+            }
         }
 
         if (newUrl === "") {
@@ -5172,6 +5180,14 @@ FocusScope {
             if (root.isHikvision) {
                 updateSource();
             }
+        }
+    }
+
+    Connections {
+        target: HikvisionManager
+        function onLayoutLoginSettled(host) {
+            if (root.isHikvision && root.recorderIp === host)
+                updateSource();
         }
     }
 

@@ -37,6 +37,11 @@ public:
     // Check if logged in to a recorder
     Q_INVOKABLE bool isLogged(const QString &ip);
 
+    // One login before the other cameras on this recorder open.
+    // 0 opens now, 1 waits, 2 leaves them closed. A timeout still opens.
+    // The password is not written to the log.
+    Q_INVOKABLE int layoutStreamGate(const QString &ip, int port, const QString &username, const QString &password);
+
     // PTZ zoom control
     Q_INVOKABLE bool ptzZoom(const QString &ip, int port, const QString &username, const QString &password, int channelId, int command, bool stop);
 
@@ -129,6 +134,7 @@ public:
 
 signals:
     void sessionStatusChanged(const QString &ip, bool loggedIn);
+    void layoutLoginSettled(const QString &ip);
     void discoveryFinished(const QString &ip, const QVariantList &cameras, bool success, const QString &errorMsg);
     void proxyChannelsReady(const QString &nvrIp, bool ok);
     void streamingChannelsReady(const QString &ip, const QString &xml);
@@ -195,6 +201,8 @@ private:
     void ensureInitialized() const;
     void startWorker(const std::function<void()> &fn);
     void logoutBlocking(const QString &ip);
+    bool sessionMatches(const QString &host, int port, const QString &username, const QString &password);
+    void startLayoutProbe(const QString &host, int port, const QString &username, const QString &password);
     static QString cleanHost(const QString &ip);
 
     // Serializes this class's NET_DVR calls. Archive, download and talk keep their own threads.
@@ -207,6 +215,9 @@ private:
 
     QList<QThread*> m_discoveryThreads;
     std::mutex m_discoveryMutex;
+
+    QHash<QString, int> m_layoutProbe;
+    std::mutex m_layoutProbeMutex;
 
     QHash<QString, QString> m_streamXml;
     QSet<QString> m_streamFetching;

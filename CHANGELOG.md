@@ -12,6 +12,7 @@ All notable changes to this project will be documented in this file.
 
 ### Changed
 * **A covered camera shows one picture in four.** When one camera fills the wall, or the window is minimized, the cameras you cannot see keep their connection and show one picture in four. A camera on screen stays at full rate.
+* **A layout tries one login before the rest of its cameras connect.** A refused password does not open the other cameras on that recorder. A timeout still lets them connect. A recorder that is already logged in does not wait.
 * **The grid button is named Grid Tools.** The tip on that button says Grid Tools. An extra window uses the same tip.
 * **The grid tools button is a grid.** The mark is two lines across and two lines down. An extra window uses the same mark.
 * **Settings shows a book on Manual.** The row under the gear fills this page.
