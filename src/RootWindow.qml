@@ -3013,8 +3013,8 @@ ApplicationWindow {
                                 bottomPadding: 5
                                 background: Rectangle {
                                     implicitWidth: 180
-                                    color: "#151d24"
-                                    border.color: "#ff9e00"
+                                    color: "#111114"
+                                    border.color: "#16FFFFFF"
                                     border.width: 1
                                     radius: 6
                                 }
@@ -3061,18 +3061,18 @@ ApplicationWindow {
                                                     width: 14
                                                     text: groupLayoutItem.cycleOn ? "\u2713" : ""
                                                     font.pixelSize: 13
-                                                    font.bold: true
-                                                    color: groupLayoutItem.hovered ? "#ffffff" : "#ff9e00"
+                                                    font.bold: false
+                                                    color: groupLayoutItem.hovered ? "#38BDF8" : "#A1A1AA"
                                                     horizontalAlignment: Text.AlignHCenter
                                                     verticalAlignment: Text.AlignVCenter
                                                 }
                                                 Text {
                                                     text: groupLayoutItem.text
                                                     font.pixelSize: 11
-                                                    font.bold: true
+                                                    font.bold: false
                                                     color: groupLayoutItem.isRotateControl
-                                                           ? (groupLayoutItem.hovered ? "#ffffff" : "#ff9e00")
-                                                           : (groupLayoutItem.isActive ? "#121214" : (groupLayoutItem.hovered ? "#00f5d4" : "#eeeeee"))
+                                                           ? (groupLayoutItem.hovered ? "#38BDF8" : "#A1A1AA")
+                                                           : (groupLayoutItem.isActive ? "#38BDF8" : (groupLayoutItem.hovered ? "#38BDF8" : "#F4F4F5"))
                                                     horizontalAlignment: Text.AlignLeft
                                                     verticalAlignment: Text.AlignVCenter
                                                 }
@@ -3080,10 +3080,8 @@ ApplicationWindow {
                                         }
                                         background: Rectangle {
                                             implicitWidth: 160
-                                            implicitHeight: 32
-                                            color: groupLayoutItem.isRotateControl
-                                                   ? (groupLayoutItem.hovered ? "#3a4550" : "transparent")
-                                                   : (groupLayoutItem.isActive ? "#00f5d4" : (groupLayoutItem.hovered ? "#2a3540" : "transparent"))
+                                            implicitHeight: 22
+                                            color: (groupLayoutItem.hovered || groupLayoutItem.isActive) ? "#3F3F46" : "transparent"
                                             radius: 4
                                             Rectangle {
                                                 visible: groupLayoutItem.isRotateControl
@@ -3093,7 +3091,7 @@ ApplicationWindow {
                                                 anchors.leftMargin: 8
                                                 anchors.rightMargin: 8
                                                 height: 1
-                                                color: "#3a4550"
+                                                color: "#16FFFFFF"
                                             }
                                         }
                                     }

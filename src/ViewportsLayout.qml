@@ -1984,8 +1984,8 @@ FocusScope {
                         
                         background: Rectangle {
                             implicitWidth: 160
-                            color: "#151d24"
-                            border.color: "#ff7a00"
+                            color: "#111114"
+                            border.color: "#16FFFFFF"
                             border.width: 1
                             radius: 6
                         }
@@ -2001,19 +2001,19 @@ FocusScope {
                                 text: addCameraMenuItem.text
                                 font {
                                     pixelSize: 11
-                                    bold: true
+                                    bold: false
                                 }
-                                color: addCameraMenuItem.hovered ? "#00f5d4" : "#eeeeee"
+                                color: addCameraMenuItem.hovered ? "#38BDF8" : "#F4F4F5"
                                 horizontalAlignment: Text.AlignLeft
                                 verticalAlignment: Text.AlignVCenter
                             }
 
                             background: Rectangle {
                                 implicitWidth: 150
-                                implicitHeight: 32
-                                color: addCameraMenuItem.hovered ? "#2a3540" : "transparent"
-                                border.color: addCameraMenuItem.hovered ? "#00f5d4" : "transparent"
-                                border.width: 1
+                                implicitHeight: 22
+                                color: addCameraMenuItem.hovered ? "#3F3F46" : "transparent"
+                                border.color: addCameraMenuItem.hovered ? "transparent" : "transparent"
+                                border.width: 0
                                 radius: 4
                             }
 
@@ -2049,9 +2049,9 @@ FocusScope {
                                     text: watchTvMenuItem.text
                                     font {
                                         pixelSize: 11
-                                        bold: true
+                                        bold: false
                                     }
-                                    color: watchTvMenuItem.hovered ? "#00f5d4" : "#eeeeee"
+                                    color: watchTvMenuItem.hovered ? "#38BDF8" : "#F4F4F5"
                                     horizontalAlignment: Text.AlignLeft
                                     verticalAlignment: Text.AlignVCenter
                                 }
@@ -2060,9 +2060,9 @@ FocusScope {
                                     visible: root.tvIndex !== model.index
                                     font {
                                         pixelSize: 9
-                                        bold: true
+                                        bold: false
                                     }
-                                    color: watchTvMenuItem.hovered ? "#00f5d4" : "#eeeeee"
+                                    color: watchTvMenuItem.hovered ? "#38BDF8" : "#F4F4F5"
                                     horizontalAlignment: Text.AlignRight
                                     verticalAlignment: Text.AlignVCenter
                                     rightPadding: 8
@@ -2071,10 +2071,10 @@ FocusScope {
 
                             background: Rectangle {
                                 implicitWidth: 150
-                                implicitHeight: 32
-                                color: watchTvMenuItem.hovered ? "#2a3540" : "transparent"
-                                border.color: watchTvMenuItem.hovered ? "#00f5d4" : "transparent"
-                                border.width: 1
+                                implicitHeight: 22
+                                color: watchTvMenuItem.hovered ? "#3F3F46" : "transparent"
+                                border.color: watchTvMenuItem.hovered ? "transparent" : "transparent"
+                                border.width: 0
                                 radius: 4
                             }
 
@@ -2112,19 +2112,19 @@ FocusScope {
                                 text: parent.text
                                 font {
                                     pixelSize: 11
-                                    bold: true
+                                    bold: false
                                 }
-                                color: parent.enabled ? (parent.hovered ? "#00f5d4" : "#eeeeee") : "#555555"
+                                color: parent.enabled ? (parent.hovered ? "#38BDF8" : "#F4F4F5") : "#71717A"
                                 horizontalAlignment: Text.AlignLeft
                                 verticalAlignment: Text.AlignVCenter
                             }
                             
                             background: Rectangle {
                                 implicitWidth: 150
-                                implicitHeight: 32
-                                color: parent.hovered ? "#2a3540" : "transparent"
-                                border.color: parent.hovered ? "#00f5d4" : "transparent"
-                                border.width: 1
+                                implicitHeight: 22
+                                color: parent.hovered ? "#3F3F46" : "transparent"
+                                border.color: parent.hovered ? "transparent" : "transparent"
+                                border.width: 0
                                 radius: 4
                             }
                             
@@ -2157,9 +2157,9 @@ FocusScope {
                                     text: streamSelectMenuItem.text
                                     font {
                                         pixelSize: 11
-                                        bold: true
+                                        bold: false
                                     }
-                                    color: streamSelectMenuItem.enabled ? (streamSelectMenuItem.hovered ? "#00f5d4" : "#eeeeee") : "#555555"
+                                    color: streamSelectMenuItem.enabled ? (streamSelectMenuItem.hovered ? "#38BDF8" : "#F4F4F5") : "#71717A"
                                     horizontalAlignment: Text.AlignLeft
                                     verticalAlignment: Text.AlignVCenter
                                 }
@@ -2167,9 +2167,9 @@ FocusScope {
                                     text: "▶"
                                     font {
                                         pixelSize: 9
-                                        bold: true
+                                        bold: false
                                     }
-                                    color: streamSelectMenuItem.enabled ? (streamSelectMenuItem.hovered ? "#00f5d4" : "#eeeeee") : "#555555"
+                                    color: streamSelectMenuItem.enabled ? (streamSelectMenuItem.hovered ? "#38BDF8" : "#F4F4F5") : "#71717A"
                                     horizontalAlignment: Text.AlignRight
                                     verticalAlignment: Text.AlignVCenter
                                     rightPadding: 8
@@ -2178,10 +2178,10 @@ FocusScope {
                             
                             background: Rectangle {
                                 implicitWidth: 150
-                                implicitHeight: 32
-                                color: streamSelectMenuItem.hovered ? "#2a3540" : "transparent"
-                                border.color: streamSelectMenuItem.hovered ? "#00f5d4" : "transparent"
-                                border.width: 1
+                                implicitHeight: 22
+                                color: streamSelectMenuItem.hovered ? "#3F3F46" : "transparent"
+                                border.color: streamSelectMenuItem.hovered ? "transparent" : "transparent"
+                                border.width: 0
                                 radius: 4
                             }
                             
@@ -2210,19 +2210,19 @@ FocusScope {
                                 text: removeCameraMenuItem.text
                                 font {
                                     pixelSize: 11
-                                    bold: true
+                                    bold: false
                                 }
-                                color: removeCameraMenuItem.enabled ? (removeCameraMenuItem.hovered ? "#ff3333" : "#eeeeee") : "#555555"
+                                color: removeCameraMenuItem.enabled ? (removeCameraMenuItem.hovered ? "#ff3333" : "#F4F4F5") : "#71717A"
                                 horizontalAlignment: Text.AlignLeft
                                 verticalAlignment: Text.AlignVCenter
                             }
                             
                             background: Rectangle {
                                 implicitWidth: 150
-                                implicitHeight: 32
-                                color: removeCameraMenuItem.hovered ? "#2a3540" : "transparent"
+                                implicitHeight: 22
+                                color: removeCameraMenuItem.hovered ? "#3F3F46" : "transparent"
                                 border.color: removeCameraMenuItem.hovered ? "#ff3333" : "transparent"
-                                border.width: 1
+                                border.width: 0
                                 radius: 4
                             }
                             
@@ -2251,17 +2251,17 @@ FocusScope {
                             
                             contentItem: Text {
                                 text: snapshotMenuItem.text
-                                font { pixelSize: 11; bold: true }
-                                color: snapshotMenuItem.enabled ? (snapshotMenuItem.hovered ? "#00f5d4" : "#eeeeee") : "#555555"
+                                font { pixelSize: 11; bold: false }
+                                color: snapshotMenuItem.enabled ? (snapshotMenuItem.hovered ? "#38BDF8" : "#F4F4F5") : "#71717A"
                                 horizontalAlignment: Text.AlignLeft
                                 verticalAlignment: Text.AlignVCenter
                             }
                             background: Rectangle {
                                 implicitWidth: 150
-                                implicitHeight: 32
-                                color: snapshotMenuItem.hovered ? "#2a3540" : "transparent"
-                                border.color: snapshotMenuItem.hovered ? "#00f5d4" : "transparent"
-                                border.width: 1
+                                implicitHeight: 22
+                                color: snapshotMenuItem.hovered ? "#3F3F46" : "transparent"
+                                border.color: snapshotMenuItem.hovered ? "transparent" : "transparent"
+                                border.width: 0
                                 radius: 4
                             }
                             
@@ -2292,17 +2292,17 @@ FocusScope {
                             
                             contentItem: Text {
                                 text: playMenuItem.text
-                                font { pixelSize: 11; bold: true }
-                                color: playMenuItem.enabled ? (playMenuItem.hovered ? "#00f5d4" : "#eeeeee") : "#555555"
+                                font { pixelSize: 11; bold: false }
+                                color: playMenuItem.enabled ? (playMenuItem.hovered ? "#38BDF8" : "#F4F4F5") : "#71717A"
                                 horizontalAlignment: Text.AlignLeft
                                 verticalAlignment: Text.AlignVCenter
                             }
                             background: Rectangle {
                                 implicitWidth: 150
-                                implicitHeight: 32
-                                color: playMenuItem.hovered ? "#2a3540" : "transparent"
-                                border.color: playMenuItem.hovered ? "#00f5d4" : "transparent"
-                                border.width: 1
+                                implicitHeight: 22
+                                color: playMenuItem.hovered ? "#3F3F46" : "transparent"
+                                border.color: playMenuItem.hovered ? "transparent" : "transparent"
+                                border.width: 0
                                 radius: 4
                             }
                             
@@ -2332,17 +2332,17 @@ FocusScope {
 
                             contentItem: Text {
                                 text: webUiMenuItem.text
-                                font { pixelSize: 11; bold: true }
-                                color: webUiMenuItem.enabled ? (webUiMenuItem.hovered ? "#00f5d4" : "#eeeeee") : "#555555"
+                                font { pixelSize: 11; bold: false }
+                                color: webUiMenuItem.enabled ? (webUiMenuItem.hovered ? "#38BDF8" : "#F4F4F5") : "#71717A"
                                 horizontalAlignment: Text.AlignLeft
                                 verticalAlignment: Text.AlignVCenter
                             }
                             background: Rectangle {
                                 implicitWidth: 150
-                                implicitHeight: 32
-                                color: webUiMenuItem.hovered ? "#2a3540" : "transparent"
-                                border.color: webUiMenuItem.hovered ? "#00f5d4" : "transparent"
-                                border.width: 1
+                                implicitHeight: 22
+                                color: webUiMenuItem.hovered ? "#3F3F46" : "transparent"
+                                border.color: webUiMenuItem.hovered ? "transparent" : "transparent"
+                                border.width: 0
                                 radius: 4
                             }
 
@@ -2376,15 +2376,15 @@ FocusScope {
                                 Text {
                                     Layout.fillWidth: true
                                     text: quickToolsMenuItem.text
-                                    font { pixelSize: 11; bold: true }
-                                    color: quickToolsMenuItem.enabled ? (quickToolsMenuItem.hovered ? "#00f5d4" : "#eeeeee") : "#555555"
+                                    font { pixelSize: 11; bold: false }
+                                    color: quickToolsMenuItem.enabled ? (quickToolsMenuItem.hovered ? "#38BDF8" : "#F4F4F5") : "#71717A"
                                     horizontalAlignment: Text.AlignLeft
                                     verticalAlignment: Text.AlignVCenter
                                 }
                                 Text {
                                     text: "\u25B6"
-                                    font { pixelSize: 9; bold: true }
-                                    color: quickToolsMenuItem.enabled ? (quickToolsMenuItem.hovered ? "#00f5d4" : "#eeeeee") : "#555555"
+                                    font { pixelSize: 9; bold: false }
+                                    color: quickToolsMenuItem.enabled ? (quickToolsMenuItem.hovered ? "#38BDF8" : "#F4F4F5") : "#71717A"
                                     horizontalAlignment: Text.AlignRight
                                     verticalAlignment: Text.AlignVCenter
                                     rightPadding: 8
@@ -2392,10 +2392,10 @@ FocusScope {
                             }
                             background: Rectangle {
                                 implicitWidth: 150
-                                implicitHeight: 32
-                                color: quickToolsMenuItem.hovered ? "#2a3540" : "transparent"
-                                border.color: quickToolsMenuItem.hovered ? "#00f5d4" : "transparent"
-                                border.width: 1
+                                implicitHeight: 22
+                                color: quickToolsMenuItem.hovered ? "#3F3F46" : "transparent"
+                                border.color: quickToolsMenuItem.hovered ? "transparent" : "transparent"
+                                border.width: 0
                                 radius: 4
                             }
 
@@ -2426,15 +2426,15 @@ FocusScope {
                                 Text {
                                     Layout.fillWidth: true
                                     text: vcaMenuItem.text
-                                    font { pixelSize: 11; bold: true }
-                                    color: vcaMenuItem.enabled ? (vcaMenuItem.hovered ? "#00f5d4" : "#eeeeee") : "#555555"
+                                    font { pixelSize: 11; bold: false }
+                                    color: vcaMenuItem.enabled ? (vcaMenuItem.hovered ? "#38BDF8" : "#F4F4F5") : "#71717A"
                                     horizontalAlignment: Text.AlignLeft
                                     verticalAlignment: Text.AlignVCenter
                                 }
                                 Text {
                                     text: "\u25B6"
-                                    font { pixelSize: 9; bold: true }
-                                    color: vcaMenuItem.enabled ? (vcaMenuItem.hovered ? "#00f5d4" : "#eeeeee") : "#555555"
+                                    font { pixelSize: 9; bold: false }
+                                    color: vcaMenuItem.enabled ? (vcaMenuItem.hovered ? "#38BDF8" : "#F4F4F5") : "#71717A"
                                     horizontalAlignment: Text.AlignRight
                                     verticalAlignment: Text.AlignVCenter
                                     rightPadding: 8
@@ -2442,10 +2442,10 @@ FocusScope {
                             }
                             background: Rectangle {
                                 implicitWidth: 150
-                                implicitHeight: 32
-                                color: vcaMenuItem.hovered ? "#2a3540" : "transparent"
-                                border.color: vcaMenuItem.hovered ? "#00f5d4" : "transparent"
-                                border.width: 1
+                                implicitHeight: 22
+                                color: vcaMenuItem.hovered ? "#3F3F46" : "transparent"
+                                border.color: vcaMenuItem.hovered ? "transparent" : "transparent"
+                                border.width: 0
                                 radius: 4
                             }
 
@@ -2473,17 +2473,17 @@ FocusScope {
 
                             contentItem: Text {
                                 text: targetMenuItem.text
-                                font { pixelSize: 11; bold: true }
-                                color: targetMenuItem.enabled ? (targetMenuItem.hovered ? "#00f5d4" : "#eeeeee") : "#555555"
+                                font { pixelSize: 11; bold: false }
+                                color: targetMenuItem.enabled ? (targetMenuItem.hovered ? "#38BDF8" : "#F4F4F5") : "#71717A"
                                 horizontalAlignment: Text.AlignLeft
                                 verticalAlignment: Text.AlignVCenter
                             }
                             background: Rectangle {
                                 implicitWidth: 150
-                                implicitHeight: 32
-                                color: targetMenuItem.hovered ? "#2a3540" : "transparent"
-                                border.color: targetMenuItem.hovered ? "#00f5d4" : "transparent"
-                                border.width: 1
+                                implicitHeight: 22
+                                color: targetMenuItem.hovered ? "#3F3F46" : "transparent"
+                                border.color: targetMenuItem.hovered ? "transparent" : "transparent"
+                                border.width: 0
                                 radius: 4
                             }
 
@@ -2517,17 +2517,17 @@ FocusScope {
 
                             contentItem: Text {
                                 text: soundMenuItem.text
-                                font { pixelSize: 11; bold: true }
-                                color: soundMenuItem.enabled ? (soundMenuItem.hovered ? "#00f5d4" : "#eeeeee") : "#555555"
+                                font { pixelSize: 11; bold: false }
+                                color: soundMenuItem.enabled ? (soundMenuItem.hovered ? "#38BDF8" : "#F4F4F5") : "#71717A"
                                 horizontalAlignment: Text.AlignLeft
                                 verticalAlignment: Text.AlignVCenter
                             }
                             background: Rectangle {
                                 implicitWidth: 150
-                                implicitHeight: 32
-                                color: soundMenuItem.hovered ? "#2a3540" : "transparent"
-                                border.color: soundMenuItem.hovered ? "#00f5d4" : "transparent"
-                                border.width: 1
+                                implicitHeight: 22
+                                color: soundMenuItem.hovered ? "#3F3F46" : "transparent"
+                                border.color: soundMenuItem.hovered ? "transparent" : "transparent"
+                                border.width: 0
                                 radius: 4
                             }
 
@@ -2560,17 +2560,17 @@ FocusScope {
 
                             contentItem: Text {
                                 text: detectionLogMenuItem.text
-                                font { pixelSize: 11; bold: true }
-                                color: detectionLogMenuItem.enabled ? (detectionLogMenuItem.hovered ? "#00f5d4" : "#eeeeee") : "#555555"
+                                font { pixelSize: 11; bold: false }
+                                color: detectionLogMenuItem.enabled ? (detectionLogMenuItem.hovered ? "#38BDF8" : "#F4F4F5") : "#71717A"
                                 horizontalAlignment: Text.AlignLeft
                                 verticalAlignment: Text.AlignVCenter
                             }
                             background: Rectangle {
                                 implicitWidth: 150
-                                implicitHeight: 32
-                                color: detectionLogMenuItem.hovered ? "#2a3540" : "transparent"
-                                border.color: detectionLogMenuItem.hovered ? "#00f5d4" : "transparent"
-                                border.width: 1
+                                implicitHeight: 22
+                                color: detectionLogMenuItem.hovered ? "#3F3F46" : "transparent"
+                                border.color: detectionLogMenuItem.hovered ? "transparent" : "transparent"
+                                border.width: 0
                                 radius: 4
                             }
 
@@ -2628,8 +2628,8 @@ FocusScope {
 
                         background: Rectangle {
                             implicitWidth: 200
-                            color: "#151d24"
-                            border.color: "#ff7a00"
+                            color: "#111114"
+                            border.color: "#16FFFFFF"
                             border.width: 1
                             radius: 6
                         }
@@ -2643,17 +2643,17 @@ FocusScope {
                             
                             contentItem: Text {
                                 text: reloadMenuItem.text
-                                font { pixelSize: 11; bold: true }
-                                color: reloadMenuItem.enabled ? (reloadMenuItem.hovered ? "#00f5d4" : "#eeeeee") : "#555555"
+                                font { pixelSize: 11; bold: false }
+                                color: reloadMenuItem.enabled ? (reloadMenuItem.hovered ? "#38BDF8" : "#F4F4F5") : "#71717A"
                                 horizontalAlignment: Text.AlignLeft
                                 verticalAlignment: Text.AlignVCenter
                             }
                             background: Rectangle {
                                 implicitWidth: 150
-                                implicitHeight: 32
-                                color: reloadMenuItem.hovered ? "#2a3540" : "transparent"
-                                border.color: reloadMenuItem.hovered ? "#00f5d4" : "transparent"
-                                border.width: 1
+                                implicitHeight: 22
+                                color: reloadMenuItem.hovered ? "#3F3F46" : "transparent"
+                                border.color: reloadMenuItem.hovered ? "transparent" : "transparent"
+                                border.width: 0
                                 radius: 4
                             }
                             
@@ -2676,17 +2676,17 @@ FocusScope {
 
                             contentItem: Text {
                                 text: setupCheckMenuItem.text
-                                font { pixelSize: 11; bold: true }
-                                color: setupCheckMenuItem.enabled ? (setupCheckMenuItem.hovered ? "#00f5d4" : "#eeeeee") : "#555555"
+                                font { pixelSize: 11; bold: false }
+                                color: setupCheckMenuItem.enabled ? (setupCheckMenuItem.hovered ? "#38BDF8" : "#F4F4F5") : "#71717A"
                                 horizontalAlignment: Text.AlignLeft
                                 verticalAlignment: Text.AlignVCenter
                             }
                             background: Rectangle {
                                 implicitWidth: 150
-                                implicitHeight: 32
-                                color: setupCheckMenuItem.hovered ? "#2a3540" : "transparent"
-                                border.color: setupCheckMenuItem.hovered ? "#00f5d4" : "transparent"
-                                border.width: 1
+                                implicitHeight: 22
+                                color: setupCheckMenuItem.hovered ? "#3F3F46" : "transparent"
+                                border.color: setupCheckMenuItem.hovered ? "transparent" : "transparent"
+                                border.width: 0
                                 radius: 4
                             }
 
@@ -2719,19 +2719,19 @@ FocusScope {
                                 text: changeSettingsMenuItem.text
                                 font {
                                     pixelSize: 11
-                                    bold: true
+                                    bold: false
                                 }
-                                color: changeSettingsMenuItem.enabled ? (changeSettingsMenuItem.hovered ? "#00f5d4" : "#eeeeee") : "#555555"
+                                color: changeSettingsMenuItem.enabled ? (changeSettingsMenuItem.hovered ? "#38BDF8" : "#F4F4F5") : "#71717A"
                                 horizontalAlignment: Text.AlignLeft
                                 verticalAlignment: Text.AlignVCenter
                             }
                             
                             background: Rectangle {
                                 implicitWidth: 150
-                                implicitHeight: 32
-                                color: changeSettingsMenuItem.hovered ? "#2a3540" : "transparent"
-                                border.color: changeSettingsMenuItem.hovered ? "#00f5d4" : "transparent"
-                                border.width: 1
+                                implicitHeight: 22
+                                color: changeSettingsMenuItem.hovered ? "#3F3F46" : "transparent"
+                                border.color: changeSettingsMenuItem.hovered ? "transparent" : "transparent"
+                                border.width: 0
                                 radius: 4
                             }
                             
@@ -2753,17 +2753,17 @@ FocusScope {
 
                             contentItem: Text {
                                 text: noiseFilterMenuItem.text
-                                font { pixelSize: 11; bold: true }
-                                color: noiseFilterMenuItem.enabled ? (noiseFilterMenuItem.hovered ? "#00f5d4" : "#eeeeee") : "#555555"
+                                font { pixelSize: 11; bold: false }
+                                color: noiseFilterMenuItem.enabled ? (noiseFilterMenuItem.hovered ? "#38BDF8" : "#F4F4F5") : "#71717A"
                                 horizontalAlignment: Text.AlignLeft
                                 verticalAlignment: Text.AlignVCenter
                             }
                             background: Rectangle {
                                 implicitWidth: 150
-                                implicitHeight: 32
-                                color: noiseFilterMenuItem.hovered ? "#2a3540" : "transparent"
-                                border.color: noiseFilterMenuItem.hovered ? "#00f5d4" : "transparent"
-                                border.width: 1
+                                implicitHeight: 22
+                                color: noiseFilterMenuItem.hovered ? "#3F3F46" : "transparent"
+                                border.color: noiseFilterMenuItem.hovered ? "transparent" : "transparent"
+                                border.width: 0
                                 radius: 4
                             }
 
@@ -2790,17 +2790,17 @@ FocusScope {
 
                             contentItem: Text {
                                 text: strobeStartMenuItem.text
-                                font { pixelSize: 11; bold: true }
-                                color: strobeStartMenuItem.enabled ? (strobeStartMenuItem.hovered ? "#00f5d4" : "#eeeeee") : "#555555"
+                                font { pixelSize: 11; bold: false }
+                                color: strobeStartMenuItem.enabled ? (strobeStartMenuItem.hovered ? "#38BDF8" : "#F4F4F5") : "#71717A"
                                 horizontalAlignment: Text.AlignLeft
                                 verticalAlignment: Text.AlignVCenter
                             }
                             background: Rectangle {
                                 implicitWidth: 150
-                                implicitHeight: 32
-                                color: strobeStartMenuItem.hovered ? "#2a3540" : "transparent"
-                                border.color: strobeStartMenuItem.hovered ? "#00f5d4" : "transparent"
-                                border.width: 1
+                                implicitHeight: 22
+                                color: strobeStartMenuItem.hovered ? "#3F3F46" : "transparent"
+                                border.color: strobeStartMenuItem.hovered ? "transparent" : "transparent"
+                                border.width: 0
                                 radius: 4
                             }
 
@@ -2830,15 +2830,15 @@ FocusScope {
                                 Text {
                                     Layout.fillWidth: true
                                     text: warnMenuItem.text
-                                    font { pixelSize: 11; bold: true }
-                                    color: warnMenuItem.enabled ? (warnMenuItem.hovered ? "#00f5d4" : "#eeeeee") : "#555555"
+                                    font { pixelSize: 11; bold: false }
+                                    color: warnMenuItem.enabled ? (warnMenuItem.hovered ? "#38BDF8" : "#F4F4F5") : "#71717A"
                                     horizontalAlignment: Text.AlignLeft
                                     verticalAlignment: Text.AlignVCenter
                                 }
                                 Text {
                                     text: "\u25B6"
-                                    font { pixelSize: 9; bold: true }
-                                    color: warnMenuItem.enabled ? (warnMenuItem.hovered ? "#00f5d4" : "#eeeeee") : "#555555"
+                                    font { pixelSize: 9; bold: false }
+                                    color: warnMenuItem.enabled ? (warnMenuItem.hovered ? "#38BDF8" : "#F4F4F5") : "#71717A"
                                     horizontalAlignment: Text.AlignRight
                                     verticalAlignment: Text.AlignVCenter
                                     rightPadding: 8
@@ -2846,10 +2846,10 @@ FocusScope {
                             }
                             background: Rectangle {
                                 implicitWidth: 150
-                                implicitHeight: 32
-                                color: warnMenuItem.hovered ? "#2a3540" : "transparent"
-                                border.color: warnMenuItem.hovered ? "#00f5d4" : "transparent"
-                                border.width: 1
+                                implicitHeight: 22
+                                color: warnMenuItem.hovered ? "#3F3F46" : "transparent"
+                                border.color: warnMenuItem.hovered ? "transparent" : "transparent"
+                                border.width: 0
                                 radius: 4
                             }
 
@@ -2880,17 +2880,17 @@ FocusScope {
 
                             contentItem: Text {
                                 text: cameraSettingsMenuItem.text
-                                font { pixelSize: 11; bold: true }
-                                color: cameraSettingsMenuItem.enabled ? (cameraSettingsMenuItem.hovered ? "#00f5d4" : "#eeeeee") : "#555555"
+                                font { pixelSize: 11; bold: false }
+                                color: cameraSettingsMenuItem.enabled ? (cameraSettingsMenuItem.hovered ? "#38BDF8" : "#F4F4F5") : "#71717A"
                                 horizontalAlignment: Text.AlignLeft
                                 verticalAlignment: Text.AlignVCenter
                             }
                             background: Rectangle {
                                 implicitWidth: 150
-                                implicitHeight: 32
-                                color: cameraSettingsMenuItem.hovered ? "#2a3540" : "transparent"
-                                border.color: cameraSettingsMenuItem.hovered ? "#00f5d4" : "transparent"
-                                border.width: 1
+                                implicitHeight: 22
+                                color: cameraSettingsMenuItem.hovered ? "#3F3F46" : "transparent"
+                                border.color: cameraSettingsMenuItem.hovered ? "transparent" : "transparent"
+                                border.width: 0
                                 radius: 4
                             }
 
@@ -2916,17 +2916,17 @@ FocusScope {
 
                             contentItem: Text {
                                 text: rebootMenuItem.text
-                                font { pixelSize: 11; bold: true }
-                                color: rebootMenuItem.enabled ? (rebootMenuItem.hovered ? "#ff9f43" : "#eeeeee") : "#555555"
+                                font { pixelSize: 11; bold: false }
+                                color: rebootMenuItem.enabled ? (rebootMenuItem.hovered ? "#ff9f43" : "#F4F4F5") : "#71717A"
                                 horizontalAlignment: Text.AlignLeft
                                 verticalAlignment: Text.AlignVCenter
                             }
                             background: Rectangle {
                                 implicitWidth: 150
-                                implicitHeight: 32
-                                color: rebootMenuItem.hovered ? "#2a3540" : "transparent"
+                                implicitHeight: 22
+                                color: rebootMenuItem.hovered ? "#3F3F46" : "transparent"
                                 border.color: rebootMenuItem.hovered ? "#ff9f43" : "transparent"
-                                border.width: 1
+                                border.width: 0
                                 radius: 4
                             }
 
@@ -2953,8 +2953,8 @@ FocusScope {
                         bottomPadding: 5
                         background: Rectangle {
                             implicitWidth: 460
-                            color: "#151d24"
-                            border.color: "#ff7a00"
+                            color: "#111114"
+                            border.color: "#16FFFFFF"
                             border.width: 1
                             radius: 6
                         }
@@ -2966,14 +2966,14 @@ FocusScope {
                             leftPadding: 12
                             contentItem: Text {
                                 text: warnClipPendingItem.text
-                                font { pixelSize: 11; bold: true }
-                                color: "#555555"
+                                font { pixelSize: 11; bold: false }
+                                color: "#71717A"
                                 horizontalAlignment: Text.AlignLeft
                                 verticalAlignment: Text.AlignVCenter
                             }
                             background: Rectangle {
                                 implicitWidth: 460
-                                implicitHeight: 32
+                                implicitHeight: 22
                                 color: "transparent"
                             }
                         }
@@ -2990,17 +2990,17 @@ FocusScope {
                             leftPadding: 12
                             contentItem: Text {
                                 text: warnClipItem.clipName
-                                font { pixelSize: 11; bold: true }
-                                color: warnClipItem.enabled ? (warnClipItem.hovered ? "#00f5d4" : "#eeeeee") : "#555555"
+                                font { pixelSize: 11; bold: false }
+                                color: warnClipItem.enabled ? (warnClipItem.hovered ? "#38BDF8" : "#F4F4F5") : "#71717A"
                                 horizontalAlignment: Text.AlignLeft
                                 verticalAlignment: Text.AlignVCenter
                             }
                             background: Rectangle {
                                 implicitWidth: 460
-                                implicitHeight: 32
-                                color: warnClipItem.hovered && warnClipItem.enabled ? "#2a3540" : "transparent"
-                                border.color: warnClipItem.hovered && warnClipItem.enabled ? "#00f5d4" : "transparent"
-                                border.width: 1
+                                implicitHeight: 22
+                                color: warnClipItem.hovered && warnClipItem.enabled ? "#3F3F46" : "transparent"
+                                border.color: warnClipItem.hovered && warnClipItem.enabled ? "transparent" : "transparent"
+                                border.width: 0
                                 radius: 4
                             }
                             onTriggered: {
@@ -3041,8 +3041,8 @@ FocusScope {
 
                         background: Rectangle {
                             implicitWidth: 200
-                            color: "#151d24"
-                            border.color: "#ff7a00"
+                            color: "#111114"
+                            border.color: "#16FFFFFF"
                             border.width: 1
                             radius: 6
                         }
@@ -3056,17 +3056,17 @@ FocusScope {
 
                             contentItem: Text {
                                 text: ruleLinesMenuItem.text
-                                font { pixelSize: 11; bold: true }
-                                color: ruleLinesMenuItem.enabled ? (ruleLinesMenuItem.hovered ? "#00f5d4" : "#eeeeee") : "#555555"
+                                font { pixelSize: 11; bold: false }
+                                color: ruleLinesMenuItem.enabled ? (ruleLinesMenuItem.hovered ? "#38BDF8" : "#F4F4F5") : "#71717A"
                                 horizontalAlignment: Text.AlignLeft
                                 verticalAlignment: Text.AlignVCenter
                             }
                             background: Rectangle {
                                 implicitWidth: 150
-                                implicitHeight: 32
-                                color: ruleLinesMenuItem.hovered ? "#2a3540" : "transparent"
-                                border.color: ruleLinesMenuItem.hovered ? "#00f5d4" : "transparent"
-                                border.width: 1
+                                implicitHeight: 22
+                                color: ruleLinesMenuItem.hovered ? "#3F3F46" : "transparent"
+                                border.color: ruleLinesMenuItem.hovered ? "transparent" : "transparent"
+                                border.width: 0
                                 radius: 4
                             }
 
@@ -3096,17 +3096,17 @@ FocusScope {
 
                             contentItem: Text {
                                 text: vcaTargetsMenuItem.text
-                                font { pixelSize: 11; bold: true }
-                                color: vcaTargetsMenuItem.enabled ? (vcaTargetsMenuItem.hovered ? "#00f5d4" : "#eeeeee") : "#555555"
+                                font { pixelSize: 11; bold: false }
+                                color: vcaTargetsMenuItem.enabled ? (vcaTargetsMenuItem.hovered ? "#38BDF8" : "#F4F4F5") : "#71717A"
                                 horizontalAlignment: Text.AlignLeft
                                 verticalAlignment: Text.AlignVCenter
                             }
                             background: Rectangle {
                                 implicitWidth: 150
-                                implicitHeight: 32
-                                color: vcaTargetsMenuItem.hovered ? "#2a3540" : "transparent"
-                                border.color: vcaTargetsMenuItem.hovered ? "#00f5d4" : "transparent"
-                                border.width: 1
+                                implicitHeight: 22
+                                color: vcaTargetsMenuItem.hovered ? "#3F3F46" : "transparent"
+                                border.color: vcaTargetsMenuItem.hovered ? "transparent" : "transparent"
+                                border.width: 0
                                 radius: 4
                             }
 
@@ -3136,8 +3136,8 @@ FocusScope {
 
                         background: Rectangle {
                             implicitWidth: 180
-                            color: "#151d24"
-                            border.color: "#ff7a00"
+                            color: "#111114"
+                            border.color: "#16FFFFFF"
                             border.width: 1
                             radius: 6
                         }
@@ -3148,17 +3148,17 @@ FocusScope {
                             leftPadding: 12
                             contentItem: Text {
                                 text: watchXumoItem.text
-                                font { pixelSize: 11; bold: true }
-                                color: watchXumoItem.hovered ? "#00f5d4" : "#eeeeee"
+                                font { pixelSize: 11; bold: false }
+                                color: watchXumoItem.hovered ? "#38BDF8" : "#F4F4F5"
                                 horizontalAlignment: Text.AlignLeft
                                 verticalAlignment: Text.AlignVCenter
                             }
                             background: Rectangle {
                                 implicitWidth: 160
-                                implicitHeight: 32
-                                color: watchXumoItem.hovered ? "#2a3540" : "transparent"
-                                border.color: watchXumoItem.hovered ? "#00f5d4" : "transparent"
-                                border.width: 1
+                                implicitHeight: 22
+                                color: watchXumoItem.hovered ? "#3F3F46" : "transparent"
+                                border.color: watchXumoItem.hovered ? "transparent" : "transparent"
+                                border.width: 0
                                 radius: 4
                             }
                             onTriggered: {
@@ -3176,17 +3176,17 @@ FocusScope {
                             leftPadding: 12
                             contentItem: Text {
                                 text: watchYouTubeItem.text
-                                font { pixelSize: 11; bold: true }
-                                color: watchYouTubeItem.enabled ? (watchYouTubeItem.hovered ? "#00f5d4" : "#eeeeee") : "#555555"
+                                font { pixelSize: 11; bold: false }
+                                color: watchYouTubeItem.enabled ? (watchYouTubeItem.hovered ? "#38BDF8" : "#F4F4F5") : "#71717A"
                                 horizontalAlignment: Text.AlignLeft
                                 verticalAlignment: Text.AlignVCenter
                             }
                             background: Rectangle {
                                 implicitWidth: 180
-                                implicitHeight: 32
-                                color: watchYouTubeItem.hovered && watchYouTubeItem.enabled ? "#2a3540" : "transparent"
-                                border.color: watchYouTubeItem.hovered && watchYouTubeItem.enabled ? "#00f5d4" : "transparent"
-                                border.width: 1
+                                implicitHeight: 22
+                                color: watchYouTubeItem.hovered && watchYouTubeItem.enabled ? "#3F3F46" : "transparent"
+                                border.color: watchYouTubeItem.hovered && watchYouTubeItem.enabled ? "transparent" : "transparent"
+                                border.width: 0
                                 radius: 4
                             }
                             onTriggered: {
@@ -3212,8 +3212,8 @@ FocusScope {
                         
                         background: Rectangle {
                             implicitWidth: 160
-                            color: "#151d24"
-                            border.color: "#ff7a00"
+                            color: "#111114"
+                            border.color: "#16FFFFFF"
                             border.width: 1
                             radius: 6
                         }
@@ -3230,9 +3230,9 @@ FocusScope {
                                     text: streamAutoItem.text
                                     font {
                                         pixelSize: 11
-                                        bold: true
+                                        bold: false
                                     }
-                                    color: streamAutoItem.hovered ? "#00f5d4" : (viewport.streamMode === 0 ? "#00f5d4" : "#eeeeee")
+                                    color: streamAutoItem.hovered ? "#38BDF8" : (viewport.streamMode === 0 ? "#38BDF8" : "#F4F4F5")
                                     horizontalAlignment: Text.AlignLeft
                                     verticalAlignment: Text.AlignVCenter
                                 }
@@ -3241,9 +3241,9 @@ FocusScope {
                                     visible: viewport.streamMode === 0
                                     font {
                                         pixelSize: 11
-                                        bold: true
+                                        bold: false
                                     }
-                                    color: "#00f5d4"
+                                    color: "#38BDF8"
                                     horizontalAlignment: Text.AlignRight
                                     verticalAlignment: Text.AlignVCenter
                                     rightPadding: 8
@@ -3252,10 +3252,10 @@ FocusScope {
                             
                             background: Rectangle {
                                 implicitWidth: 150
-                                implicitHeight: 32
-                                color: streamAutoItem.hovered ? "#2a3540" : "transparent"
-                                border.color: streamAutoItem.hovered ? "#00f5d4" : "transparent"
-                                border.width: 1
+                                implicitHeight: 22
+                                color: streamAutoItem.hovered ? "#3F3F46" : "transparent"
+                                border.color: streamAutoItem.hovered ? "transparent" : "transparent"
+                                border.width: 0
                                 radius: 4
                             }
                             
@@ -3274,9 +3274,9 @@ FocusScope {
                                     text: streamMainItem.text
                                     font {
                                         pixelSize: 11
-                                        bold: true
+                                        bold: false
                                     }
-                                    color: streamMainItem.hovered ? "#00f5d4" : (viewport.streamMode === 1 ? "#00f5d4" : "#eeeeee")
+                                    color: streamMainItem.hovered ? "#38BDF8" : (viewport.streamMode === 1 ? "#38BDF8" : "#F4F4F5")
                                     horizontalAlignment: Text.AlignLeft
                                     verticalAlignment: Text.AlignVCenter
                                 }
@@ -3285,9 +3285,9 @@ FocusScope {
                                     visible: viewport.streamMode === 1
                                     font {
                                         pixelSize: 11
-                                        bold: true
+                                        bold: false
                                     }
-                                    color: "#00f5d4"
+                                    color: "#38BDF8"
                                     horizontalAlignment: Text.AlignRight
                                     verticalAlignment: Text.AlignVCenter
                                     rightPadding: 8
@@ -3296,10 +3296,10 @@ FocusScope {
                             
                             background: Rectangle {
                                 implicitWidth: 150
-                                implicitHeight: 32
-                                color: streamMainItem.hovered ? "#2a3540" : "transparent"
-                                border.color: streamMainItem.hovered ? "#00f5d4" : "transparent"
-                                border.width: 1
+                                implicitHeight: 22
+                                color: streamMainItem.hovered ? "#3F3F46" : "transparent"
+                                border.color: streamMainItem.hovered ? "transparent" : "transparent"
+                                border.width: 0
                                 radius: 4
                             }
                             
@@ -3318,9 +3318,9 @@ FocusScope {
                                     text: streamSubItem.text
                                     font {
                                         pixelSize: 11
-                                        bold: true
+                                        bold: false
                                     }
-                                    color: streamSubItem.hovered ? "#00f5d4" : (viewport.streamMode === 2 ? "#00f5d4" : "#eeeeee")
+                                    color: streamSubItem.hovered ? "#38BDF8" : (viewport.streamMode === 2 ? "#38BDF8" : "#F4F4F5")
                                     horizontalAlignment: Text.AlignLeft
                                     verticalAlignment: Text.AlignVCenter
                                 }
@@ -3329,9 +3329,9 @@ FocusScope {
                                     visible: viewport.streamMode === 2
                                     font {
                                         pixelSize: 11
-                                        bold: true
+                                        bold: false
                                     }
-                                    color: "#00f5d4"
+                                    color: "#38BDF8"
                                     horizontalAlignment: Text.AlignRight
                                     verticalAlignment: Text.AlignVCenter
                                     rightPadding: 8
@@ -3340,10 +3340,10 @@ FocusScope {
                             
                             background: Rectangle {
                                 implicitWidth: 150
-                                implicitHeight: 32
-                                color: streamSubItem.hovered ? "#2a3540" : "transparent"
-                                border.color: streamSubItem.hovered ? "#00f5d4" : "transparent"
-                                border.width: 1
+                                implicitHeight: 22
+                                color: streamSubItem.hovered ? "#3F3F46" : "transparent"
+                                border.color: streamSubItem.hovered ? "transparent" : "transparent"
+                                border.width: 0
                                 radius: 4
                             }
                             
@@ -3364,9 +3364,9 @@ FocusScope {
                                     text: streamThirdItem.text
                                     font {
                                         pixelSize: 11
-                                        bold: true
+                                        bold: false
                                     }
-                                    color: streamThirdItem.enabled ? (streamThirdItem.hovered ? "#00f5d4" : (viewport.streamMode === 3 ? "#00f5d4" : "#eeeeee")) : "#555555"
+                                    color: streamThirdItem.enabled ? (streamThirdItem.hovered ? "#38BDF8" : (viewport.streamMode === 3 ? "#38BDF8" : "#F4F4F5")) : "#71717A"
                                     horizontalAlignment: Text.AlignLeft
                                     verticalAlignment: Text.AlignVCenter
                                 }
@@ -3375,9 +3375,9 @@ FocusScope {
                                     visible: viewport.streamMode === 3
                                     font {
                                         pixelSize: 11
-                                        bold: true
+                                        bold: false
                                     }
-                                    color: "#00f5d4"
+                                    color: "#38BDF8"
                                     horizontalAlignment: Text.AlignRight
                                     verticalAlignment: Text.AlignVCenter
                                     rightPadding: 8
@@ -3386,10 +3386,10 @@ FocusScope {
 
                             background: Rectangle {
                                 implicitWidth: 150
-                                implicitHeight: 32
-                                color: streamThirdItem.hovered ? "#2a3540" : "transparent"
-                                border.color: streamThirdItem.hovered ? "#00f5d4" : "transparent"
-                                border.width: 1
+                                implicitHeight: 22
+                                color: streamThirdItem.hovered ? "#3F3F46" : "transparent"
+                                border.color: streamThirdItem.hovered ? "transparent" : "transparent"
+                                border.width: 0
                                 radius: 4
                             }
 

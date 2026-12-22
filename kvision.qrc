@@ -48,6 +48,8 @@
         <file alias="Compact/CheckBox.qml">src/imports/CCTV_Viewer/Themes/Compact/CheckBox.qml</file>
         <file alias="Compact/SelectableLabel.qml">src/imports/CCTV_Viewer/Themes/Compact/SelectableLabel.qml</file>
         <file alias="Compact/ToolTip.qml">src/imports/CCTV_Viewer/Themes/Compact/ToolTip.qml</file>
+        <file alias="Compact/Menu.qml">src/imports/CCTV_Viewer/Themes/Compact/Menu.qml</file>
+        <file alias="Compact/MenuItem.qml">src/imports/CCTV_Viewer/Themes/Compact/MenuItem.qml</file>
         <file>images/github.svg</file>
         <file>src/NvrSettingsPanel.qml</file>
         <file>src/CameraToolsPanel.qml</file>

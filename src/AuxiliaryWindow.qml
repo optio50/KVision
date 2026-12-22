@@ -711,8 +711,8 @@ Window {
                                     bottomPadding: 5
                                     background: Rectangle {
                                         implicitWidth: 180
-                                        color: "#151d24"
-                                        border.color: "#ff9e00"
+                                        color: "#111114"
+                                        border.color: "#16FFFFFF"
                                         border.width: 1
                                         radius: 6
                                     }
@@ -733,15 +733,15 @@ Window {
                                             contentItem: Text {
                                                 text: groupLayoutItem.text
                                                 font.pixelSize: 11
-                                                font.bold: true
-                                                color: groupLayoutItem.isActive ? "#121214" : (groupLayoutItem.hovered ? "#00f5d4" : "#eeeeee")
+                                                font.bold: false
+                                                color: (groupLayoutItem.isActive || groupLayoutItem.hovered) ? "#38BDF8" : "#F4F4F5"
                                                 horizontalAlignment: Text.AlignLeft
                                                 verticalAlignment: Text.AlignVCenter
                                             }
                                             background: Rectangle {
                                                 implicitWidth: 160
-                                                implicitHeight: 32
-                                                color: groupLayoutItem.isActive ? "#00f5d4" : (groupLayoutItem.hovered ? "#2a3540" : "transparent")
+                                                implicitHeight: 22
+                                                color: (groupLayoutItem.isActive || groupLayoutItem.hovered) ? "#3F3F46" : "transparent"
                                                 radius: 4
                                             }
                                         }
