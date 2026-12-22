@@ -1353,6 +1353,38 @@ Window {
         playAtTime(today, target - today.getTime());
     }
 
+    // Same clock time today, when that moment has already been recorded.
+    // The visible span ends at the current time, so the right side is not future.
+    function goToToday() {
+        var nowMs = Date.now()
+        var today = new Date(nowMs)
+        today.setHours(0, 0, 0, 0)
+        var origin = today.getTime()
+        var leadMs = 120000
+        if (typeof rootWindow !== "undefined" && rootWindow.generalSettings)
+            leadMs = Math.max(0, rootWindow.generalSettings.playbackOffsetSeconds) * 1000
+        var latest = nowMs - Math.max(leadMs, 1000)
+        if (latest < origin)
+            latest = origin
+
+        var viewMs = zoomHours * 3600000
+        var nowOff = nowMs - origin
+        var viewStart = panOffsetMs
+        if (viewStart + viewMs > nowOff)
+            viewStart = nowOff - viewMs
+
+        var playMs = origin + currentPlayheadMs
+        if (playMs > latest || playMs < origin + viewStart || playMs > origin + viewStart + viewMs)
+            playMs = latest
+        if (playMs < origin)
+            playMs = origin
+
+        currentDate = today
+        panOffsetMs = viewStart
+        searchRecordingsForDate(currentDate)
+        playAtTime(today, playMs - origin)
+    }
+
     function fetchMonthAvailability(y, m) {
         prefetchActiveCameras();
     }
@@ -3774,14 +3806,7 @@ Window {
                                     return "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='" + colorStr + "' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><rect x='3' y='4' width='18' height='18' rx='2' ry='2'></rect><line x1='16' y1='2' x2='16' y2='6'></line><line x1='8' y1='2' x2='8' y2='6'></line><line x1='3' y1='10' x2='21' y2='10'></line><circle cx='12' cy='16' r='2' fill='" + colorStr + "'></circle></svg>"
                                 }
                                 isSmall: true
-                                onClicked: {
-                                    var d = new Date()
-                                    d.setHours(0, 0, 0, 0)
-                                    var timeOfDay = currentPlayheadMs
-                                    currentDate = d
-                                    searchRecordingsForDate(currentDate)
-                                    playAtTime(currentDate, timeOfDay)
-                                }
+                                onClicked: goToToday()
                                 ToolTip.delay: Compact.toolTipDelay
                                 ToolTip.timeout: Compact.toolTipTimeout
                                 ToolTip.visible: hovered
