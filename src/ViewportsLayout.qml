@@ -876,6 +876,37 @@ FocusScope {
         return false;
     }
 
+    // Another filled cell in this layout, so a patrol step would leave the camera on screen.
+    function hasAnotherMaximizedCamera() {
+        if (d.fullScreenIndex < 0 || !model)
+            return false;
+        var count = model.count;
+        var start = d.fullScreenIndex;
+        for (var step = 1; step < count; ++step) {
+            var idx = (start + step) % count;
+            if (idx < 0)
+                idx += count;
+            var item = model.get(idx);
+            if (!item || item.visible !== ViewportsLayoutItem.Visible)
+                continue;
+            if (String(item.url || "") === "")
+                continue;
+            return true;
+        }
+        return false;
+    }
+
+    // Watch TV and a recording stay on the camera the wheel would not leave on its own.
+    // A recording still accepts the wheel. The patrol waits so it does not close that recording.
+    function cameraCycleBlocked() {
+        if (d.fullScreenIndex < 0)
+            return false;
+        if (tvIndex >= 0 && d.fullScreenIndex === tvIndex)
+            return true;
+        var p = playerPool.activePlayersMap[d.fullScreenIndex];
+        return !!(p && p.isQuickPlayback);
+    }
+
     readonly property alias fullScreenIndex: d.fullScreenIndex
     readonly property alias focusIndex: d.focusIndex
     readonly property alias activeFocusIndex: d.activeFocusIndex

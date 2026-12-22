@@ -312,6 +312,9 @@ Layouts allow you to organize the arrangement of cameras on the screen. From the
 ### Cycling a group
 Type the same name in the **Group** box on at least two layouts. **Cycle view** on one of them turns the cycle on for the whole group. Each layout has its own seconds box. The shortest wait is 5 seconds, and a new layout starts at 15. Changing one layout's seconds leaves the others as they are. A layout that joins a group takes that group's Cycle switch and starts with that group's wait. Its seconds can be changed afterwards. The countdown uses real seconds. A drag, a held PTZ button, or aiming the camera pauses the remaining wait. The group's button on the toolbar opens a menu, and its **Cycle** row stops and starts that wait.
 
+### Cycling one camera
+While one camera fills the layout, the top bar shows **Cycle** and a seconds box. It starts at 5 seconds. The shortest wait is 5. Turning **Cycle** on waits that long, then shows the next camera in that layout. That is the same step as the mouse wheel. Empty cells are skipped, and the camera stays full. Scrolling still moves one camera at a time. A drag, a held PTZ button, or aiming the camera pauses the remaining wait. Typing in the seconds box pauses it too. Watch TV on that tile holds the wait. A recording open on that tile holds it, so the recording stays up. Leaving the single camera hides **Cycle** and stops the wait. Opening one camera again continues if **Cycle** was left on. The group's Cycle, which changes whole layouts, is separate.
+
 ### Top Bar Buttons (Top Tool Bar)
 The top sliding toolbar provides a comprehensive set of navigation and application control buttons:
 1. **Close Window (Red ✕ Button)**: Closes the active window. To prevent accidental clicks, it intercepts the closing event and prompts you with a dialog box to confirm exiting the application.

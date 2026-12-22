@@ -71,6 +71,7 @@
         <file>src/LayoutBackupDialog.qml</file>
         <file>src/SetupCheckList.qml</file>
         <file>src/HelpMark.qml</file>
+        <file>src/CameraCycleControl.qml</file>
         <file>src/PlaybackWindow.qml</file>
         <file>src/SmartSearchWindow.qml</file>
         <file>images/play.svg</file>

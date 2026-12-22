@@ -1929,6 +1929,20 @@ ApplicationWindow {
     property int savedLayoutIndex: -1
     // Startup moves the stack before the saved layout is applied. Those moves are not saved.
     property bool layoutIndexReady: false
+    // The layout on screen. The camera Cycle control reads its maximized cell from here.
+    readonly property var shownLayout: {
+        if (!layoutIndexReady)
+            return null;
+        var count = layoutRepeater.count;
+        var index = stackLayout.currentIndex;
+        if (count < 1 || index < 0 || index >= count)
+            return null;
+        try {
+            return layoutRepeater.itemAt(index);
+        } catch (e) {
+            return null;
+        }
+    }
     // The layout the user put on the extra window. A layout pass can report the first layout
     // afterwards; that report is not the choice and is not written.
     property int auxiliaryChosenIndex: -1
@@ -2856,6 +2870,21 @@ ApplicationWindow {
                             rootWindow.showScratchGrid(gridSize, gridSize);
                         }
                     }
+                }
+
+                Rectangle {
+                    width: 1
+                    height: rootWindow.toolbarPx(20)
+                    color: "#2a3540"
+                    Layout.alignment: Qt.AlignVCenter
+                    visible: cameraCycleControl.visible
+                }
+
+                CameraCycleControl {
+                    id: cameraCycleControl
+                    layoutItem: rootWindow.shownLayout
+                    reorderHold: rootWindow.layoutReorderHold
+                    barScale: rootWindow.toolbarScale
                 }
 
                 Button {
