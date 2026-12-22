@@ -3550,67 +3550,6 @@ Window {
                                         }
                                     }
                                 }
-                                     // Discrete Camera Info Badge (matching LIVE mode design)
-                                Rectangle {
-                                    id: cameraInfoBadge
-                                    anchors {
-                                        top: parent.top
-                                        left: parent.left
-                                        margins: 6
-                                    }
-                                    z: 15
-                                    visible: modelData !== null
-                                    
-                                    color: "#66121214"
-                                    border {
-                                        color: (index === selectedPlayerIndex) ? "#00f5d4" : "#ff7a00"
-                                        width: 1
-                                    }
-                                    radius: 4
-                                    
-                                    implicitWidth: cameraInfoContent.implicitWidth + 12
-                                    implicitHeight: cameraInfoContent.implicitHeight + 6
-                                    
-                                    RowLayout {
-                                        id: cameraInfoContent
-                                        anchors.centerIn: parent
-                                        spacing: 6
-                                        
-                                        Rectangle {
-                                            width: 6
-                                            height: 6
-                                            radius: 3
-                                            color: (index === selectedPlayerIndex) ? "#00f5d4" : "#8898a6"
-                                        }
-                                        
-                                        Text {
-                                            text: modelData ? (modelData.cameraName + " (" + modelData.recorderName + " CH " + (modelData.channelId < 10 ? "0" + modelData.channelId : modelData.channelId) + ")") : ""
-                                            color: (index === selectedPlayerIndex) ? "#00f5d4" : "#eeeeee"
-                                            font {
-                                                pixelSize: 8
-                                                bold: true
-                                            }
-                                        }
-                                        
-                                        Rectangle {
-                                            width: 1
-                                            height: 7
-                                            color: (index === selectedPlayerIndex) ? "#4400f5d4" : "#448898a6"
-                                            Layout.alignment: Qt.AlignVCenter
-                                        }
-                                        
-                                        Text {
-                                            text: (playerItem ? playerItem.fps : 0) + " FPS | HikSDK"
-                                            color: "#eeeeee"
-                                            font {
-                                                pixelSize: 8
-                                                bold: true
-                                            }
-                                        }
-                                    }
-                                }
-
-
                                 // Dynamic bottom-left green recording timestamp badge (styled like camera name but green and larger)
                                 Rectangle {
                                     id: timestampBadge
