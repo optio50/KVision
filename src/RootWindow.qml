@@ -2691,47 +2691,6 @@ ApplicationWindow {
             RowLayout {
                 spacing: rootWindow.toolbarPx(4)
 
-                Switch {
-                    id: lockGridSwitch
-                    checked: generalSettings.lockGridSize
-
-                    Layout.preferredHeight: rootWindow.toolbarPx(28)
-                    Layout.alignment: Qt.AlignVCenter
-
-                    indicator: Rectangle {
-                        implicitWidth: rootWindow.toolbarPx(36)
-                        implicitHeight: rootWindow.toolbarPx(18)
-                        x: lockGridSwitch.leftPadding
-                        y: parent.height / 2 - height / 2
-                        radius: rootWindow.toolbarPx(9)
-                        color: lockGridSwitch.checked ? "#ff7a00" : "#1c242c"
-                        border.color: lockGridSwitch.checked ? "#ff9e00" : "#2a3540"
-                        border.width: 1
-
-                        Rectangle {
-                            x: lockGridSwitch.checked ? parent.width - width - 2 : 2
-                            y: 2
-                            width: rootWindow.toolbarPx(14)
-                            height: rootWindow.toolbarPx(14)
-                            radius: rootWindow.toolbarPx(7)
-                            color: "white"
-
-                            Behavior on x {
-                                NumberAnimation { duration: 150 }
-                            }
-                        }
-                    }
-
-                    onCheckedChanged: {
-                        generalSettings.lockGridSize = checked;
-                    }
-
-                    ToolTip.delay: Compact.toolTipDelay
-                    ToolTip.timeout: Compact.toolTipTimeout
-                    ToolTip.visible: lockGridSwitch.hovered
-                    ToolTip.text: qsTr("LNG_00212")
-                }
-
                 Button {
                     id: silenceSoundsButton
                     text: qsTr("Mute")

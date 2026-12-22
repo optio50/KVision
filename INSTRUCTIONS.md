@@ -41,7 +41,7 @@ This section describes the meaning of all graphical icons and buttons used in th
 * {ICON:instructions} **Instructions**: Opens this user manual and technical assistance window.
 * {ICON:stats} **Stats**: Toggles the sliding system statistics panel (CPU, RAM, GPU, Net).
 * **Recorder status**: Green when the last recorder check was clean, red when a recorder reported a problem. Opens the NVR Status window. Shown while recorder monitoring is on and at least one recorder is saved.
-* {ICON:lock} **Grid Lock**: Disables grid division adjustments to protect your active layout.
+* {ICON:lock} **Grid Lock**: On an extra window. Disables grid division adjustments to protect the layout that window is showing.
 * {ICON:hamburger} **More Options**: Opens the sliding toolbox for advanced division sizes, ratios, and cell merging.
 
 ### Viewport Overlays (Cameras)
@@ -325,9 +325,8 @@ The top sliding toolbar provides a comprehensive set of navigation and applicati
 7. **INSTRUCTIONS**: Opens this manual window (the yellow book button).
 8. **📊 STATS Switch**: Toggle switch to slide out the System Statistics monitoring panel from the left screen edge.
 9. **Recorder status**: A round button, green when the last check was clean (tooltip *NVR status: OK*) and red when a recorder reported a problem (tooltip *NVR errors detected!*). It is shown while recorder monitoring is on and at least one recorder is saved. Clicking it opens **NVR Status**. Each row shows the recorder, OK or ERROR, the time of the last check, and the problem. **Check now** runs the check again. A login this window already saw rejected is tried once more from that button. The five-minute check does not send that password again. The first check runs a few seconds after KVision opens, then about every five minutes. Live pictures use a separate connection, so a camera can stay on screen while this check fails. When a status read fails, KVision drops that login and tries once more. A camera with one or two channels that still fails stays off the red button. A recorder with more channels still turns it red. **Offline** on a row stops video, detection, logging and this check for that recorder's cameras until you untick it. What is checked is chosen under **Settings > NVR**.
-10. **Grid Lock Switch (Padlock)**: Switch that, when turned ON (highlighted in bright orange), disables grid resizing in Layout and grid tools and in Settings, protecting your active camera layout from accidental changes.
-11. **More Options (Hamburger Menu with three lines)**: Button opening the sliding `Layout & Grid Tools` toolbox for advanced grid tuning, geometry adjustments, and debugging options (detailed below). Grid size, including 1x1 through 4x4 and the larger sizes, is set there and in Settings. An extra window still has 1x1 through 4x4 for the layout it is showing.
-12. **Preset/View Buttons**: Buttons on the right side of the toolbar for the layouts whose Toolbar tick is on. They follow the order of the Presets list. Clicking a button switches to that layout. The active view highlights in bright light-turquoise.
+10. **More Options (Hamburger Menu with three lines)**: Button opening the sliding `Layout & Grid Tools` toolbox for advanced grid tuning, geometry adjustments, and debugging options (detailed below). Grid size, including 1x1 through 4x4 and the larger sizes, is set there and in Settings. An extra window still has 1x1 through 4x4 for the layout it is showing.
+11. **Preset/View Buttons**: Buttons on the right side of the toolbar for the layouts whose Toolbar tick is on. They follow the order of the Presets list. Clicking a button switches to that layout. The active view highlights in bright light-turquoise.
 
 ### Advanced Grid Customization & Ratios (Layout & Grid Tools)
 Opening the Hamburger (More Options) menu brings up the layout toolbox. One line under the title names the cell grid the layout on screen is derived from, such as 18×18 or 6×6. Joined tiles do not change that number. The window stops at Merge Highlighted Cells. To use the controls:
