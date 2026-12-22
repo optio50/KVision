@@ -2,7 +2,6 @@ import QtQuick 2.11
 import QtQuick.Window 2.15
 import QtQuick.Layouts 1.11
 import QtQuick.Controls 2.4
-import Qt.labs.settings 1.0
 import CCTV_Viewer.Core 1.0
 import CCTV_Viewer.Themes 1.0
 import CCTV_Viewer.Utils 1.0
@@ -20,13 +19,6 @@ Window {
     color: "#0f151b"
     x: rootWindow.x + (rootWindow.width - width) / 2
     y: rootWindow.y + (rootWindow.height - height) / 2
-
-    Settings {
-        id: sideBarSettings
-        fileName: Context.config.fileName
-        category: "SideBar"
-        property string windowDivision
-    }
 
     ColumnLayout {
             id: page1Layout
@@ -132,7 +124,7 @@ Window {
                     ToolTip.delay: Compact.toolTipDelay
                     ToolTip.timeout: Compact.toolTipTimeout
                     ToolTip.visible: hovered
-                    ToolTip.text: qsTr("Add an empty layout. Type its name, then pick a grid or a hero.")
+                    ToolTip.text: qsTr("Add an empty layout. Type its name, then type a size or pick a hero.")
                 }
             }
 
@@ -196,153 +188,79 @@ Window {
                     }
                     HelpMark {
                         anchors.verticalCenter: parent.verticalCenter
-                        tip: qsTr("Click a square to use that grid. Hold a square down, or focus it and press F2, to type a different size such as 2x3. Enter keeps that size on the square. Escape cancels. The squares wait while this pane is locked, while a tile is full screen, or while grid size is locked.")
+                        tip: qsTr("Type columns x rows and press Enter. Each side is 1 to 99, such as 6x6, 2x3, or 18x18. Enter applies that size to the open layout. A smaller size drops cells past it. The box waits while this pane is locked, while a tile is full screen, or while grid size is locked.")
                     }
                 }
 
-                    GridLayout {
-                    enabled: toolsUnlockSwitch.checked && !(Utils.currentLayout() && Utils.currentLayout().fullScreenIndex >= 0)
-                    columns: 3
+                ColumnLayout {
                     anchors.fill: parent
-                    rowSpacing: 8
-                    columnSpacing: 8
+                    spacing: 8
 
-                    ListModel {
-                        id: divisionModel
-
-                        ListElement { size: "1x1" }
-                        ListElement { size: "2x2" }
-                        ListElement { size: "3x3" }
-                        ListElement { size: "4x4" }
-                        ListElement { size: "5x5" }
-                        ListElement { size: "6x6" }
-                        ListElement { size: "6x5" }
-                        ListElement { size: "7x7" }
-                        ListElement { size: "8x8" }
-                        ListElement { size: "9x9" }
-                        ListElement { size: "10x10" }
-                        ListElement { size: "15x15" }
-                        ListElement { size: "18x18" }
-
-                        Component.onCompleted: {
-                            fromJSValue(sideBarSettings.windowDivision);
-                            divisionModel.dataChanged.connect(() => {
-                                sideBarSettings.windowDivision = JSON.stringify(toJSValue());
-                            });
+                    TextField {
+                        id: divisionField
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: 36
+                        enabled: toolsUnlockSwitch.checked
+                               && !generalSettings.lockGridSize
+                               && !(Utils.currentLayout() && Utils.currentLayout().fullScreenIndex >= 0)
+                        selectByMouse: true
+                        placeholderText: qsTr("6x6")
+                        horizontalAlignment: TextInput.AlignHCenter
+                        color: divisionField.enabled ? "white" : "#555555"
+                        font.pixelSize: 13
+                        opacity: divisionField.enabled ? 1.0 : 0.4
+                        background: Rectangle {
+                            color: "#0f151b"
+                            radius: 4
+                            border.color: divisionField.activeFocus ? "#ff7a00" : "#2a3540"
+                            border.width: 1
+                        }
+                        property string shownSize: {
+                            var layout = Utils.currentModel();
+                            if (!layout || !layout.size || layout.size.width < 1 || layout.size.height < 1)
+                                return "";
+                            return layout.size.width + qsTr("LNG_00295") + layout.size.height;
+                        }
+                        onShownSizeChanged: {
+                            if (!activeFocus)
+                                text = shownSize;
+                        }
+                        Component.onCompleted: text = shownSize
+                        onEditingFinished: applyTypedSize()
+                        Keys.onEscapePressed: {
+                            event.accepted = true;
+                            text = shownSize;
+                            focus = false;
                         }
 
-                        function fromJSValue(model) {
-                            var arr;
-                            try {
-                                if (!model.isEmpty()) {
-                                    arr = JSON.parse(model);
-                                }
-                            } catch(err) {
-                                Utils.log_error(qsTr("LNG_00219"));
-                            }
-
-                            if (arr instanceof Array) {
-                                for (var i = 0; i < arr.length; ++i) {
-                                    divisionModel.set(i, arr[i]);
-                                }
-                            }
-                        }
-
-                        function toJSValue() {
-                            var arr = [];
-                            for (var i = 0; i < divisionModel.count; ++i) {
-                                arr[i] = divisionModel.get(i);
-                            }
-                            return arr;
-                        }
-                    }
-
-                    Repeater {
-                        model: divisionModel
-                        delegate: Item {
-                            id: divisionItem
-                            implicitWidth: 100
-                            implicitHeight: 36
-                            Layout.fillWidth: true
-
-                            Keys.onEscapePressed: {
-                                event.accepted = divisionTextField.visible;
-                                divisionTextField.cancel();
-                            }
-                            Keys.onPressed: {
-                                if (event.key === Qt.Key_F2) {
-                                    divisionTextField.edit();
-                                }
-                            }
-
-                             Button {
-                                id: gridCellBtn
-                                text: size
-                                highlighted: Utils.currentModel() && Utils.currentModel().size === str2size(size)
-                                enabled: !generalSettings.lockGridSize
-                                anchors.fill: parent
-                                onClicked: {
-                                    if (Utils.currentModel()) {
-                                        Utils.currentModel().size = str2size(size);
-                                    }
-                                }
-                                onPressAndHold: divisionTextField.edit()
-
-                                background: Rectangle {
-                                    color: gridCellBtn.pressed ? "#cc121214" : (gridCellBtn.highlighted ? "#ff7a00" : (gridCellBtn.hovered ? "#3a4550" : "#1c242c"))
-                                    radius: 6
-                                    border.color: gridCellBtn.highlighted ? "#ff9e00" : (gridCellBtn.hovered ? "#8898a6" : "#2a3540")
-                                    border.width: 1
-                                    opacity: gridCellBtn.enabled ? 1.0 : 0.4
-                                }
-                                contentItem: Text {
-                                    text: gridCellBtn.text
-                                    color: gridCellBtn.enabled ? (gridCellBtn.highlighted ? "#ffffff" : (gridCellBtn.hovered ? "#ffffff" : "#a0aec0")) : "#555555"
-                                    font.bold: gridCellBtn.highlighted
-                                    font.pixelSize: 11
-                                    horizontalAlignment: Text.AlignHCenter
-                                    verticalAlignment: Text.AlignVCenter
-                                }
-
-                                ToolTip.delay: Compact.toolTipDelay
-                                ToolTip.timeout: Compact.toolTipTimeout
-                                ToolTip.visible: hovered
-                                ToolTip.text: qsTr("Click to use this grid. Hold to type a different size, such as 2x3.")
-                            }
-
-                            TextField {
-                                id: divisionTextField
-                                visible: false
-                                anchors.fill: parent
-                                horizontalAlignment: TextInput.AlignHCenter
-                                selectByMouse: true
-                                onEditingFinished: {
-                                    visible = false;
-                                    if(str2size(text)) {
-                                        size = text;
-                                    }
-                                }
-
-                                function edit() {
-                                    text = size;
-                                    visible = true;
-                                    forceActiveFocus();
-                                }
-                                function cancel() {
-                                    text = size;
-                                    visible = false;
-                                }
-                            }
-
-                            function str2size(str) {
-                                var separatorTr = qsTr("LNG_00295");
-                                var regexp = new RegExp("^[1-9][0-9]?[x%1][1-9][0-9]?$".arg(separatorTr));
-                                if (regexp.test(str)) {
-                                    var size = str.split(new RegExp("[x%1]".arg(separatorTr)));
-                                    return Qt.size(size[0], size[1]);
-                                }
+                        function str2size(str) {
+                            var separatorTr = qsTr("LNG_00295").toLowerCase();
+                            var extra = (separatorTr.length === 1 && separatorTr !== "x") ? separatorTr : "";
+                            var typed = String(str).replace(/\s+/g, "").toLowerCase();
+                            var regexp = new RegExp("^[1-9][0-9]?[x%1][1-9][0-9]?$".arg(extra));
+                            if (!regexp.test(typed))
                                 return null;
+                            var parts = typed.split(new RegExp("[x%1]".arg(extra)));
+                            if (parts.length !== 2)
+                                return null;
+                            return Qt.size(parseInt(parts[0], 10), parseInt(parts[1], 10));
+                        }
+
+                        function applyTypedSize() {
+                            var next = str2size(text);
+                            var layout = Utils.currentModel();
+                            var wall = Utils.currentLayout();
+                            var blocked = !toolsUnlockSwitch.checked
+                                    || generalSettings.lockGridSize
+                                    || (wall && wall.fullScreenIndex >= 0);
+                            if (blocked || !layout || !next) {
+                                text = shownSize;
+                                return;
                             }
+                            text = next.width + qsTr("LNG_00295") + next.height;
+                            if (layout.size && layout.size.width === next.width && layout.size.height === next.height)
+                                return;
+                            layout.size = next;
                         }
                     }
                 }
@@ -368,7 +286,7 @@ Window {
                     }
                     HelpMark {
                         anchors.verticalCenter: parent.verticalCenter
-                        tip: qsTr("Each cell is 16:9. A span twice as wide as it is tall is 32:9. A 4:3 picture is force-fit into a 16:9 cell. The shape is saved on the layout that is open. Cells past the new size are dropped. These wait while this pane is locked, while a tile is full screen, or while grid size is locked.")
+                        tip: qsTr("Cyan is a 16:9 cell. Orange is a span twice as wide as it is tall, which is 32:9. A 4:3 picture is force-fit into a 16:9 cell. On the orange selected button the picture uses dark, white, and cream so the shape still shows. The shape is saved on the layout that is open. Cells past the new size are dropped. These wait while this pane is locked, while a tile is full screen, or while grid size is locked.")
                     }
                 }
 
@@ -383,11 +301,17 @@ Window {
                         model: rootWindow.heroIds
                         delegate: Button {
                             id: heroToolBtn
+                            readonly property var spec: rootWindow.heroSpec(modelData)
+                            readonly property color glyphLarge: !enabled ? "#555555" : (highlighted ? "#111114" : "#00f5d4")
+                            readonly property color glyphPano: !enabled ? "#555555" : (highlighted ? "#ffffff" : "#ff7a00")
+                            readonly property color glyphSmall: !enabled ? "#3a4550" : (highlighted ? "#ffd8a8" : "#8898a6")
                             text: modelData
                             enabled: !generalSettings.lockGridSize
                             highlighted: rootWindow.heroMatches(modelData)
                             Layout.fillWidth: true
-                            Layout.preferredHeight: 36
+                            Layout.minimumWidth: 0
+                            Layout.preferredHeight: 56
+                            padding: 4
                             onClicked: {
                                 if (generalSettings.lockGridSize)
                                     return;
@@ -400,13 +324,36 @@ Window {
                                 border.width: 1
                                 opacity: heroToolBtn.enabled ? 1.0 : 0.4
                             }
-                            contentItem: Text {
-                                text: heroToolBtn.text
-                                color: heroToolBtn.enabled ? (heroToolBtn.highlighted ? "#ffffff" : (heroToolBtn.hovered ? "#ffffff" : "#a0aec0")) : "#555555"
-                                font.bold: heroToolBtn.highlighted
-                                font.pixelSize: 11
-                                horizontalAlignment: Text.AlignHCenter
-                                verticalAlignment: Text.AlignVCenter
+                            contentItem: Item {
+                                implicitWidth: Math.max(heroGlyph.width, heroName.implicitWidth)
+                                implicitHeight: heroGlyph.height + heroName.implicitHeight + 2
+                                HeroIcon {
+                                    id: heroGlyph
+                                    anchors.horizontalCenter: parent.horizontalCenter
+                                    anchors.top: parent.top
+                                    width: 48
+                                    height: 27
+                                    columns: heroToolBtn.spec ? heroToolBtn.spec.c : 1
+                                    rows: heroToolBtn.spec ? heroToolBtn.spec.r : 1
+                                    slots: heroToolBtn.spec ? heroToolBtn.spec.slots : []
+                                    heroColor: heroToolBtn.glyphLarge
+                                    panoColor: heroToolBtn.glyphPano
+                                    cellColor: heroToolBtn.glyphSmall
+                                }
+                                Text {
+                                    id: heroName
+                                    anchors.top: heroGlyph.bottom
+                                    anchors.topMargin: 2
+                                    anchors.left: parent.left
+                                    anchors.right: parent.right
+                                    text: heroToolBtn.text
+                                    color: heroToolBtn.enabled ? (heroToolBtn.highlighted ? "#ffffff" : (heroToolBtn.hovered ? "#ffffff" : "#a0aec0")) : "#555555"
+                                    font.bold: heroToolBtn.highlighted
+                                    font.pixelSize: 11
+                                    horizontalAlignment: Text.AlignHCenter
+                                    verticalAlignment: Text.AlignVCenter
+                                    elide: Text.ElideRight
+                                }
                             }
                         }
                     }

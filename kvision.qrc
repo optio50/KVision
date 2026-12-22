@@ -15,6 +15,7 @@
         <file>src/InstructionsWindow.qml</file>
         <file>src/ViewportSettingsDialog.qml</file>
         <file>src/ToolsWindow.qml</file>
+        <file>src/HeroIcon.qml</file>
         <file>src/Player.qml</file>
         <file>src/ViewportsLayout.qml</file>
         <file>src/SideBar.qml</file>
