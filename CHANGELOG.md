@@ -5,6 +5,7 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Changed
+* **Right-click Playback starts one hour before now.** The play icon on the tile starts half an hour before the current time. The saved start offset is unchanged.
 * **Routine console notes stay quiet without --verbose.** The SDK IPv6 bind line, a standalone camera's recording search, and a stream read timeout print only with `--verbose`. Hardware decode and the archive picture path still print. A refused login still prints.
 
 ## [3.13.0] - 22 Dec 2026

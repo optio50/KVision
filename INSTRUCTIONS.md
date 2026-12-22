@@ -46,7 +46,7 @@ This section describes the meaning of all graphical icons and buttons used in th
 
 ### Viewport Overlays (Cameras)
 * {ICON:snapshot} **Snapshot**: On a live Hikvision tile, asks that camera for its own snapshot. A recorder channel asks the camera behind it. Quick playback saves the picture on screen.
-* {ICON:play} **Camera Archive**: Launches the timeline playback window for this camera (15 minutes backward).
+* {ICON:play} **Camera Archive**: Opens this camera's recordings. The timeline shows the half hour ending now, and playback starts half an hour before the current time.
 * {ICON:quick_play} **Quick Playback (Miniplayer)**: Initiates an in-viewport archive playback of the last 30 minutes, allowing you to quickly review recent footage directly in the camera tile without leaving Live view.
 * {ICON:grid_1x1} **Try 1:1**: Displays the video stream in its original, native resolution without stretching.
 * {ICON:zoom_in} **Interactive Zoom**: Toggles click-and-drag magnification for a selected marquee region.
@@ -283,7 +283,7 @@ The main window of the program displays the live feed:
 ### Viewport Overlay Buttons
 In the bottom-right corner of each camera tile/viewport, a control panel with five functional icons is displayed when hovering the mouse cursor over it (depending on UI preferences). A camera that supports them also shows a **microphone** button (hold it to talk through the camera's speaker; right-click it for the speaker volume, which is saved on the camera) and a **PTZ** button that opens the pan/tilt/zoom pad with presets:
 1. **Camera Icon (Snapshot)**: On a live Hikvision tile, asks that camera for its own snapshot. A channel on a recorder asks the camera behind that channel. Quick playback saves the picture on screen, and so does a camera that does not answer. A successful save flashes the camera icon orange (`#ff7a00`) for 1 second.
-2. **Play Icon (Archive)**: Opens this camera's recordings. The timeline shows the half hour ending at the current time.
+2. **Play Icon (Archive)**: Opens this camera's recordings. The timeline shows the half hour ending at the current time, and playback starts half an hour before the current time.
 3. **Circular Arrow Icon (Quick Playback / Miniplayer)**: Activates a quick in-viewport playback of camera archive recordings from the last 30 minutes directly inside the camera tile without leaving the live grid or launching the full archive window.
    * **Control Panel**: When active, a sliding control panel appears at the bottom of the viewport containing:
      * **Play/Pause**: Pauses or resumes the playback stream.
@@ -361,8 +361,7 @@ Sliding out from the left edge of the Live View screen, this panel monitors the 
 Available by clicking the clock/play icon next to a specific camera or recorder. It allows for simultaneous viewing of archived recordings from multiple Hikvision cameras in full time synchronization.
 
 ### Timeline & Controls:
-* **Quick Start (15 minutes back)**: When opening the archive from the live view, the player automatically starts from a moment falling **exactly 15 minutes before the current system time** (instead of starting at midnight). This allows for immediate viewing of an event that just occurred.
-* **Opening from a camera**: Right-click **Playback** shows the 24 hours ending now. The same clock time yesterday is at the left, and the current time is at the right. The play icon on the tile shows the half hour ending now. Another way of opening the archive uses the timeline length saved in Settings.
+* **Opening from a camera**: Right-click **Playback** shows the 24 hours ending now, from the same clock time yesterday to the current time, and playback starts one hour before the current time. The play icon on the tile shows the half hour ending now, and playback starts half an hour before the current time. Another way of opening the archive uses the timeline length and the start offset saved in Settings.
 * **Navigation**: The timeline can be scrolled left and right by dragging it with the left mouse button.
 * **Zoom (Scaling)**: You can smoothly change the timeline scale with the mouse scroll wheel (or Zoom buttons) – from viewing the entire day down to a precise 10-minute precision view.
 * **Quick Zoom Shortcuts**: The bottom control bar features dedicated circular icon buttons to instantly scale the timeline view:
@@ -534,7 +533,7 @@ Right-click a camera tile to open its menu. Some entries show only when they app
 
 * **Replace camera / Add camera**: put a different camera on this tile (see Section 3).
 * **Remove camera**, **Swap viewports**, **Stream selection** (Auto, MAIN only, SUB only), and **Snapshot**.
-* **Playback**: opens this camera's archive with the 24 hours ending now on the timeline. The same clock time yesterday is at the left, and the current time is at the right.
+* **Playback**: opens this camera's archive with the 24 hours ending now on the timeline. The same clock time yesterday is at the left, and the current time is at the right. Playback starts one hour before the current time.
 * **Open camera web UI**: opens the camera's own web page in your browser (the browser can be chosen in Settings > General > Web browser).
 * **Detection frame**: turns the frame and label on or off for this camera only. It works only when the detection frame is switched on in Settings > Detection.
 * **Detection sound**: plays the sound chosen in Settings > Detection on this camera. It starts off. The sound plays when the report would draw a frame, and it still plays when that frame is off. The same camera waits 10 seconds before it plays again.

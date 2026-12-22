@@ -29,6 +29,9 @@ Window {
     readonly property real currentPlayheadMs: playheadTimeMs - currentDate.getTime()
     // Set by the button that opened this window. 0 keeps the saved timeline length.
     property real initialTimelineHours: 0
+    // Seconds before now for the playhead when a camera button opened this window.
+    // 0 keeps the saved start offset.
+    property int initialPlayheadLeadSeconds: 0
     property real zoomHours: initialTimelineHours > 0 ? initialTimelineHours : ((typeof rootWindow !== "undefined" && rootWindow.generalSettings) ? rootWindow.generalSettings.playbackTimelineHours : 2)
     property real panOffsetMs: 0
     property bool isPlaying: false
@@ -964,7 +967,8 @@ Window {
         if (typeof rootWindow !== "undefined" && rootWindow.generalSettings) {
             offsetSeconds = rootWindow.generalSettings.playbackOffsetSeconds
         }
-        var targetTime = initialStartMs > 0 ? new Date(initialStartMs) : new Date(now.getTime() - offsetSeconds * 1000)
+        var leadSeconds = initialPlayheadLeadSeconds > 0 ? initialPlayheadLeadSeconds : offsetSeconds
+        var targetTime = initialStartMs > 0 ? new Date(initialStartMs) : new Date(now.getTime() - leadSeconds * 1000)
         var dStart = new Date(targetTime)
         dStart.setHours(0, 0, 0, 0)
         currentDate = dStart
@@ -1267,12 +1271,17 @@ Window {
                         maxEndTime = segments[sIdx].endTime;
                     }
                 }
-                if (maxEndTime > 0) {
+                var targetTimeMs = 0;
+                if (initialPlayheadLeadSeconds > 0) {
+                    targetTimeMs = Date.now() - initialPlayheadLeadSeconds * 1000;
+                } else if (maxEndTime > 0) {
                     var offsetSeconds = 120;
                     if (typeof rootWindow !== "undefined" && rootWindow.generalSettings) {
                         offsetSeconds = rootWindow.generalSettings.playbackOffsetSeconds;
                     }
-                    var targetTimeMs = maxEndTime - offsetSeconds * 1000;
+                    targetTimeMs = maxEndTime - offsetSeconds * 1000;
+                }
+                if (targetTimeMs > 0) {
                     
                     var targetDate = new Date(targetTimeMs);
                     var dStart = new Date(targetDate);
@@ -1803,6 +1812,18 @@ Window {
         var now = new Date()
         panOffsetMs = (now.getTime() - currentDate.getTime()) - hours * 3600000
         timeline.requestPaint()
+    }
+
+    // Playhead sits this many seconds before the current time. The visible span
+    // is chosen separately, so a 24-hour window can start one hour back.
+    function placePlayheadBeforeNow(leadSeconds) {
+        if (!(leadSeconds > 0))
+            return
+        var playMs = Date.now() - leadSeconds * 1000
+        var day = new Date(playMs)
+        day.setHours(0, 0, 0, 0)
+        currentDate = day
+        playAtTime(day, playMs - day.getTime())
     }
 
     function zoomToLast(hours) {

@@ -1696,18 +1696,27 @@ ApplicationWindow {
         Context.startAuxiliaryProcess();
     }
 
-    function openPlaybackWindow(recInfo, channelId, cameraName, startMs, frameW, frameH, timelineHours) {
+    function openPlaybackWindow(recInfo, channelId, cameraName, startMs, frameW, frameH, timelineHours, playheadLeadSeconds) {
         var at = startMs > 0 ? startMs : 0;
         var oneCamera = !!(recInfo && channelId > 0);
         var hours = timelineHours > 0 ? timelineHours : 0;
+        var lead = playheadLeadSeconds > 0 ? playheadLeadSeconds : 0;
         if (playbackWindowLoader.active) {
             if (playbackWindowLoader.item) {
-                if (hours > 0)
-                    playbackWindowLoader.item.focusTimeline(hours);
                 if (at > 0) {
+                    if (hours > 0)
+                        playbackWindowLoader.item.focusTimeline(hours);
                     // Already open: show the camera at that moment in the window as it is.
                     playbackWindowLoader.item.openCameraAt(recInfo, { "channelId": channelId, "name": cameraName }, at);
                 } else {
+                    if (lead > 0) {
+                        playbackWindowLoader.item.initialPlayheadLeadSeconds = lead;
+                        playbackWindowLoader.item.placePlayheadBeforeNow(lead);
+                    }
+                    if (hours > 0)
+                        playbackWindowLoader.item.focusTimeline(hours);
+                    if (lead > 0 || hours > 0)
+                        playbackWindowLoader.item.searchRecordingsForDate(playbackWindowLoader.item.currentDate);
                     playbackWindowLoader.item.recorderInfo = recInfo;
                     playbackWindowLoader.item.channelId = channelId;
                     playbackWindowLoader.item.cameraName = cameraName;
@@ -1721,7 +1730,8 @@ ApplicationWindow {
                 "channelId": channelId,
                 "cameraName": cameraName,
                 "initialStartMs": at,
-                "initialTimelineHours": hours
+                "initialTimelineHours": hours,
+                "initialPlayheadLeadSeconds": lead
             };
             if (oneCamera) {
                 // Right-click Playback (and the tile's playback button): fit this camera, and
