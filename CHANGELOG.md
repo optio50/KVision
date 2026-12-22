@@ -5,6 +5,7 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Changed
+* **The archive time can be dragged.** The green date and time starts at the lower left of the picture. Drag it to another spot on that picture.
 * **The archive picture has no name badge.** The light blue channel name and the FPS line are gone from the top left. The green time at the bottom left stays.
 * **The 1 hour and 8 hour buttons play from the middle of that span.** The 24 hour button shows the calendar day and plays from its middle, or from the middle of the hours already passed when midday is still ahead.
 * **Right-click Playback starts one hour before now.** The play icon on the tile starts half an hour before the current time. The saved start offset is unchanged.

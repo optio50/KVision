@@ -3550,28 +3550,65 @@ Window {
                                         }
                                     }
                                 }
-                                // Dynamic bottom-left green recording timestamp badge (styled like camera name but green and larger)
+                                // Green recording time. Starts at the lower left and can be dragged.
                                 Rectangle {
                                     id: timestampBadge
-                                    anchors {
-                                        left: parent.left
-                                        bottom: parent.bottom
-                                        leftMargin: 6
-                                        bottomMargin: bottomOverlap + 6
-                                    }
-                                    z: 15
+                                    z: 30
                                     visible: modelData !== null
-                                    
+                                    width: timestampText.implicitWidth + 12
+                                    height: timestampText.implicitHeight + 6
+                                    x: 6
+                                    y: 6
+
+                                    property bool userMoved: false
+                                    property real placeXFrac: 0
+                                    property real placeYFrac: 1
+
+                                    function maxX() {
+                                        return Math.max(0, (parent ? parent.width : 0) - width)
+                                    }
+                                    function maxY() {
+                                        var limit = (parent ? parent.height : 0) - height - tileContainer.bottomOverlap
+                                        return Math.max(0, limit)
+                                    }
+                                    function park() {
+                                        if (!parent || timeBoxDrag.drag.active)
+                                            return
+                                        if (!userMoved) {
+                                            x = Math.min(6, maxX())
+                                            y = Math.max(0, Math.min(maxY(), parent.height - height - tileContainer.bottomOverlap - 6))
+                                        } else {
+                                            x = Math.max(0, Math.min(placeXFrac * maxX(), maxX()))
+                                            y = Math.max(0, Math.min(placeYFrac * maxY(), maxY()))
+                                        }
+                                    }
+                                    function remember() {
+                                        var mx = Math.max(1, maxX())
+                                        var my = Math.max(1, maxY())
+                                        placeXFrac = Math.max(0, Math.min(1, x / mx))
+                                        placeYFrac = Math.max(0, Math.min(1, y / my))
+                                    }
+
+                                    Component.onCompleted: park()
+                                    onWidthChanged: park()
+                                    onHeightChanged: park()
+                                    Connections {
+                                        target: tileContent
+                                        function onWidthChanged() { timestampBadge.park() }
+                                        function onHeightChanged() { timestampBadge.park() }
+                                    }
+                                    Connections {
+                                        target: tileContainer
+                                        function onBottomOverlapChanged() { timestampBadge.park() }
+                                    }
+
                                     color: "#aa121214"
                                     border {
                                         color: (index === selectedPlayerIndex) ? "#00ff66" : "#8800dd00"
                                         width: 1
                                     }
                                     radius: 4
-                                    
-                                    implicitWidth: timestampText.implicitWidth + 12
-                                    implicitHeight: timestampText.implicitHeight + 6
-                                    
+
                                     Text {
                                         id: timestampText
                                         anchors.centerIn: parent
@@ -3583,6 +3620,28 @@ Window {
                                         font {
                                             pixelSize: 11
                                             bold: true
+                                        }
+                                    }
+
+                                    MouseArea {
+                                        id: timeBoxDrag
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        preventStealing: true
+                                        cursorShape: drag.active ? Qt.ClosedHandCursor : Qt.OpenHandCursor
+                                        drag.target: timestampBadge
+                                        drag.axis: Drag.XAndYAxis
+                                        drag.minimumX: 0
+                                        drag.minimumY: 0
+                                        drag.maximumX: timestampBadge.maxX()
+                                        drag.maximumY: timestampBadge.maxY()
+                                        drag.onActiveChanged: {
+                                            if (drag.active)
+                                                timestampBadge.userMoved = true
+                                        }
+                                        onReleased: {
+                                            if (timestampBadge.userMoved)
+                                                timestampBadge.remember()
                                         }
                                     }
                                 }
