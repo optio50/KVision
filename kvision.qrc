@@ -75,6 +75,7 @@
         <file>src/HelpMark.qml</file>
         <file>src/CameraCycleControl.qml</file>
         <file>src/PlaybackWindow.qml</file>
+        <file>src/ArchiveLivePip.qml</file>
         <file>src/SmartSearchWindow.qml</file>
         <file>images/play.svg</file>
         <file>images/pause.svg</file>

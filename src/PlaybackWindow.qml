@@ -3588,6 +3588,13 @@ Window {
                 }
             }
 
+            ArchiveLivePip {
+                id: livePip
+                z: 220
+                x: corner === 0 ? (parent.width - width - 12) : 12
+                y: 12
+            }
+
             Rectangle {
                 id: bottomPanel
                 anchors.left: parent.left
