@@ -1666,10 +1666,6 @@ ApplicationWindow {
         return false;
     }
 
-    function openPlaybackWindowEmpty() {
-        openPlaybackWindow(null, -1, "");
-    }
-
     // Bumped when Camera Tools sets a camera's picture stream, so that window redraws its marks.
     property int tileStreamRev: 0
 
@@ -2429,42 +2425,6 @@ ApplicationWindow {
                 ToolTip.timeout: Compact.toolTipTimeout
                 ToolTip.visible: newWindowButton.hovered
                 ToolTip.text: qsTr("LNG_00014")
-            }
-
-            Button {
-                id: archiveButton
-                Layout.preferredWidth: rootWindow.toolbarPx(30)
-                Layout.preferredHeight: rootWindow.toolbarPx(30)
-                Layout.alignment: Qt.AlignVCenter
-
-                contentItem: Image {
-                    anchors.centerIn: parent
-                    width: rootWindow.toolbarPx(16)
-                    height: rootWindow.toolbarPx(16)
-                    sourceSize.width: rootWindow.toolbarPx(16)
-                    sourceSize.height: rootWindow.toolbarPx(16)
-                    fillMode: Image.PreserveAspectFit
-                    source: {
-                        var colorStr = archiveButton.hovered ? "%2300ffd8" : "%2300f5d4";
-                        return "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='" + colorStr + "' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'><ellipse cx='12' cy='5' rx='9' ry='3'></ellipse><path d='M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5'></path><path d='M3 12c0 1.66 4 3 9 3s9-1.34 9-3'></path></svg>";
-                    }
-                }
-
-                background: Rectangle {
-                    color: archiveButton.pressed ? "#cc121214" : (archiveButton.hovered ? "#3a4550" : "#1c242c")
-                    radius: rootWindow.toolbarPx(15)
-                    border.color: archiveButton.hovered ? "#00f5d4" : "#2a3540"
-                    border.width: 1
-                }
-
-                onClicked: {
-                    rootWindow.openPlaybackWindowEmpty();
-                }
-
-                ToolTip.delay: Compact.toolTipDelay
-                ToolTip.timeout: Compact.toolTipTimeout
-                ToolTip.visible: archiveButton.hovered
-                ToolTip.text: qsTr("LNG_00217")
             }
 
             Button {

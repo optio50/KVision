@@ -8,6 +8,7 @@ All notable changes to this project will be documented in this file.
 * **A maximized camera can step on a timer.** While one camera fills the layout, the top bar shows Cycle and a seconds box. It starts at 5 seconds. The shortest wait is 5. Cycle waits, then shows the next camera in that layout, the same step as the mouse wheel. A drag, a held PTZ button, or aiming pauses the remaining wait. Watch TV and an open recording hold the wait. The layout Cycle that changes whole layouts is unchanged.
 
 ### Changed
+* **The empty archive button leaves the main bar.** A camera still opens its recordings from the tile or the right-click menu.
 * **The 1x1 to 4x4 buttons leave the main bar.** Layout and grid tools, Settings, and an extra window still set the size of the layout that is open.
 * **A group menu can turn Cycle on, and Pause is its own row.** Cycle writes the group's rotate switch. Pause holds the layout on screen. The Settings checkbox still changes the same switch.
 * **Menus open at once, with short rows and no dim over the wall.** A menu has no fade and no dark overlay. The rows are shorter. The right-click menu, a group menu, and the auxiliary layout menu use the same rows. Qt still opens each menu in its own window.
