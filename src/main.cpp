@@ -87,6 +87,7 @@ int qmlRegisterSingletonInstance(const char *uri, int versionMajor, int versionM
 #include "detectionsoundplayer.h"
 #include "hikvisioneventlogger.h"
 #include "hikvisionbackup.h"
+#include "consolequiet.h"
 #include "hikvisioncamerainfo.h"
 #include "hikvisionrecordingspan.h"
 #include "webbrowser.h"
@@ -349,6 +350,7 @@ int main(int argc, char *argv[])
         return runHeadlessEvents(argc, argv);
 
     qInstallMessageHandler(customMessageHandler);
+    installConsoleQuiet();
     setKvisionFfmpegVerboseProbe([]() { return Context::enableLogs(); });
     installKvisionFfmpegLog();
 #if QT_VERSION >= QT_VERSION_CHECK(5, 14, 0)

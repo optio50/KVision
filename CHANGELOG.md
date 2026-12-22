@@ -4,6 +4,9 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Changed
+* **Routine console notes stay quiet without --verbose.** The SDK IPv6 bind line, a standalone camera's recording search, and a stream read timeout print only with `--verbose`. Hardware decode and the archive picture path still print. A refused login still prints.
+
 ## [3.13.0] - 22 Dec 2026
 
 ### Added

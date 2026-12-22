@@ -163,6 +163,7 @@ endif()
 
 set(PROJ_FILES
     src/main.cpp
+    src/consolequiet.cpp src/consolequiet.h
     src/ffmpeglog.cpp src/ffmpeglog.h
     src/tvguidecatalog.cpp src/tvguidecatalog.h
     src/youtubechannels.cpp src/youtubechannels.h
@@ -338,6 +339,7 @@ if(NOT ANDROID)
             src/tests/pausedpicture_tests.cpp
             src/tests/hwdecode_tests.cpp
             src/tests/streamgate_tests.cpp
+            src/tests/consolequiet_tests.cpp
             src/tests/vaapi_handoff_tests.cpp
             src/tests/linkage_switch_tests.cpp
             src/tests/overlay_trend_tests.cpp
