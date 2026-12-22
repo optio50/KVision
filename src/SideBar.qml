@@ -345,6 +345,17 @@ FocusScope {
 
     property var changelogData: [
         {
+            version: "v3.13.0",
+            date: "22 Dec 2026",
+            changes: [
+                qsTr("Layout and grid tools has hero shapes, a typed size, and a grid button."),
+                qsTr("The manual fills the Settings page. Lock, the empty archive button, and the 1x1 to 4x4 buttons leave the main bar."),
+                qsTr("A maximized camera can step to the next one. A covered camera shows one picture in four."),
+                qsTr("The archive shows a small live view. Right-click Playback shows the past 24 hours, and the tile play icon shows the past half hour."),
+                qsTr("A layout tries one login before the rest of its cameras connect.")
+            ]
+        },
+        {
             version: "v3.12.0",
             date: "14 Dec 2026",
             changes: [
