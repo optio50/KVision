@@ -2047,29 +2047,6 @@ ApplicationWindow {
         return JSON.stringify(models);
     }
 
-    function showScratchGrid(columns, rows) {
-        if (!scratchLayout) {
-            scratchLayout = layoutsCollectionModel.append();
-            scratchLayout.visible = false;
-            scratchLayout.name = "";
-            scratchLayout.size = Qt.size(columns, rows);
-        } else if (scratchLayout.size.width !== columns || scratchLayout.size.height !== rows) {
-            scratchLayout.size = Qt.size(columns, rows);
-        }
-        var index = -1;
-        for (var i = 0; i < layoutsCollectionModel.count; ++i) {
-            if (layoutsCollectionModel.get(i) === scratchLayout) {
-                index = i;
-                break;
-            }
-        }
-        if (index < 0) return;
-        if (stackLayout.currentIndex !== index) {
-            savedLayoutIndex = stackLayout.currentIndex;
-        }
-        stackLayout.currentIndex = index;
-    }
-
     ViewportsLayoutsCollectionModel {
         id: layoutsCollectionModel
 
@@ -2824,56 +2801,6 @@ ApplicationWindow {
                     ToolTip.timeout: Compact.toolTipTimeout
                     ToolTip.visible: silenceSoundsButton.hovered
                     ToolTip.text: qsTr("Turn every sound off. This is Disable audio entirely in Settings. Each camera keeps its own tick.")
-                }
-
-                Rectangle {
-                    width: 1
-                    height: rootWindow.toolbarPx(20)
-                    color: "#2a3540"
-                    Layout.alignment: Qt.AlignVCenter
-                }
-
-                Repeater {
-                    model: [1, 2, 3, 4]
-                    delegate: Button {
-                        id: gridBtn
-                        property int gridSize: modelData
-                        text: gridSize + "x" + gridSize
-                        enabled: !generalSettings.lockGridSize
-
-                        Layout.preferredWidth: rootWindow.toolbarPx(30)
-                        Layout.preferredHeight: rootWindow.toolbarPx(30)
-
-                        // Highlight if this is the current active size!
-                        property bool isActive: {
-                            return rootWindow.scratchLayout &&
-                                   stackLayout.currentIndex === layoutsCollectionModel.count - 1 &&
-                                   rootWindow.scratchLayout.size.width === gridSize &&
-                                   rootWindow.scratchLayout.size.height === gridSize;
-                        }
-
-                        contentItem: Text {
-                            text: gridBtn.text
-                            font.bold: true
-                            font.pixelSize: rootWindow.toolbarPx(10)
-                            color: gridBtn.enabled ? (gridBtn.isActive ? "white" : (gridBtn.hovered ? "#ffffff" : "#8898a6")) : "#555555"
-                            horizontalAlignment: Text.AlignHCenter
-                            verticalAlignment: Text.AlignVCenter
-                        }
-
-                        background: Rectangle {
-                            color: gridBtn.isActive ? "#ff7a00" : (gridBtn.pressed ? "#cc121214" : (gridBtn.hovered ? "#3a4550" : "#1c242c"))
-                            radius: rootWindow.toolbarPx(15)
-                            border.color: gridBtn.isActive ? "#ff9e00" : (gridBtn.hovered ? "#8898a6" : "#2a3540")
-                            border.width: 1
-                            opacity: gridBtn.enabled ? 1.0 : 0.4
-                        }
-
-                        onClicked: {
-                            if (generalSettings.lockGridSize) return;
-                            rootWindow.showScratchGrid(gridSize, gridSize);
-                        }
-                    }
                 }
 
                 Rectangle {
