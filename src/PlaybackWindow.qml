@@ -435,7 +435,7 @@ Window {
         try {
             var jsonStr = rootWindow.hikvisionRecordersJson;
             if (jsonStr) {
-                recordersList = Utils.sortRecordersForPicker(JSON.parse(jsonStr));
+                recordersList = Utils.sortRecordersForArchive(JSON.parse(jsonStr));
             }
         } catch (e) {
             console.log("Error parsing recorders in PlaybackWindow:", e);

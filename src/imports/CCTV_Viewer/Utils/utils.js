@@ -415,6 +415,40 @@ function sortRecordersForPicker(recs) {
     return standalone.concat(nvrs);
 }
 
+// Archive sidebar. Recorders first, then a camera that records on its own.
+// A pasted RTSP stream cannot record, so it is left out. The saved list is not changed.
+function sortRecordersForArchive(recs) {
+    var nvrs = [];
+    var standalone = [];
+    var src = recs || [];
+    for (var i = 0; i < src.length; ++i) {
+        var rec = src[i];
+        if (!rec)
+            continue;
+        if (rec.kind === "rtsp" || rec.streamUrl)
+            continue;
+        var copy = {};
+        for (var k in rec) {
+            if (Object.prototype.hasOwnProperty.call(rec, k))
+                copy[k] = rec[k];
+        }
+        copy.cameras = sortByChannel(rec.cameras || []);
+        if (isStandaloneRecorder(rec))
+            standalone.push(copy);
+        else
+            nvrs.push(copy);
+    }
+    function byRecorderName(a, b) {
+        var n = compareText(a.name || a.ip, b.name || b.ip);
+        if (n !== 0)
+            return n;
+        return compareText(a.ip, b.ip);
+    }
+    nvrs.sort(byRecorderName);
+    standalone.sort(byRecorderName);
+    return nvrs.concat(standalone);
+}
+
 // Four octets, or null when the text is not an IPv4 address.
 function ipv4Octets(text) {
     var parts = String(text || "").split(".");
