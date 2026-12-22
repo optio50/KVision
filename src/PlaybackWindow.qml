@@ -4810,7 +4810,9 @@ Window {
                     }
 
                     onClicked: {
-                        playbackWindow.topBarAutoCollapse = !playbackWindow.topBarAutoCollapse;
+                        var next = !rootWindow.viewSettings.showTopBarByDefault;
+                        rootWindow.viewSettings.showTopBarByDefault = next;
+                        Context.writeSetting("View", "showTopBarByDefault", next);
                     }
 
                     ToolTip.delay: Compact.toolTipDelay

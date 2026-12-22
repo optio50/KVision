@@ -16,6 +16,7 @@ All notable changes to this project will be documented in this file.
 * **Each layout in a group keeps its own cycle time.** The group still has one Cycle switch. One layout can stay up for 15 seconds and the next for 7. The shortest wait is still 5 seconds.
 
 ### Fixed
+* **Pin keeps the top bar down, and the tiles start below it.** The pin writes the saved setting. While it is on, the wall starts under the bar. An open group menu or the log menu keeps the bar from sliding away.
 * **Putting a layout back, and joining or splitting tiles, finishes promptly.** Each cell was rebuilding the whole wall. The wall now rebuilds once when that work is done.
 * **Replace on an older layout copy comes back.** Putting a smaller grid back told the view to remove rows that were already gone, and the window sat there. The 17 Dec copy of 14 Cams is an 18-by-17 grid.
 * **A layout stays up for the seconds it is set to.** The countdown was following how fast the window drew. A lighter layout finished early. Ten seconds now stays ten seconds.

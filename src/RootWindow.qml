@@ -27,6 +27,8 @@ ApplicationWindow {
     property string lastSavedModelsJson: ""
     property bool isSyncing: false
     property bool topBarAutoCollapse: !viewSettings.showTopBarByDefault
+    // Group menus live inside the layout repeater, so the bar counts how many are open.
+    property int toolbarGroupMenusOpen: 0
     // The auxiliary window is not scaled with the 4K screen, so its toolbar is drawn larger to stay easy to use.
     readonly property real toolbarScale: Context.isAuxiliary ? 1.5 : 1
     function toolbarPx(n) { return Math.round(n * rootWindow.toolbarScale) }
@@ -2193,7 +2195,7 @@ ApplicationWindow {
 
         // Slides down to y: -12 so that the top 12px (containing top rounded corners) is off-screen,
         // leaving only the bottom rounded corners visible at the top edge of the window.
-        y: (!rootWindow.topBarAutoCollapse || hoverArea.containsMouse || topToolBarMouseArea.containsMouse || keepVisibleTimer.running) ? -rootWindow.toolbarPx(12) : -height
+        y: (!rootWindow.topBarAutoCollapse || rootWindow.toolbarGroupMenusOpen > 0 || bgLogMenu.visible || hoverArea.containsMouse || topToolBarMouseArea.containsMouse || keepVisibleTimer.running) ? -rootWindow.toolbarPx(12) : -height
 
         Behavior on y {
             NumberAnimation {
@@ -2293,7 +2295,9 @@ ApplicationWindow {
                 }
 
                 onClicked: {
-                    rootWindow.topBarAutoCollapse = !rootWindow.topBarAutoCollapse;
+                    var next = !rootWindow.viewSettings.showTopBarByDefault;
+                    rootWindow.viewSettings.showTopBarByDefault = next;
+                    Context.writeSetting("View", "showTopBarByDefault", next);
                 }
 
                 ToolTip.delay: Compact.toolTipDelay
@@ -2999,7 +3003,11 @@ ApplicationWindow {
 
                             Menu {
                                 id: groupMenu
-                                onClosed: groupBtn.groupMenuClosedAt = Date.now()
+                                onOpened: rootWindow.toolbarGroupMenusOpen = rootWindow.toolbarGroupMenusOpen + 1
+                                onClosed: {
+                                    groupBtn.groupMenuClosedAt = Date.now();
+                                    rootWindow.toolbarGroupMenusOpen = Math.max(0, rootWindow.toolbarGroupMenusOpen - 1);
+                                }
                                 margins: 6
                                 topPadding: 5
                                 bottomPadding: 5
@@ -3330,7 +3338,12 @@ ApplicationWindow {
             id: stackLayout
 
             visible: false
-            anchors.fill: parent
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.bottom: parent.bottom
+            anchors.top: parent.top
+            // A pinned bar keeps its place. The tiles start at the bottom of the part that is on screen.
+            anchors.topMargin: rootWindow.topBarAutoCollapse ? 0 : (topToolBar.height - rootWindow.toolbarPx(12))
 
             onCurrentIndexChanged: {
                 if (!(rootWindow.layoutReorderHold || !rootWindow.layoutIndexReady || currentIndex < 0))
@@ -4824,6 +4837,8 @@ ApplicationWindow {
     // Click menu for the background logging icon: says what is wrong and offers a restart.
     Menu {
         id: bgLogMenu
+        onOpened: rootWindow.toolbarGroupMenusOpen = rootWindow.toolbarGroupMenusOpen + 1
+        onClosed: rootWindow.toolbarGroupMenusOpen = Math.max(0, rootWindow.toolbarGroupMenusOpen - 1)
         MenuItem {
             enabled: false
             text: HikvisionEventLogger.backgroundText !== "" ? HikvisionEventLogger.backgroundText : qsTr("Background logging: checking...")
