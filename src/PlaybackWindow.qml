@@ -3916,7 +3916,10 @@ Window {
                                 id: smartSearchBtn
                                 text: qsTr("Smart")
                                 isSmall: true
-                                onClicked: smartSearchWindow.openForCurrent()
+                                onClicked: {
+                                    if (typeof rootWindow !== "undefined" && rootWindow.openSmartSearchFromPlayback)
+                                        rootWindow.openSmartSearchFromPlayback(playbackWindow)
+                                }
                                 ToolTip.delay: Compact.toolTipDelay
                                 ToolTip.timeout: Compact.toolTipTimeout
                                 ToolTip.visible: hovered
@@ -5313,8 +5316,4 @@ Window {
         z: 99999
     }
 
-    SmartSearchWindow {
-        id: smartSearchWindow
-        playback: playbackWindow
-    }
 }

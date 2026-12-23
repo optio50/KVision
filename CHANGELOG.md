@@ -10,6 +10,16 @@ All notable changes to this project will be documented in this file.
 * **Enhance uses Upscayl.** A detection picture has Standard, High fidelity, and Fast. Standard is for everyday photos, High fidelity keeps more detail, and Fast is quicker. Each copy is kept until that window closes. Original and Enhanced switch without running Upscayl again. The camera's file is unchanged. The mouse wheel zooms the picture.
 
 ### Changed
+* **Smart search divides the recorders.** A horizontal line sits between each recorder in the camera list.
+* **Smart search pages a screen.** Page Up and Page Down move a window of results. The selected picture starts that screen.
+* **Smart search lists recorders first.** Pasted RTSP streams are left out. Recorders come first, then cameras that record on their own.
+* **Smart search keeps its note on the bottom edge.** A missing target stays in view. A scrollbar shows when the list is taller than the window.
+* **Smart search selects a result on one click.** Double-click plays it, five seconds before that moment. Page Up and Page Down move the selection.
+* **Smart search scrolls as one window.** The wheel and the scrollbar move the cameras and the pictures together. The wheel moves only as far as the wheel moved, and it stops when the wheel stops.
+* **Smart search calendar has Done.** Done keeps the start day and the end day and closes the calendar. Search uses those days.
+* **Smart search pictures fill the window.** After a search, the camera list stays a short strip and the pictures use the rest of the height, so a row is not clipped in a half-height pane.
+* **Smart search dates are a calendar.** Start and End open one window. The start month is on the left and the end month is on the right. Each month has arrows for the previous and next month. Months and weekdays are written in English. A day can be chosen when any recorder has video that day, so the recorder with the longer history sets how far back the calendar goes. The camera list fills the window until pictures come back.
+* **Smart search opens from the main toolbar.** A magnifying glass to the right of Recent detections opens it. Smart on the playback bar opens the same window and fills the camera and the day playback is on. Start and end begin as today and can cover up to seven days. Each recorder's cameras can be ticked, including cameras on more than one recorder, and the ticks are remembered. Pictures are newest first. A picture shows the date when the search covers more than one day. The target crop keeps a little more of the surrounding picture. A click still plays five seconds before that moment.
 * **A missing Upscayl says so on the picture.** Standard, High fidelity, and Fast stay available. Clicking one when Upscayl is not installed shows that on the picture. A missing model shows its own sentence.
 * **A camera with nowhere to record says so.** Opening playback on a standalone camera that has no SD card and no remote storage shows "No SD card or remote storage." and does not search for recordings. A camera that has a card or remote storage, and a recorder channel, are unchanged.
 * **The camera name on the timeline has no dark box.** The name stays at the left of the recording bar, and the bar shows through behind it.

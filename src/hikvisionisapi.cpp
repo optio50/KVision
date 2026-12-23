@@ -724,10 +724,7 @@ QRect smartTargetRect(const QImage &img, double x, double y, double w, double h)
     }
     const QRect crop(int(sx * img.width()), int(sy * img.height()),
                      qMax(1, int(sw * img.width())), qMax(1, int(sh * img.height())));
-    const QRect fitted = crop.intersected(img.rect());
-    if (fitted.width() < 8 || fitted.height() < 8)
-        return QRect();
-    return fitted;
+    return expandSmartTarget(img.rect(), crop);
 }
 
 bool writeSmartJpeg(const QImage &img, const QString &path)
@@ -788,10 +785,10 @@ QString kindLabel(const QString &kind)
 void HikvisionISAPI::searchSmartTargets(const QVariantMap &recorderInfo, const QVariantList &channels,
                                         const QDateTime &start, const QDateTime &end,
                                         bool human, bool vehicle, bool face, bool other,
-                                        bool line, bool intrusion, bool entrance, int token)
+                                        bool line, bool intrusion, bool entrance, int token, int keepFrom)
 {
     QPointer<HikvisionISAPI> self(this);
-    QThread *worker = QThread::create([self, recorderInfo, channels, start, end, human, vehicle, face, other, line, intrusion, entrance, token]() {
+    QThread *worker = QThread::create([self, recorderInfo, channels, start, end, human, vehicle, face, other, line, intrusion, entrance, token, keepFrom]() {
         QVariantList hits;
         QString note;
         const QString ip = recorderInfo.value(QStringLiteral("ip")).toString();
@@ -810,16 +807,19 @@ void HikvisionISAPI::searchSmartTargets(const QVariantMap &recorderInfo, const Q
         const QString dirPath = QDir::tempPath() + QStringLiteral("/kvision-smart-%1").arg(token);
         QDir().mkpath(dirPath);
         {
-            const QString keep = QStringLiteral("kvision-smart-%1").arg(token);
-            const QString previous = QStringLiteral("kvision-smart-%1").arg(qMax(0, token - 1));
             const QDir tempDir(QDir::tempPath());
             const QStringList old = tempDir.entryList({QStringLiteral("kvision-smart*")}, QDir::Dirs | QDir::NoDotAndDotDot);
             for (const QString &name : old) {
-                if (name == keep || name == previous)
+                if (smartSearchKeepsFolder(name, token, keepFrom))
                     continue;
                 QDir(tempDir.filePath(name)).removeRecursively();
             }
         }
+        bool capped = false;
+        const QString period = (start.toLocalTime().date().isValid()
+                                && start.toLocalTime().date() == end.toLocalTime().date())
+                ? QStringLiteral("this day")
+                : QStringLiteral("this time");
 
         auto cameraNameFor = [&](int channel) {
             for (const QVariant &item : channels) {
@@ -842,6 +842,7 @@ void HikvisionISAPI::searchSmartTargets(const QVariantMap &recorderInfo, const Q
             hit.insert(QStringLiteral("timeMs"), when.toMSecsSinceEpoch());
             hit.insert(QStringLiteral("kind"), kind);
             hit.insert(QStringLiteral("channelId"), channel);
+            hit.insert(QStringLiteral("recorderIp"), ip);
             hit.insert(QStringLiteral("cameraName"), shownName);
             hit.insert(QStringLiteral("detail"), detail);
             if (!fullImage.isEmpty())
@@ -1034,6 +1035,8 @@ void HikvisionISAPI::searchSmartTargets(const QVariantMap &recorderInfo, const Q
             std::sort(logged.begin(), logged.end(), [](const LoggedPic &a, const LoggedPic &b) {
                 return a.when > b.when;
             });
+            if (logged.size() > cap)
+                capped = true;
             int added = 0;
             for (const LoggedPic &row : logged) {
                 if (added >= cap)
@@ -1513,7 +1516,7 @@ void HikvisionISAPI::searchSmartTargets(const QVariantMap &recorderInfo, const Q
                      > b.toMap().value(QStringLiteral("timeMs")).toLongLong();
             });
             if (hits.isEmpty())
-                note = QStringLiteral("Smart-search pictures are not stored on this camera, and it has no event recordings for this day. KVision's Detection events may have the properly tagged event for the video timestamp.");
+                note = QStringLiteral("Smart-search pictures are not stored on this camera, and it has no event recordings for %1. KVision's Detection events may have the properly tagged event for the video timestamp.").arg(period);
             else
                 note = QStringLiteral("Smart-search pictures are not stored on this camera. %1 event recordings. Click one to play from that time. KVision's Detection events may have the properly tagged event for the video timestamp.").arg(hits.size());
         } else if (note.isEmpty()) {
@@ -1524,13 +1527,15 @@ void HikvisionISAPI::searchSmartTargets(const QVariantMap &recorderInfo, const Q
             }
             if (human && humans == 0)
                 note = hits.isEmpty()
-                    ? QStringLiteral("No human pictures for this day.")
-                    : QStringLiteral("No human pictures for this day. %1 other pictures are listed.").arg(hits.size());
+                    ? QStringLiteral("No human pictures for %1.").arg(period)
+                    : QStringLiteral("No human pictures for %1. %2 other pictures are listed.").arg(period).arg(hits.size());
             else if (hits.isEmpty())
-                note = QStringLiteral("No pictures for this day.");
+                note = QStringLiteral("No pictures for %1.").arg(period);
             else
                 note = QStringLiteral("%1 pictures. Click one to play from that time.").arg(hits.size());
         }
+        if (capped && !note.contains(QStringLiteral("newest pictures")))
+            note += QStringLiteral(" These are the newest pictures in the span.");
 
         postIfAlive(self, [token, hits, note](HikvisionISAPI *api) {
             emit api->smartSearchFinished(token, hits, note);

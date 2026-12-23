@@ -24,6 +24,7 @@
 
 #include <QDate>
 #include <QDateTime>
+#include <QRect>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -154,6 +155,45 @@ TEST(SmartSearch, StillFansOutWhenTheRecorderDoesNotSupportAllCameras)
     EXPECT_TRUE(smartSearchFansOut(SmartAsk::None));
     EXPECT_FALSE(smartSearchFansOut(SmartAsk::Answered));
     EXPECT_EQ(classifySmartHttp(200, QByteArray("Invalid Operation"), false), SmartAsk::Unsupported);
+}
+
+TEST(SmartSearch, CropKeepsAMarginAroundTheTarget)
+{
+    const QRect image(0, 0, 1000, 500);
+    const QRect box(100, 100, 100, 80);
+    const QRect grown = expandSmartTarget(image, box);
+    EXPECT_EQ(grown, QRect(50, 60, 200, 160));
+
+    const QRect edge = expandSmartTarget(image, QRect(0, 0, 100, 80));
+    EXPECT_EQ(edge.x(), 0);
+    EXPECT_EQ(edge.y(), 0);
+    EXPECT_EQ(edge.width(), 150);
+    EXPECT_EQ(edge.height(), 120);
+
+    EXPECT_FALSE(expandSmartTarget(image, QRect(0, 0, 4, 4)).isValid());
+}
+
+TEST(SmartSearch, SevenDaysKeepsMondayThroughSunday)
+{
+    const QDate monday(2026, 12, 14);
+    const QDate sunday(2026, 12, 20);
+    EXPECT_EQ(smartSearchStartDay(monday, sunday), monday);
+    EXPECT_FALSE(smartSearchSpanShortened(monday, sunday));
+
+    const QDate weekEarlier(2026, 12, 13);
+    EXPECT_EQ(smartSearchStartDay(weekEarlier, sunday), monday);
+    EXPECT_TRUE(smartSearchSpanShortened(weekEarlier, sunday));
+    EXPECT_EQ(smartSearchStartDay(sunday, weekEarlier), monday);
+}
+
+TEST(SmartSearch, ABatchKeepsEveryRecordersPictures)
+{
+    EXPECT_TRUE(smartSearchKeepsFolder(QStringLiteral("kvision-smart-5"), 6, 5));
+    EXPECT_TRUE(smartSearchKeepsFolder(QStringLiteral("kvision-smart-6"), 6, 5));
+    EXPECT_FALSE(smartSearchKeepsFolder(QStringLiteral("kvision-smart-4"), 6, 5));
+    EXPECT_TRUE(smartSearchKeepsFolder(QStringLiteral("kvision-smart-5"), 5, 0));
+    EXPECT_TRUE(smartSearchKeepsFolder(QStringLiteral("kvision-smart-4"), 5, 0));
+    EXPECT_FALSE(smartSearchKeepsFolder(QStringLiteral("kvision-smart-3"), 5, 0));
 }
 
 TEST(PictureEnhance, CropStaysInsideThePicture)

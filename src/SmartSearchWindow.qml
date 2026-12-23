@@ -1,119 +1,768 @@
-import QtQuick 2.11
+import QtQuick 2.15
 import QtQuick.Window 2.11
 import QtQuick.Controls 2.4
 import QtQuick.Layouts 1.11
+import CCTV_Viewer.Core 1.0
 import CCTV_Viewer.Hikvision 1.0
+import CCTV_Viewer.Utils 1.0
 
 Window {
     id: smartWindow
-    width: 760
-    height: 560
+    width: 860
+    height: 920
     title: qsTr("Smart search")
     color: "#10161c"
     flags: Qt.Window | Qt.WindowTitleHint | Qt.WindowCloseButtonHint | Qt.WindowMinimizeButtonHint
 
-    property var playback: null
-    property int token: 0
+    property int batchStart: 0
+    property int batchCount: 0
+    property int batchGot: 0
+    property int nextToken: 0
     property bool busy: false
+    property int selectedIndex: -1
     property string note: ""
     property var results: []
     property bool cropToTarget: true
+    property bool openedOnce: false
+    property bool resultsSpanDays: false
+    property bool spanShortened: false
+    property var checkedKeys: ({})
+    property var groups: []
+    property var jobs: []
+    property int jobIndex: 0
+    property var merged: []
+    property bool sawNewest: false
+    property bool sawStoredNote: false
+    property date startDay: new Date()
+    property date endDay: new Date()
+    property var rangeStart: null
+    property var rangeEnd: null
+    property string picking: "start"
+    property var monthFetching: ({})
+    property int calendarRev: 0
 
-    function openForCurrent() {
-        show()
-        raise()
-        requestActivate()
+    readonly property var monthAbbr: ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+    readonly property var monthNames: ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
+    readonly property var weekdayNames: ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"]
+
+    function today() {
+        var now = new Date();
+        return new Date(now.getFullYear(), now.getMonth(), now.getDate());
     }
 
-    property var searchRecorder: null
+    function formatDay(d) {
+        return d.getDate() + " " + monthAbbr[d.getMonth()] + " " + d.getFullYear();
+    }
 
-    function runSearch() {
-        var recorder = playback && playback.recorderForSearch ? playback.recorderForSearch() : null
-        if (!recorder || !recorder.ip) {
-            note = qsTr("Select a recorder or a camera in the list on the left.")
-            results = []
-            return
+    function shiftDay(d, delta) {
+        var n = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+        n.setDate(n.getDate() + delta);
+        return n;
+    }
+
+    // Same rule as smartSearchStartDay: seven inclusive calendar days.
+    function clampDays(start, end) {
+        var s = new Date(start.getFullYear(), start.getMonth(), start.getDate());
+        var e = new Date(end.getFullYear(), end.getMonth(), end.getDate());
+        if (e.getTime() < s.getTime()) {
+            var swap = s;
+            s = e;
+            e = swap;
         }
-        searchRecorder = recorder
-        if (!humanBox.checked && !vehicleBox.checked && !faceBox.checked && !otherBox.checked
-                && !lineBox.checked && !intrusionBox.checked && !entranceBox.checked) {
-            note = qsTr("Choose at least one: human, vehicle, face, other, or an event.")
-            return
+        var earliest = new Date(e.getFullYear(), e.getMonth(), e.getDate());
+        earliest.setDate(earliest.getDate() - 6);
+        var shortened = s.getTime() < earliest.getTime();
+        if (shortened)
+            s = earliest;
+        return { "start": s, "end": e, "shortened": shortened };
+    }
+
+    function sameDay(a, b) {
+        return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+    }
+
+    function reloadGroups() {
+        var list = [];
+        try {
+            var raw = (typeof rootWindow !== "undefined" && rootWindow) ? (rootWindow.hikvisionRecordersJson || "[]") : "[]";
+            list = JSON.parse(raw);
+        } catch (e) {
+            list = [];
         }
-        var day = new Date(playback.currentDate.getTime())
-        day.setHours(0, 0, 0, 0)
-        var end = new Date(day.getTime() + 86400000 - 1000)
-        var channels = []
-        var one = playback.selectedSmartCamera
-        if (one && one.ip === recorder.ip && one.channelId) {
-            channels.push({ channelId: one.channelId, name: one.name || "" })
-        } else {
-            var cams = recorder.cameras || []
-            for (var c = 0; c < cams.length; ++c) {
-                if (!cams[c] || !cams[c].channelId)
-                    continue
-                channels.push({
-                    channelId: cams[c].channelId,
-                    name: cams[c].customName || cams[c].name || ""
-                })
+        // Pasted RTSP streams have no recorder search. Recorders first, then a camera on its own.
+        list = Utils.sortRecordersForArchive(list);
+        var built = [];
+        for (var i = 0; i < list.length; ++i) {
+            var rec = list[i];
+            if (!rec || !rec.ip)
+                continue;
+            var cams = [];
+            var src = rec.cameras || [];
+            for (var j = 0; j < src.length; ++j) {
+                var cam = src[j];
+                if (!cam || !cam.channelId)
+                    continue;
+                cams.push({
+                    "key": rec.ip + "#" + cam.channelId,
+                    "channelId": cam.channelId,
+                    "name": cam.customName || cam.name || (qsTr("Camera ") + cam.channelId)
+                });
+            }
+            if (cams.length === 0)
+                continue;
+            built.push({
+                "ip": rec.ip,
+                "name": rec.name || rec.ip,
+                "httpPort": rec.httpPort || 80,
+                "username": rec.username || "",
+                "password": rec.password || "",
+                "cameras": cams
+            });
+        }
+        groups = built;
+    }
+
+    function cameraNameForKey(key) {
+        for (var i = 0; i < groups.length; ++i) {
+            var cams = groups[i].cameras || [];
+            for (var j = 0; j < cams.length; ++j) {
+                if (cams[j].key === key)
+                    return cams[j].name;
             }
         }
-        token = token + 1
-        busy = true
-        note = channels.length === 1 ? qsTr("Searching the camera…") : qsTr("Searching the recorder…")
-        results = []
-        HikvisionISAPI.searchSmartTargets(recorder, channels, day, end,
+        return key;
+    }
+
+    function tickedCount() {
+        var n = 0;
+        for (var k in checkedKeys)
+            if (checkedKeys[k])
+                ++n;
+        return n;
+    }
+
+    function summaryText() {
+        var n = 0;
+        var only = "";
+        for (var k in checkedKeys) {
+            if (!checkedKeys[k])
+                continue;
+            ++n;
+            only = k;
+        }
+        var who = n === 0 ? qsTr("No camera selected")
+                : (n === 1 ? cameraNameForKey(only) : qsTr("%1 cameras").arg(n));
+        var days = formatDay(startDay);
+        if (!sameDay(startDay, endDay))
+            days = formatDay(startDay) + "  –  " + formatDay(endDay);
+        return who + "  ·  " + days;
+    }
+
+    function loadChecked() {
+        var raw = String(Context.readSetting("View", "smartSearchCameras", ""));
+        var map = {};
+        var parts = raw.split(",");
+        for (var i = 0; i < parts.length; ++i) {
+            if (parts[i] !== "")
+                map[parts[i]] = true;
+        }
+        checkedKeys = map;
+    }
+
+    function saveChecked() {
+        var keys = [];
+        for (var k in checkedKeys)
+            if (checkedKeys[k])
+                keys.push(k);
+        Context.writeSetting("View", "smartSearchCameras", keys.join(","));
+    }
+
+    function setCamera(key, on) {
+        var next = Object.assign({}, checkedKeys);
+        next[key] = on;
+        checkedKeys = next;
+        saveChecked();
+    }
+
+    function setGroup(group, on) {
+        var next = Object.assign({}, checkedKeys);
+        var cams = group.cameras || [];
+        for (var i = 0; i < cams.length; ++i)
+            next[cams[i].key] = on;
+        checkedKeys = next;
+        saveChecked();
+    }
+
+    function openFromToolbar() {
+        reloadGroups();
+        if (!openedOnce) {
+            var day = today();
+            startDay = day;
+            endDay = day;
+            loadChecked();
+            openedOnce = true;
+        }
+        show();
+        raise();
+        requestActivate();
+    }
+
+    function openFromPlayback(playback) {
+        reloadGroups();
+        openedOnce = true;
+        if (playback && playback.currentDate) {
+            var day = new Date(playback.currentDate.getFullYear(), playback.currentDate.getMonth(), playback.currentDate.getDate());
+            startDay = day;
+            endDay = day;
+        }
+        var next = {};
+        var playbackRec = playback ? playback.selectedRecorder : null;
+        var one = playback ? playback.selectedSmartCamera : null;
+        var key = playback ? (playback.smartSelectionKey || "") : "";
+        if (key.indexOf("cam:") === 0 && one && one.channelId && playbackRec && playbackRec.ip) {
+            next[playbackRec.ip + "#" + one.channelId] = true;
+        } else if (playbackRec && playbackRec.ip && playbackRec.cameras) {
+            var cams = playbackRec.cameras;
+            for (var i = 0; i < cams.length; ++i) {
+                if (cams[i] && cams[i].channelId)
+                    next[playbackRec.ip + "#" + cams[i].channelId] = true;
+            }
+        } else if (playback && playback.recorderInfo && playback.recorderInfo.ip && playback.channelId > 0) {
+            next[playback.recorderInfo.ip + "#" + playback.channelId] = true;
+        }
+        if (Object.keys(next).length > 0) {
+            checkedKeys = next;
+            saveChecked();
+        } else {
+            loadChecked();
+        }
+        show();
+        raise();
+        requestActivate();
+    }
+
+    function selectedJobs() {
+        var out = [];
+        for (var i = 0; i < groups.length; ++i) {
+            var g = groups[i];
+            var channels = [];
+            var cams = g.cameras || [];
+            for (var j = 0; j < cams.length; ++j) {
+                if (!checkedKeys[cams[j].key])
+                    continue;
+                channels.push({ "channelId": cams[j].channelId, "name": cams[j].name });
+            }
+            if (channels.length === 0)
+                continue;
+            out.push({
+                "name": g.name,
+                "recorder": {
+                    "ip": g.ip,
+                    "name": g.name,
+                    "httpPort": g.httpPort,
+                    "username": g.username,
+                    "password": g.password
+                },
+                "channels": channels
+            });
+        }
+        return out;
+    }
+
+    function anyType() {
+        return humanBox.checked || vehicleBox.checked || faceBox.checked || otherBox.checked
+                || lineBox.checked || intrusionBox.checked || entranceBox.checked;
+    }
+
+    function runSearch() {
+        if (!anyType()) {
+            note = qsTr("Choose at least one: human, vehicle, face, other, or an event.");
+            return;
+        }
+        reloadGroups();
+        var picked = selectedJobs();
+        if (picked.length === 0) {
+            note = qsTr("Choose a camera.");
+            results = [];
+            selectedIndex = -1;
+            return;
+        }
+        var span = clampDays(startDay, endDay);
+        startDay = span.start;
+        endDay = span.end;
+        spanShortened = span.shortened;
+        resultsSpanDays = !sameDay(span.start, span.end);
+        rangeStart = span.start;
+        rangeEnd = new Date(span.end.getFullYear(), span.end.getMonth(), span.end.getDate(), 23, 59, 59);
+        jobs = picked;
+        jobIndex = 0;
+        merged = [];
+        results = [];
+        selectedIndex = -1;
+        sawNewest = false;
+        sawStoredNote = false;
+        batchStart = nextToken + 1;
+        nextToken = batchStart;
+        batchCount = picked.length;
+        batchGot = 0;
+        busy = true;
+        pageFlick.contentY = 0;
+        searchNext();
+    }
+
+    function searchNext() {
+        if (jobIndex >= jobs.length)
+            return;
+        var job = jobs[jobIndex];
+        var ticket = batchStart + jobIndex;
+        nextToken = ticket;
+        note = qsTr("Searching %1…").arg(job.name);
+        HikvisionISAPI.searchSmartTargets(job.recorder, job.channels, rangeStart, rangeEnd,
                                            humanBox.checked, vehicleBox.checked, faceBox.checked, otherBox.checked,
-                                           lineBox.checked, intrusionBox.checked, entranceBox.checked, token)
+                                           lineBox.checked, intrusionBox.checked, entranceBox.checked,
+                                           ticket, batchStart);
+    }
+
+    function finishMerge() {
+        var list = merged.slice();
+        list.sort(function(a, b) { return (b.timeMs || 0) - (a.timeMs || 0); });
+        results = list;
+        selectedIndex = -1;
+        var text = spanShortened ? qsTr("The search covers seven days. ") : "";
+        if (list.length === 0) {
+            text += qsTr("No pictures for this time.");
+        } else if (sawStoredNote && !list[0].image) {
+            text += qsTr("Smart-search pictures are not stored on this camera. %1 event recordings. Double-click one to play from that time. KVision's Detection events may have the properly tagged event for the video timestamp.").arg(list.length);
+        } else {
+            text += qsTr("%1 pictures. Click one to select it. Double-click to play from that time.").arg(list.length);
+        }
+        if (sawNewest)
+            text += " " + qsTr("These are the newest pictures in the span.");
+        note = text;
+        busy = false;
+    }
+
+    // One camera from each recorder. Ticked cameras win. Otherwise the first camera,
+    // so the calendar can still show days before anything is ticked.
+    function probeList() {
+        var out = [];
+        var anyTicked = tickedCount() > 0;
+        for (var i = 0; i < groups.length; ++i) {
+            var g = groups[i];
+            var cams = g.cameras || [];
+            var chosen = null;
+            for (var j = 0; j < cams.length; ++j) {
+                if (anyTicked) {
+                    if (checkedKeys[cams[j].key]) {
+                        chosen = cams[j];
+                        break;
+                    }
+                } else if (!chosen) {
+                    chosen = cams[j];
+                }
+            }
+            if (!chosen)
+                continue;
+            out.push({
+                "ip": g.ip,
+                "channelId": chosen.channelId,
+                "httpPort": g.httpPort,
+                "username": g.username || "",
+                "password": g.password || "",
+                "name": g.name
+            });
+        }
+        return out;
+    }
+
+    function availKey(ip, channelId, year, month0) {
+        return ip + "_" + channelId + "_" + year + "-" + month0;
+    }
+
+    function cacheList(ip, channelId, year, month0) {
+        var rev = calendarRev;
+        if (rev < 0)
+            return null;
+        if (typeof rootWindow === "undefined" || !rootWindow)
+            return null;
+        var cache = rootWindow.monthAvailabilitiesCache || {};
+        var list = cache[availKey(ip, channelId, year, month0)];
+        return list === undefined ? null : list;
+    }
+
+    function listHasDay(list, day) {
+        if (!list)
+            return false;
+        for (var i = 0; i < list.length; ++i) {
+            if (Number(list[i]) === day)
+                return true;
+        }
+        return false;
+    }
+
+    // A day is offered when any recorder has video then. The recorder with the
+    // longer history supplies the older days.
+    function dayHasData(year, month0, day) {
+        if (day <= 0)
+            return false;
+        var probes = probeList();
+        for (var i = 0; i < probes.length; ++i) {
+            if (listHasDay(cacheList(probes[i].ip, probes[i].channelId, year, month0), day))
+                return true;
+        }
+        return false;
+    }
+
+    function isChosenDay(year, month0, day) {
+        if (day <= 0)
+            return false;
+        function match(d) {
+            return d.getFullYear() === year && d.getMonth() === month0 && d.getDate() === day;
+        }
+        return match(startDay) || match(endDay);
+    }
+
+    function fetchMonth(year, month0) {
+        var probes = probeList();
+        for (var i = 0; i < probes.length; ++i) {
+            var p = probes[i];
+            var key = availKey(p.ip, p.channelId, year, month0);
+            if (cacheList(p.ip, p.channelId, year, month0) !== null)
+                continue;
+            if (monthFetching[key] === true)
+                continue;
+            var next = Object.assign({}, monthFetching);
+            next[key] = true;
+            monthFetching = next;
+            HikvisionISAPI.searchMonthAvailability({
+                "ip": p.ip,
+                "name": p.name,
+                "httpPort": p.httpPort || 80,
+                "username": p.username,
+                "password": p.password
+            }, p.channelId, year, month0 + 1);
+        }
+    }
+
+    function openCalendar(which) {
+        reloadGroups();
+        picking = which;
+        calendarPopup.startYear = startDay.getFullYear();
+        calendarPopup.startMonth = startDay.getMonth();
+        calendarPopup.endYear = endDay.getFullYear();
+        calendarPopup.endMonth = endDay.getMonth();
+        calendarPopup.updateDaysModel();
+        calendarPopup.open();
+        fetchMonth(calendarPopup.startYear, calendarPopup.startMonth);
+        fetchMonth(calendarPopup.endYear, calendarPopup.endMonth);
+    }
+
+    function chooseDay(which, year, month0, day) {
+        if (!dayHasData(year, month0, day))
+            return;
+        var d = new Date(year, month0, day);
+        if (which === "end")
+            endDay = d;
+        else
+            startDay = d;
+    }
+
+    function orderDays() {
+        if (endDay.getTime() < startDay.getTime()) {
+            var swap = startDay;
+            startDay = endDay;
+            endDay = swap;
+        }
+    }
+
+    function rememberMonth(recorderIp, channelId, year, month, daysWithRecords, success) {
+        var key = recorderIp + "_" + channelId + "_" + year + "-" + (month - 1);
+        var fetching = Object.assign({}, monthFetching);
+        delete fetching[key];
+        monthFetching = fetching;
+        if (success === false)
+            return;
+        if (typeof rootWindow === "undefined" || !rootWindow)
+            return;
+        var temp = Object.assign({}, rootWindow.monthAvailabilitiesCache || {});
+        temp[key] = daysWithRecords;
+        rootWindow.monthAvailabilitiesCache = temp;
+        calendarRev = calendarRev + 1;
     }
 
     function playHit(hit) {
-        if (!playback || !hit)
-            return
-        var recorder = searchRecorder
-        if (!recorder || !recorder.ip)
-            return
-        var when = new Date(hit.timeMs - 5000)
-        var channel = hit.channelId || playback.channelId
-        playback.openCameraAt(recorder, {
-            channelId: channel,
-            name: hit.cameraName || ""
-        }, when.getTime())
-        playback.raise()
-        playback.requestActivate()
+        if (!hit || typeof rootWindow === "undefined" || !rootWindow)
+            return;
+        var ip = hit.recorderIp || "";
+        var channel = hit.channelId || 0;
+        if (!ip || channel <= 0 || !hit.timeMs)
+            return;
+        if (!rootWindow.openPlaybackAt(ip, channel, hit.timeMs - 5000))
+            note = qsTr("This camera's recorder is not in the saved list");
+    }
+
+    function pageStep() {
+        if (grid.visible) {
+            var cols = Math.max(1, grid.resultCols);
+            var rows = Math.max(1, Math.floor(pageFlick.height / grid.cellHeight));
+            return cols * rows;
+        }
+        var rowH = 40;
+        if (eventList.visible) {
+            var kids = eventList.children;
+            for (var i = 0; i < kids.length; ++i) {
+                if (kids[i].height > 8) {
+                    rowH = kids[i].height + eventList.spacing;
+                    break;
+                }
+            }
+        }
+        return Math.max(1, Math.floor(pageFlick.height / rowH));
+    }
+
+    function moveSelection(delta) {
+        var n = results.length;
+        if (n <= 0)
+            return;
+        var next = selectedIndex;
+        if (next < 0)
+            next = delta < 0 ? n - 1 : 0;
+        else
+            next = Math.max(0, Math.min(n - 1, next + delta));
+        selectedIndex = next;
+        revealResult(next);
+    }
+
+    function revealResult(index) {
+        if (index < 0)
+            return;
+        var top = 0;
+        if (grid.visible) {
+            var row = Math.floor(index / Math.max(1, grid.resultCols));
+            top = pageCol.implicitHeight + row * grid.cellHeight;
+        } else if (eventList.visible) {
+            var kids = eventList.children;
+            var item = null;
+            for (var i = 0; i < kids.length; ++i) {
+                if (kids[i].resultIndex === index) {
+                    item = kids[i];
+                    break;
+                }
+            }
+            if (!item)
+                return;
+            top = eventList.y + item.y;
+        } else {
+            return;
+        }
+        var limit = Math.max(0, pageFlick.contentHeight - pageFlick.height);
+        if (top < 0)
+            top = 0;
+        else if (top > limit)
+            top = limit;
+        pageFlick.contentY = top;
     }
 
     Connections {
         target: HikvisionISAPI
         onSmartSearchFinished: {
-            if (token !== smartWindow.token)
-                return
-            smartWindow.busy = false
-            smartWindow.results = hits
-            smartWindow.note = note
+            if (token < smartWindow.batchStart || token >= smartWindow.batchStart + smartWindow.batchCount)
+                return;
+            var list = smartWindow.merged.slice();
+            for (var i = 0; i < hits.length; ++i)
+                list.push(hits[i]);
+            smartWindow.merged = list;
+            if (note.indexOf("newest pictures") >= 0)
+                smartWindow.sawNewest = true;
+            if (note.indexOf("not stored") >= 0)
+                smartWindow.sawStoredNote = true;
+            smartWindow.batchGot = smartWindow.batchGot + 1;
+            smartWindow.jobIndex = smartWindow.jobIndex + 1;
+            if (smartWindow.batchGot < smartWindow.batchCount)
+                smartWindow.searchNext();
+            else
+                smartWindow.finishMerge();
+        }
+        onMonthAvailabilityFinished: smartWindow.rememberMonth(recorderIp, channelId, year, month, daysWithRecords, success)
+        onSearchFailed: {
+            var prefix = recorderIp + "_" + channelId + "_";
+            var next = {};
+            var changed = false;
+            for (var k in smartWindow.monthFetching) {
+                if (k.indexOf(prefix) === 0) {
+                    changed = true;
+                    continue;
+                }
+                next[k] = true;
+            }
+            if (changed)
+                smartWindow.monthFetching = next;
         }
     }
 
-    ColumnLayout {
-        anchors.fill: parent
+    Component.onCompleted: reloadGroups()
+
+    Flickable {
+        id: pageFlick
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.top: parent.top
+        anchors.bottom: noteBar.top
         anchors.margins: 12
-        spacing: 8
+        clip: true
+        boundsBehavior: Flickable.StopAtBounds
+        flickableDirection: Flickable.VerticalFlick
+        interactive: false
+        contentWidth: width
+        property real resultsExtent: grid.visible
+                ? Math.ceil(grid.count / Math.max(1, grid.resultCols)) * grid.cellHeight
+                : 0
+        contentHeight: pageCol.implicitHeight + resultsExtent
+
+        // Flickable's own wheel keeps moving after the notch and usually overshoots.
+        function scrollWheel(event) {
+            if (!event)
+                return
+            var angleY = event.angleDelta.y
+            var angleX = event.angleDelta.x
+            var pixelY = event.pixelDelta.y
+            var pixelX = event.pixelDelta.x
+            var dy = 0
+            if (event.hasPixelDelta && pixelY !== 0 && Math.abs(angleY) < 120)
+                dy = pixelY
+            else if (angleY !== 0)
+                dy = angleY / 120 * 80
+            else if (event.hasPixelDelta && pixelX !== 0 && Math.abs(angleX) < 120)
+                dy = pixelX
+            else if (angleX !== 0)
+                dy = angleX / 120 * 80
+            if (dy === 0)
+                return
+            var limit = Math.max(0, contentHeight - height)
+            var next = contentY - dy
+            if (next < 0)
+                next = 0
+            else if (next > limit)
+                next = limit
+            if (next === contentY)
+                return
+            contentY = next
+            cancelFlick()
+        }
+
+        onContentHeightChanged: clampScroll()
+        onHeightChanged: clampScroll()
+
+        function clampScroll() {
+            var limit = Math.max(0, contentHeight - height)
+            if (contentY > limit)
+                contentY = limit
+        }
+
+        ScrollBar.vertical: ScrollBar {
+            id: pageBar
+            policy: pageFlick.contentHeight > pageFlick.height + 1 ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff
+            width: 12
+            contentItem: Rectangle {
+                implicitWidth: 8
+                radius: 4
+                color: pageBar.pressed ? "#ff7a00" : "#c5d0d8"
+            }
+        }
+
+        WheelHandler {
+            target: null
+            enabled: !calendarPopup.visible
+            acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+            onWheel: pageFlick.scrollWheel(event)
+        }
+
+        ColumnLayout {
+            id: pageCol
+            width: pageFlick.width - 12
+            spacing: 8
+
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 8
+
+            Text { text: qsTr("Start"); color: "#8898a6"; font.pixelSize: 12 }
+            Button {
+                text: smartWindow.formatDay(smartWindow.startDay)
+                implicitHeight: 30
+                onClicked: smartWindow.openCalendar("start")
+                contentItem: Text {
+                    text: parent.text
+                    color: "white"
+                    font.pixelSize: 12
+                    leftPadding: 8
+                    rightPadding: 8
+                    verticalAlignment: Text.AlignVCenter
+                }
+                background: Rectangle {
+                    radius: 4
+                    color: parent.down ? "#121214" : (parent.hovered ? "#24313d" : "#1c242c")
+                    border.color: parent.hovered ? "#00f5d4" : "#2a3540"
+                    border.width: 1
+                }
+                ToolTip.delay: 400
+                ToolTip.visible: hovered
+                ToolTip.text: qsTr("Choose the first day")
+            }
+
+            Item { Layout.preferredWidth: 12 }
+
+            Text { text: qsTr("End"); color: "#8898a6"; font.pixelSize: 12 }
+            Button {
+                text: smartWindow.formatDay(smartWindow.endDay)
+                implicitHeight: 30
+                onClicked: smartWindow.openCalendar("end")
+                contentItem: Text {
+                    text: parent.text
+                    color: "white"
+                    font.pixelSize: 12
+                    leftPadding: 8
+                    rightPadding: 8
+                    verticalAlignment: Text.AlignVCenter
+                }
+                background: Rectangle {
+                    radius: 4
+                    color: parent.down ? "#121214" : (parent.hovered ? "#24313d" : "#1c242c")
+                    border.color: parent.hovered ? "#00f5d4" : "#2a3540"
+                    border.width: 1
+                }
+                ToolTip.delay: 400
+                ToolTip.visible: hovered
+                ToolTip.text: qsTr("Choose the last day")
+            }
+
+            Item { Layout.fillWidth: true }
+            Button {
+                text: smartWindow.busy ? qsTr("Searching…") : qsTr("Search")
+                enabled: !smartWindow.busy
+                implicitHeight: 30
+                onClicked: smartWindow.runSearch()
+                contentItem: Text {
+                    text: parent.text
+                    color: "white"
+                    font.bold: true
+                    horizontalAlignment: Text.AlignHCenter
+                    verticalAlignment: Text.AlignVCenter
+                }
+                background: Rectangle {
+                    radius: 4
+                    color: parent.down ? "#d66600" : (parent.hovered ? "#ff8c00" : "#ff7a00")
+                    opacity: parent.enabled ? 1 : 0.45
+                }
+            }
+        }
 
         Text {
             Layout.fillWidth: true
             color: "#c5d0d8"
             font.pixelSize: 12
             wrapMode: Text.WordWrap
-            text: {
-                var chosen = playback ? playback.smartSelectionKey : ""
-                var day = (playback && playback.formatDay) ? playback.formatDay(playback.currentDate) : ""
-                var one = playback ? playback.selectedSmartCamera : null
-                var rec = playback ? playback.selectedRecorder : null
-                var who = qsTr("Every camera on this recorder")
-                if (chosen.indexOf("cam:") === 0 && one && one.channelId && (!rec || one.ip === rec.ip))
-                    who = one.name || qsTr("Camera %1").arg(one.channelId)
-                return who + (day !== "" ? ("  ·  " + day) : "")
-            }
+            text: smartWindow.summaryText()
         }
 
         Text {
@@ -175,25 +824,6 @@ Window {
                     font.pixelSize: 12
                     leftPadding: otherBox.indicator.width + 6
                     verticalAlignment: Text.AlignVCenter
-                }
-            }
-            Item { Layout.fillWidth: true }
-            Button {
-                text: smartWindow.busy ? qsTr("Searching…") : qsTr("Search")
-                enabled: !smartWindow.busy
-                implicitHeight: 30
-                onClicked: smartWindow.runSearch()
-                contentItem: Text {
-                    text: parent.text
-                    color: "white"
-                    font.bold: true
-                    horizontalAlignment: Text.AlignHCenter
-                    verticalAlignment: Text.AlignVCenter
-                }
-                background: Rectangle {
-                    radius: 4
-                    color: parent.down ? "#d66600" : (parent.hovered ? "#ff8c00" : "#ff7a00")
-                    opacity: parent.enabled ? 1 : 0.45
                 }
             }
         }
@@ -264,109 +894,107 @@ Window {
         }
 
         Text {
-            Layout.fillWidth: true
-            color: "#ff7a00"
+            color: "#8898a6"
             font.pixelSize: 11
-            wrapMode: Text.WordWrap
-            text: smartWindow.note
-            visible: text.length > 0
+            font.bold: true
+            text: qsTr("Cameras")
         }
 
-        GridView {
-            id: grid
+        Column {
+            id: camCol
             Layout.fillWidth: true
-            Layout.fillHeight: true
-            visible: smartWindow.results.length === 0 || smartWindow.results[0].image
-            cellWidth: 188
-            cellHeight: 248
-            clip: true
-            model: visible ? smartWindow.results : []
-            boundsBehavior: Flickable.StopAtBounds
+            spacing: 8
 
-            delegate: Rectangle {
-                id: card
-                width: grid.cellWidth - 8
-                height: grid.cellHeight - 8
-                color: hitArea.containsMouse ? "#24313d" : "#0f151b"
-                radius: 4
-                border.color: "#2a3540"
-                property string shownPath: {
-                    var full = modelData.fullImage || ""
-                    var crop = modelData.image || ""
-                    var path = (!smartWindow.cropToTarget && full !== "") ? full : crop
-                    return path ? ("file://" + path) : ""
-                }
+                Repeater {
+                    model: smartWindow.groups
+                    Column {
+                        width: camCol.width
+                        spacing: 4
+                        property var group: modelData
 
-                Column {
-                    anchors.fill: parent
-                    anchors.margins: 6
-                    spacing: 4
-
-                    Image {
-                        width: parent.width
-                        height: parent.height - 72
-                        source: card.shownPath
-                        fillMode: Image.PreserveAspectFit
-                        asynchronous: true
-                        cache: false
-                    }
-                    Text {
-                        width: parent.width
-                        height: 68
-                        wrapMode: Text.WordWrap
-                        clip: true
-                        color: "#d5dee6"
-                        font.pixelSize: 11
-                        horizontalAlignment: Text.AlignHCenter
-                        text: {
-                            var kind = modelData.kind === "human" ? qsTr("Human")
-                                     : modelData.kind === "vehicle" ? qsTr("Vehicle")
-                                     : modelData.kind === "face" ? qsTr("Face")
-                                     : modelData.kind === "other" ? qsTr("Other")
-                                     : modelData.kind === "event" ? qsTr("Event")
-                                     : (modelData.kind || "")
-                            var lines = []
-                            if (modelData.cameraName)
-                                lines.push(modelData.cameraName)
-                            var mid = kind
-                            if (modelData.detail)
-                                mid = mid ? (mid + "  ·  " + modelData.detail) : modelData.detail
-                            if (mid)
-                                lines.push(mid)
-                            if (modelData.timeMs) {
-                                var when = new Date(modelData.timeMs)
-                                lines.push(Qt.formatTime(when, "h:mm:ss AP"))
+                        Item {
+                            width: parent.width
+                            height: index > 0 ? 9 : 0
+                            visible: index > 0
+                            Rectangle {
+                                anchors.left: parent.left
+                                anchors.right: parent.right
+                                anchors.verticalCenter: parent.verticalCenter
+                                height: 1
+                                color: "#445566"
                             }
-                            return lines.length ? lines.join("\n") : (modelData.label || "")
+                        }
+
+                        Row {
+                            spacing: 10
+                            Text {
+                                text: group.name
+                                color: "#c5d0d8"
+                                font.pixelSize: 12
+                                font.bold: true
+                            }
+                            Text {
+                                text: qsTr("All")
+                                color: "#00f5d4"
+                                font.pixelSize: 12
+                                MouseArea {
+                                    anchors.fill: parent
+                                    onClicked: smartWindow.setGroup(group, true)
+                                }
+                            }
+                            Text {
+                                text: qsTr("None")
+                                color: "#8898a6"
+                                font.pixelSize: 12
+                                MouseArea {
+                                    anchors.fill: parent
+                                    onClicked: smartWindow.setGroup(group, false)
+                                }
+                            }
+                        }
+
+                        Flow {
+                            width: parent.width
+                            spacing: 8
+
+                            Repeater {
+                                model: group.cameras
+                                CheckBox {
+                                    checked: smartWindow.checkedKeys[modelData.key] === true
+                                    text: modelData.name
+                                    palette.highlight: "#00f5d4"
+                                    onClicked: smartWindow.setCamera(modelData.key, smartWindow.checkedKeys[modelData.key] !== true)
+                                    contentItem: Text {
+                                        text: parent.text
+                                        color: "white"
+                                        font.pixelSize: 12
+                                        leftPadding: parent.indicator.width + 6
+                                        verticalAlignment: Text.AlignVCenter
+                                    }
+                                }
+                            }
                         }
                     }
                 }
-
-                MouseArea {
-                    id: hitArea
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    onClicked: smartWindow.playHit(modelData)
-                }
-            }
         }
 
-        ListView {
+        Column {
             id: eventList
             Layout.fillWidth: true
-            Layout.fillHeight: true
             visible: smartWindow.results.length > 0 && !smartWindow.results[0].image
-            clip: true
             spacing: 4
-            model: visible ? smartWindow.results : []
-            boundsBehavior: Flickable.StopAtBounds
 
-            delegate: Rectangle {
-                width: eventList.width
-                height: eventLabel.implicitHeight + 16
-                color: eventHit.containsMouse ? "#24313d" : "#0f151b"
-                radius: 4
-                border.color: "#2a3540"
+            Repeater {
+                model: eventList.visible ? smartWindow.results : []
+                Rectangle {
+                    width: eventList.width
+                    height: eventLabel.implicitHeight + 16
+                    property int resultIndex: index
+                    property bool chosen: resultIndex === smartWindow.selectedIndex
+                    color: (chosen || eventHit.containsMouse) ? "#24313d" : "#0f151b"
+                    radius: 4
+                    border.width: chosen ? 2 : 1
+                    border.color: chosen ? "#ff7a00" : "#2a3540"
 
                 Text {
                     id: eventLabel
@@ -379,7 +1007,12 @@ Window {
                     wrapMode: Text.WordWrap
                     color: "#d5dee6"
                     font.pixelSize: 12
-                    text: modelData.label || ""
+                    text: {
+                        var label = modelData.label || ""
+                        if (smartWindow.resultsSpanDays && modelData.timeMs)
+                            return Qt.formatDate(new Date(modelData.timeMs), "d MMM yyyy") + "  " + label
+                        return label
+                    }
                 }
 
                 MouseArea {
@@ -387,7 +1020,450 @@ Window {
                     anchors.fill: parent
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
-                    onClicked: smartWindow.playHit(modelData)
+                    onClicked: smartWindow.selectedIndex = index
+                    onDoubleClicked: smartWindow.playHit(modelData)
+                }
+            }
+        }
+        }
+    }
+    }
+
+    GridView {
+        id: grid
+        x: pageFlick.x
+        width: Math.max(0, pageFlick.width - 12)
+        y: pageFlick.y + Math.max(0, pageCol.implicitHeight - pageFlick.contentY)
+        height: Math.max(0, pageFlick.height - Math.max(0, pageCol.implicitHeight - pageFlick.contentY))
+        contentY: Math.max(0, pageFlick.contentY - pageCol.implicitHeight)
+        visible: smartWindow.results.length > 0 && smartWindow.results[0].image
+        interactive: false
+        clip: true
+        cellWidth: 188
+        cellHeight: 248
+        property int resultCols: Math.max(1, Math.floor(width / cellWidth))
+        model: visible ? smartWindow.results : []
+        boundsBehavior: Flickable.StopAtBounds
+
+        WheelHandler {
+            target: null
+            enabled: !calendarPopup.visible
+            acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+            onWheel: pageFlick.scrollWheel(event)
+        }
+
+        delegate: Rectangle {
+            id: card
+            width: grid.cellWidth - 8
+            height: grid.cellHeight - 8
+            property bool chosen: index === smartWindow.selectedIndex
+            color: (chosen || hitArea.containsMouse) ? "#24313d" : "#0f151b"
+            radius: 4
+            border.width: chosen ? 2 : 1
+            border.color: chosen ? "#ff7a00" : "#2a3540"
+            property string shownPath: {
+                var full = modelData.fullImage || ""
+                var crop = modelData.image || ""
+                var path = (!smartWindow.cropToTarget && full !== "") ? full : crop
+                return path ? ("file://" + path) : ""
+            }
+
+            Column {
+                anchors.fill: parent
+                anchors.margins: 6
+                spacing: 4
+
+                Image {
+                    width: parent.width
+                    height: parent.height - 72
+                    source: card.shownPath
+                    fillMode: Image.PreserveAspectFit
+                    asynchronous: true
+                    cache: false
+                }
+                Text {
+                    width: parent.width
+                    height: 68
+                    wrapMode: Text.WordWrap
+                    clip: true
+                    color: "#d5dee6"
+                    font.pixelSize: 11
+                    horizontalAlignment: Text.AlignHCenter
+                    text: {
+                        var kind = modelData.kind === "human" ? qsTr("Human")
+                                 : modelData.kind === "vehicle" ? qsTr("Vehicle")
+                                 : modelData.kind === "face" ? qsTr("Face")
+                                 : modelData.kind === "other" ? qsTr("Other")
+                                 : modelData.kind === "event" ? qsTr("Event")
+                                 : (modelData.kind || "")
+                        var lines = []
+                        if (modelData.cameraName)
+                            lines.push(modelData.cameraName)
+                        var mid = kind
+                        if (modelData.detail)
+                            mid = mid ? (mid + "  ·  " + modelData.detail) : modelData.detail
+                        if (mid)
+                            lines.push(mid)
+                        if (modelData.timeMs) {
+                            var when = new Date(modelData.timeMs)
+                            if (smartWindow.resultsSpanDays)
+                                lines.push(Qt.formatDate(when, "d MMM yyyy") + "  " + Qt.formatTime(when, "h:mm:ss AP"))
+                            else
+                                lines.push(Qt.formatTime(when, "h:mm:ss AP"))
+                        }
+                        return lines.length ? lines.join("\n") : (modelData.label || "")
+                    }
+                }
+            }
+
+            MouseArea {
+                id: hitArea
+                anchors.fill: parent
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                onClicked: smartWindow.selectedIndex = index
+                onDoubleClicked: smartWindow.playHit(modelData)
+            }
+        }
+    }
+
+    Rectangle {
+        id: noteBar
+        z: 2
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        height: smartWindow.note.length > 0 ? Math.min(72, noteLabel.implicitHeight + 16) : 0
+        color: "#151d24"
+        border.width: height > 0 ? 1 : 0
+        border.color: "#ff7a00"
+
+        Text {
+            id: noteLabel
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.top: parent.top
+            anchors.margins: 8
+            text: smartWindow.note
+            wrapMode: Text.WordWrap
+            elide: Text.ElideRight
+            maximumLineCount: 3
+            color: "#ff7a00"
+            font.pixelSize: 12
+        }
+    }
+
+    Shortcut {
+        sequence: "PgDown"
+        context: Qt.WindowShortcut
+        enabled: smartWindow.visible && !calendarPopup.visible
+        onActivated: smartWindow.moveSelection(smartWindow.pageStep())
+    }
+
+    Shortcut {
+        sequence: "PgUp"
+        context: Qt.WindowShortcut
+        enabled: smartWindow.visible && !calendarPopup.visible
+        onActivated: smartWindow.moveSelection(-smartWindow.pageStep())
+    }
+
+    Popup {
+        id: calendarPopup
+        modal: true
+        focus: true
+        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+        width: 640
+        height: 500
+        onClosed: smartWindow.orderDays()
+        x: Math.round((smartWindow.width - width) / 2)
+        y: Math.round((smartWindow.height - height) / 2)
+        padding: 0
+
+        property int startYear: smartWindow.startDay.getFullYear()
+        property int startMonth: smartWindow.startDay.getMonth()
+        property int endYear: smartWindow.endDay.getFullYear()
+        property int endMonth: smartWindow.endDay.getMonth()
+
+        function daysOf(year, month) {
+            var firstDay = new Date(year, month, 1);
+            var lastDay = new Date(year, month + 1, 0);
+            var startOffset = firstDay.getDay() === 0 ? 6 : firstDay.getDay() - 1;
+            var cells = [];
+            var i;
+            for (i = 0; i < startOffset; ++i)
+                cells.push(0);
+            for (var d = 1; d <= lastDay.getDate(); ++d)
+                cells.push(d);
+            while (cells.length % 7 !== 0)
+                cells.push(0);
+            return cells;
+        }
+
+        function updateDaysModel() {
+            startDays.model = daysOf(startYear, startMonth);
+            endDays.model = daysOf(endYear, endMonth);
+        }
+
+        function stepSide(which, delta) {
+            var month = which === "end" ? endMonth : startMonth;
+            var year = which === "end" ? endYear : startYear;
+            month = month + delta;
+            if (month < 0) {
+                month = 11;
+                year = year - 1;
+            } else if (month > 11) {
+                month = 0;
+                year = year + 1;
+            }
+            if (which === "end") {
+                endMonth = month;
+                endYear = year;
+            } else {
+                startMonth = month;
+                startYear = year;
+            }
+            updateDaysModel();
+            smartWindow.fetchMonth(year, month);
+        }
+
+        background: Rectangle {
+            color: "#151d24"
+            border.color: "#00f5d4"
+            border.width: 1
+            radius: 6
+        }
+
+        ColumnLayout {
+            anchors.fill: parent
+            anchors.margins: 15
+            spacing: 10
+
+            RowLayout {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                spacing: 15
+
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 8
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Button {
+                            text: "\u2039"
+                            implicitWidth: 32
+                            implicitHeight: 32
+                            onClicked: calendarPopup.stepSide("start", -1)
+                        }
+                        Text {
+                            text: qsTr("Start")
+                            color: "#8898a6"
+                            font.bold: true
+                            font.pixelSize: 14
+                            Layout.fillWidth: true
+                            horizontalAlignment: Text.AlignHCenter
+                        }
+                        Button {
+                            text: "\u203a"
+                            implicitWidth: 32
+                            implicitHeight: 32
+                            onClicked: calendarPopup.stepSide("start", 1)
+                        }
+                    }
+                    Text {
+                        text: smartWindow.monthNames[calendarPopup.startMonth] + " " + calendarPopup.startYear
+                        color: "white"
+                        font.bold: true
+                        font.pixelSize: 16
+                        Layout.fillWidth: true
+                        horizontalAlignment: Text.AlignHCenter
+                    }
+                    GridLayout {
+                        columns: 7
+                        rowSpacing: 4
+                        columnSpacing: 4
+                        Layout.alignment: Qt.AlignHCenter
+                        Repeater {
+                            model: smartWindow.weekdayNames
+                            Text {
+                                text: modelData
+                                color: "#8898a6"
+                                font.bold: true
+                                font.pixelSize: 11
+                                horizontalAlignment: Text.AlignHCenter
+                                Layout.preferredWidth: 34
+                                Layout.maximumWidth: 34
+                                width: 34
+                                elide: Text.ElideRight
+                            }
+                        }
+                        Repeater {
+                            id: startDays
+                            model: []
+                            Rectangle {
+                                Layout.preferredWidth: 34
+                                Layout.preferredHeight: 34
+                                radius: 4
+                                property int rev: smartWindow.calendarRev
+                                property bool has: rev >= 0 && smartWindow.dayHasData(calendarPopup.startYear, calendarPopup.startMonth, modelData)
+                                property bool chosen: modelData > 0
+                                        && smartWindow.startDay.getFullYear() === calendarPopup.startYear
+                                        && smartWindow.startDay.getMonth() === calendarPopup.startMonth
+                                        && smartWindow.startDay.getDate() === modelData
+                                color: chosen ? "#33ffffff" : "transparent"
+                                border.width: 1
+                                border.color: has ? "#00f5d4" : "transparent"
+                                Text {
+                                    anchors.centerIn: parent
+                                    text: modelData > 0 ? modelData : ""
+                                    color: parent.has ? "white" : "#445566"
+                                    font.bold: parent.has
+                                }
+                                MouseArea {
+                                    anchors.fill: parent
+                                    enabled: parent.has
+                                    cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                                    onClicked: smartWindow.chooseDay("start", calendarPopup.startYear, calendarPopup.startMonth, modelData)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Rectangle {
+                    width: 1
+                    Layout.fillHeight: true
+                    color: "#445566"
+                }
+
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 8
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Button {
+                            text: "\u2039"
+                            implicitWidth: 32
+                            implicitHeight: 32
+                            onClicked: calendarPopup.stepSide("end", -1)
+                        }
+                        Text {
+                            text: qsTr("End")
+                            color: "#8898a6"
+                            font.bold: true
+                            font.pixelSize: 14
+                            Layout.fillWidth: true
+                            horizontalAlignment: Text.AlignHCenter
+                        }
+                        Button {
+                            text: "\u203a"
+                            implicitWidth: 32
+                            implicitHeight: 32
+                            onClicked: calendarPopup.stepSide("end", 1)
+                        }
+                    }
+                    Text {
+                        text: smartWindow.monthNames[calendarPopup.endMonth] + " " + calendarPopup.endYear
+                        color: "white"
+                        font.bold: true
+                        font.pixelSize: 16
+                        Layout.fillWidth: true
+                        horizontalAlignment: Text.AlignHCenter
+                    }
+                    GridLayout {
+                        columns: 7
+                        rowSpacing: 4
+                        columnSpacing: 4
+                        Layout.alignment: Qt.AlignHCenter
+                        Repeater {
+                            model: smartWindow.weekdayNames
+                            Text {
+                                text: modelData
+                                color: "#8898a6"
+                                font.bold: true
+                                font.pixelSize: 11
+                                horizontalAlignment: Text.AlignHCenter
+                                Layout.preferredWidth: 34
+                                Layout.maximumWidth: 34
+                                width: 34
+                                elide: Text.ElideRight
+                            }
+                        }
+                        Repeater {
+                            id: endDays
+                            model: []
+                            Rectangle {
+                                Layout.preferredWidth: 34
+                                Layout.preferredHeight: 34
+                                radius: 4
+                                property int rev: smartWindow.calendarRev
+                                property bool has: rev >= 0 && smartWindow.dayHasData(calendarPopup.endYear, calendarPopup.endMonth, modelData)
+                                property bool chosen: modelData > 0
+                                        && smartWindow.endDay.getFullYear() === calendarPopup.endYear
+                                        && smartWindow.endDay.getMonth() === calendarPopup.endMonth
+                                        && smartWindow.endDay.getDate() === modelData
+                                color: chosen ? "#33ffffff" : "transparent"
+                                border.width: 1
+                                border.color: has ? "#00f5d4" : "transparent"
+                                Text {
+                                    anchors.centerIn: parent
+                                    text: modelData > 0 ? modelData : ""
+                                    color: parent.has ? "white" : "#445566"
+                                    font.bold: parent.has
+                                }
+                                MouseArea {
+                                    anchors.fill: parent
+                                    enabled: parent.has
+                                    cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                                    onClicked: smartWindow.chooseDay("end", calendarPopup.endYear, calendarPopup.endMonth, modelData)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 12
+
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 2
+                    Text {
+                        Layout.fillWidth: true
+                        color: "white"
+                        font.pixelSize: 13
+                        font.bold: true
+                        text: smartWindow.formatDay(smartWindow.startDay) + "  –  " + smartWindow.formatDay(smartWindow.endDay)
+                    }
+                    Text {
+                        Layout.fillWidth: true
+                        color: "#8898a6"
+                        font.pixelSize: 11
+                        wrapMode: Text.WordWrap
+                        text: Object.keys(smartWindow.monthFetching).length > 0
+                              ? qsTr("Looking up recorded days…")
+                              : qsTr("Done keeps these days. Search uses them.")
+                    }
+                }
+
+                Button {
+                    text: qsTr("Done")
+                    implicitWidth: 96
+                    implicitHeight: 36
+                    onClicked: calendarPopup.close()
+                    contentItem: Text {
+                        text: parent.text
+                        color: "white"
+                        font.bold: true
+                        font.pixelSize: 14
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
+                    }
+                    background: Rectangle {
+                        radius: 4
+                        color: parent.down ? "#d66600" : (parent.hovered ? "#ff8c00" : "#ff7a00")
+                    }
                 }
             }
         }

@@ -1792,6 +1792,14 @@ ApplicationWindow {
         return false;
     }
 
+    function openSmartSearch() {
+        smartSearchWindow.openFromToolbar();
+    }
+
+    function openSmartSearchFromPlayback(playback) {
+        smartSearchWindow.openFromPlayback(playback);
+    }
+
     property double recentDetectionsClosedAt: 0
 
     function recentDetectionChoice(n) {
@@ -2834,6 +2842,40 @@ ApplicationWindow {
                 ToolTip.timeout: Compact.toolTipTimeout
                 ToolTip.visible: recentDetectionsButton.hovered && !recentDetectionsPopup.opened
                 ToolTip.text: qsTr("Recent detections")
+            }
+
+            Button {
+                id: smartSearchButton
+                Layout.preferredWidth: rootWindow.toolbarPx(30)
+                Layout.preferredHeight: rootWindow.toolbarPx(30)
+                Layout.alignment: Qt.AlignVCenter
+
+                contentItem: Image {
+                    anchors.centerIn: parent
+                    width: rootWindow.toolbarPx(16)
+                    height: rootWindow.toolbarPx(16)
+                    sourceSize.width: rootWindow.toolbarPx(16)
+                    sourceSize.height: rootWindow.toolbarPx(16)
+                    fillMode: Image.PreserveAspectFit
+                    source: {
+                        var colorStr = smartSearchButton.hovered || smartSearchWindow.visible ? "%23ffffff" : "%23ff7a00";
+                        return "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='" + colorStr + "' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'><circle cx='11' cy='11' r='7'></circle><line x1='16.5' y1='16.5' x2='21' y2='21'></line></svg>";
+                    }
+                }
+
+                background: Rectangle {
+                    color: smartSearchButton.pressed ? "#cc121214" : (smartSearchWindow.visible ? "#3a2a14" : (smartSearchButton.hovered ? "#3a4550" : "#1c242c"))
+                    radius: rootWindow.toolbarPx(15)
+                    border.color: smartSearchButton.hovered || smartSearchWindow.visible ? "#ff7a00" : "#2a3540"
+                    border.width: 1
+                }
+
+                onClicked: rootWindow.openSmartSearch()
+
+                ToolTip.delay: Compact.toolTipDelay
+                ToolTip.timeout: Compact.toolTipTimeout
+                ToolTip.visible: smartSearchButton.hovered && !smartSearchWindow.visible
+                ToolTip.text: qsTr("Smart search")
             }
 
             Rectangle {
@@ -4992,6 +5034,10 @@ ApplicationWindow {
             generalSettings.recentDetectionCount = n;
             Context.writeSetting("", "recentDetectionCount", n);
         }
+    }
+
+    SmartSearchWindow {
+        id: smartSearchWindow
     }
 
     Connections {

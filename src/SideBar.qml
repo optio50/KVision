@@ -401,7 +401,7 @@ FocusScope {
             version: "v3.8.0",
             date: "19 Nov 2026",
             changes: [
-                qsTr("Smart search in playback: search one camera or every camera on a recorder, using detection-event pictures and recorder face search, and open playback at a result."),
+                qsTr("Smart search opens from the magnifying glass on the main toolbar, or from Smart on the playback bar. It can cover up to seven days and cameras on more than one recorder. A result plays five seconds before that moment."),
                 qsTr("Camera settings now shows H.265+ and H.264+, and Camera Tools can read and set each stream's maximum bitrate."),
                 qsTr("Camera status readings, 3D positioning for PTZ cameras, network device scanning, face detection reports, and more camera Quick tools."),
                 qsTr("Camera clock and firmware checks, with a firmware reference saved for each model."),
