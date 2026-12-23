@@ -338,6 +338,7 @@ Window {
             property string enhancedPath: ""
             property bool enhancing: false
             property int enhanceToken: 0
+            property string enhanceNote: ""
             property string pendingSrc: ""
             property string pendingDest: ""
             property string pendingModel: ""
@@ -347,7 +348,13 @@ Window {
             // 1 if the camera's own picture already has the red frame, 0 if not, -1 if it cannot be told; looked up per picture
             property int hasFrame: -1
             signal closed()
-            onShownChanged: { pv.enhancedPath = ""; pv.modelOnScreen = ""; pv.updateFrame(); pv.resetZoom() }
+            onShownChanged: {
+                pv.enhancedPath = "";
+                pv.modelOnScreen = "";
+                pv.enhanceNote = "";
+                pv.updateFrame();
+                pv.resetZoom();
+            }
             function copyKey(src, model) {
                 return src + "\n" + model;
             }
@@ -397,6 +404,7 @@ Window {
                 var it = pv.items[pv.shown];
                 var hit = pv.cachedCopy(model);
                 if (hit !== "") {
+                    pv.enhanceNote = "";
                     pv.showCopy(model, hit);
                     return;
                 }
@@ -404,7 +412,8 @@ Window {
                     return;
                 var dir = Context.configDirPath() + "/logs/enhanced";
                 if (!Context.mkpath(dir)) {
-                    logWin.notice = qsTr("The picture could not be enhanced");
+                    pv.enhanceNote = qsTr("The picture could not be enhanced");
+                    logWin.notice = pv.enhanceNote;
                     return;
                 }
                 var base = String(it.path);
@@ -413,6 +422,7 @@ Window {
                 base = base.replace(/[^A-Za-z0-9._-]/g, "_");
                 if (base === "")
                     base = "picture";
+                pv.enhanceNote = "";
                 pv.enhancing = true;
                 pv.enhanceToken = pv.enhanceToken + 1;
                 pv.pendingSrc = it.path;
@@ -453,6 +463,7 @@ Window {
                     text = qsTr("High fidelity is not installed.");
                 else if (reason === "Fast is not installed.")
                     text = qsTr("Fast is not installed.");
+                pv.enhanceNote = text;
                 if (logWin)
                     logWin.notice = text;
             }
@@ -880,6 +891,21 @@ Window {
                     text: qsTr("Enhancing…")
                     color: "#00f5d4"
                     font.pixelSize: 16
+                }
+
+                Text {
+                    anchors.centerIn: parent
+                    visible: pv.enhanceNote !== "" && !pv.enhancing
+                    text: pv.enhanceNote
+                    color: "#ffb020"
+                    font.pixelSize: 16
+                    Rectangle {
+                        anchors.fill: parent
+                        anchors.margins: -8
+                        z: -1
+                        radius: 4
+                        color: "#e60f151b"
+                    }
                 }
             }
 

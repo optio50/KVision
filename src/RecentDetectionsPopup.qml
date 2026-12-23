@@ -267,6 +267,7 @@ Popup {
         property string enhancedPath: ""
         property bool enhancing: false
         property int enhanceToken: 0
+        property string enhanceNote: ""
         property string pendingSrc: ""
         property string pendingModel: ""
         property string chosenModel: "upscayl-standard-4x"
@@ -380,6 +381,7 @@ Popup {
             var it = preview.items[preview.shown];
             var hit = preview.cachedCopy(model);
             if (hit !== "") {
+                preview.enhanceNote = "";
                 preview.showCopy(model, hit);
                 return;
             }
@@ -387,8 +389,9 @@ Popup {
                 return;
             var dir = Context.configDirPath() + "/logs/enhanced";
             if (!Context.mkpath(dir)) {
+                preview.enhanceNote = qsTr("The picture could not be enhanced");
                 if (panel.host)
-                    panel.host.showNotice(qsTr("The picture could not be enhanced"), "#ff9f43", 5000);
+                    panel.host.showNotice(preview.enhanceNote, "#ff9f43", 5000);
                 return;
             }
             var base = String(it.path);
@@ -397,6 +400,7 @@ Popup {
             base = base.replace(/[^A-Za-z0-9._-]/g, "_");
             if (base === "")
                 base = "picture";
+            preview.enhanceNote = "";
             preview.enhancing = true;
             preview.enhanceToken = preview.enhanceToken + 1;
             preview.pendingSrc = it.path;
@@ -437,6 +441,7 @@ Popup {
                 text = qsTr("High fidelity is not installed.");
             else if (reason === "Fast is not installed.")
                 text = qsTr("Fast is not installed.");
+            preview.enhanceNote = text;
             if (panel.host)
                 panel.host.showNotice(text, "#ff9f43", 5000);
         }
@@ -444,6 +449,7 @@ Popup {
         onShownChanged: {
             preview.enhancedPath = "";
             preview.modelOnScreen = "";
+            preview.enhanceNote = "";
             preview.resetZoom();
             var it = preview.items.length > preview.shown ? preview.items[preview.shown] : null;
             if (it)
@@ -631,6 +637,21 @@ Popup {
                 text: qsTr("Enhancing…")
                 color: "#00f5d4"
                 font.pixelSize: 16
+            }
+
+            Text {
+                anchors.centerIn: parent
+                visible: preview.enhanceNote !== "" && !preview.enhancing
+                text: preview.enhanceNote
+                color: "#ffb020"
+                font.pixelSize: 16
+                Rectangle {
+                    anchors.fill: parent
+                    anchors.margins: -8
+                    z: -1
+                    radius: 4
+                    color: "#e60f151b"
+                }
             }
         }
 
