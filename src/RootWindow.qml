@@ -399,6 +399,9 @@ ApplicationWindow {
         property string statsTemperatureUnit: "C"
         // Archive tile volume, 0 to 1. The mute button does not change this.
         property real archiveVolume: 0.1
+        // Newest detections the top-bar list shows: 10, 20, 25, 50, 100 or 200.
+        // Kept last so a new key cannot clear the camera lists.
+        property int recentDetectionCount: 20
     }
 
     Settings {
@@ -1359,6 +1362,10 @@ ApplicationWindow {
             if (generalSettings.archiveVolume !== diskArchiveVolume) {
                 generalSettings.archiveVolume = diskArchiveVolume;
             }
+            var diskRecentDetections = rootWindow.recentDetectionChoice(Context.readSetting("", "recentDetectionCount", 20));
+            if (generalSettings.recentDetectionCount !== diskRecentDetections) {
+                generalSettings.recentDetectionCount = diskRecentDetections;
+            }
             var diskSoundOn = String(Context.readSetting("", "targetSoundOnCameras", "[]"));
             if (!diskSoundOn)
                 diskSoundOn = "[]";
@@ -1783,6 +1790,40 @@ ApplicationWindow {
             return true;
         }
         return false;
+    }
+
+    property double recentDetectionsClosedAt: 0
+
+    function recentDetectionChoice(n) {
+        var choices = [10, 20, 25, 50, 100, 200];
+        var value = parseInt(n);
+        for (var i = 0; i < choices.length; ++i) {
+            if (choices[i] === value)
+                return value;
+        }
+        var best = 20;
+        var dist = 10000;
+        for (var j = 0; j < choices.length; ++j) {
+            var d = Math.abs(choices[j] - value);
+            if (d < dist) {
+                dist = d;
+                best = choices[j];
+            }
+        }
+        return best;
+    }
+
+    function toggleRecentDetections() {
+        // A press outside the list closes it before this click arrives, so a fresh close is the same click.
+        if (recentDetectionsPopup.opened || Date.now() - rootWindow.recentDetectionsClosedAt < 300) {
+            recentDetectionsPopup.close();
+            return;
+        }
+        var corner = recentDetectionsButton.mapToItem(rootWindow.contentItem, 0, recentDetectionsButton.height + 6);
+        recentDetectionsPopup.x = Math.max(8, corner.x);
+        recentDetectionsPopup.y = Math.max(8, corner.y);
+        recentDetectionsPopup.maxPanelHeight = Math.max(240, rootWindow.height - recentDetectionsPopup.y - 12);
+        recentDetectionsPopup.open();
     }
 
     // Bumped when Camera Tools sets a camera's picture stream, so that window redraws its marks.
@@ -2761,12 +2802,46 @@ ApplicationWindow {
                               : qsTr("Background detection logging")
             }
 
+            Button {
+                id: recentDetectionsButton
+                Layout.preferredWidth: rootWindow.toolbarPx(30)
+                Layout.preferredHeight: rootWindow.toolbarPx(30)
+                Layout.alignment: Qt.AlignVCenter
+
+                contentItem: Image {
+                    anchors.centerIn: parent
+                    width: rootWindow.toolbarPx(16)
+                    height: rootWindow.toolbarPx(16)
+                    sourceSize.width: rootWindow.toolbarPx(16)
+                    sourceSize.height: rootWindow.toolbarPx(16)
+                    fillMode: Image.PreserveAspectFit
+                    source: {
+                        var colorStr = recentDetectionsButton.hovered ? "%23ffffff" : "%2338bdf8";
+                        return "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='" + colorStr + "' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'><circle cx='12' cy='12' r='9'></circle><polyline points='12 7 12 12 16 14'></polyline></svg>";
+                    }
+                }
+
+                background: Rectangle {
+                    color: recentDetectionsButton.pressed ? "#cc121214" : (recentDetectionsPopup.opened ? "#14332e" : (recentDetectionsButton.hovered ? "#3a4550" : "#1c242c"))
+                    radius: rootWindow.toolbarPx(15)
+                    border.color: recentDetectionsButton.hovered || recentDetectionsPopup.opened ? "#38bdf8" : "#2a3540"
+                    border.width: 1
+                }
+
+                onClicked: rootWindow.toggleRecentDetections()
+
+                ToolTip.delay: Compact.toolTipDelay
+                ToolTip.timeout: Compact.toolTipTimeout
+                ToolTip.visible: recentDetectionsButton.hovered && !recentDetectionsPopup.opened
+                ToolTip.text: qsTr("Recent detections")
+            }
+
             Rectangle {
                 width: 1
                 height: rootWindow.toolbarPx(20)
                 color: "#2a3540"
                 Layout.alignment: Qt.AlignVCenter
-                visible: nvrStatusButton.visible || bgLogButton.visible
+                visible: nvrStatusButton.visible || bgLogButton.visible || recentDetectionsButton.visible
             }
 
             RowLayout {
@@ -3515,6 +3590,7 @@ ApplicationWindow {
         Context.writeSetting("", "detectionSound", generalSettings.detectionSound);
         Context.writeSetting("", "detectionSoundVolume", generalSettings.detectionSoundVolume);
         Context.writeSetting("", "archiveVolume", generalSettings.archiveVolume);
+        Context.writeSetting("", "recentDetectionCount", generalSettings.recentDetectionCount);
         if (rootWindow.nvrListReady)
             Context.writeSetting("", "targetSoundOnCameras", generalSettings.targetSoundOnCameras);
         Context.writeSetting("", "talkMicrophone", generalSettings.talkMicrophone);
@@ -4902,6 +4978,28 @@ ApplicationWindow {
             font.bold: true
             font.pixelSize: 13
             font.capitalization: Font.AllUppercase
+        }
+    }
+
+    RecentDetectionsPopup {
+        id: recentDetectionsPopup
+        parent: rootWindow.contentItem
+        z: 100000
+        shownCount: generalSettings.recentDetectionCount
+        host: rootWindow
+        onShownCountEdited: {
+            var n = rootWindow.recentDetectionChoice(count);
+            generalSettings.recentDetectionCount = n;
+            Context.writeSetting("", "recentDetectionCount", n);
+        }
+    }
+
+    Connections {
+        target: recentDetectionsPopup
+        onOpened: rootWindow.toolbarGroupMenusOpen = rootWindow.toolbarGroupMenusOpen + 1
+        onClosed: {
+            rootWindow.recentDetectionsClosedAt = Date.now();
+            rootWindow.toolbarGroupMenusOpen = Math.max(0, rootWindow.toolbarGroupMenusOpen - 1);
         }
     }
 

@@ -4,6 +4,9 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+* **The top bar lists recent detections.** A clock button opens the newest detections from every camera, twenty at a time. Each row shows a small picture when one was kept, and the list scrolls. The row you click stays highlighted until you click another. **Show** picks 10, 20, 25, 50, 100 or 200, and the list is read once for that choice. The picture has older and newer buttons, and the highlighted row follows them. Double-click a row to play that moment.
+
 ### Changed
 * **A camera with nowhere to record says so.** Opening playback on a standalone camera that has no SD card and no remote storage shows "No SD card or remote storage." and does not search for recordings. A camera that has a card or remote storage, and a recorder channel, are unchanged.
 * **The camera name on the timeline has no dark box.** The name stays at the left of the recording bar, and the bar shows through behind it.
