@@ -2109,47 +2109,6 @@ FocusScope {
                         }
 
                         MenuItem {
-                            text: qsTr("LNG_00475")
-                            visible: true
-                            enabled: model.url !== "" && generalSettings.allowSwappingViewports
-                            leftPadding: 12
-                            
-                            contentItem: Text {
-                                text: parent.text
-                                font {
-                                    pixelSize: 11
-                                    bold: false
-                                }
-                                color: parent.enabled ? (parent.hovered ? "#38BDF8" : "#F4F4F5") : "#71717A"
-                                horizontalAlignment: Text.AlignLeft
-                                verticalAlignment: Text.AlignVCenter
-                            }
-                            
-                            background: Rectangle {
-                                implicitWidth: 150
-                                implicitHeight: 22
-                                color: parent.hovered ? "#3F3F46" : "transparent"
-                                border.color: parent.hovered ? "transparent" : "transparent"
-                                border.width: 0
-                                radius: 4
-                            }
-                            
-                            onHoveredChanged: {
-                                if (hovered) {
-                                    streamSubMenu.close();
-                                    watchTvSubMenu.close();
-                                    warnSoundSubMenu.close(); quickToolsSubMenu.close();
-                                    vcaSubMenu.close();
-                                }
-                            }
-                            
-                            onTriggered: {
-                                console.log("[CCTV Viewer Debug] Triggered context menu Zamień miejscami on index =", model.index);
-                                root.pendingSwapSourceIndex = model.index;
-                            }
-                        }
-
-                        MenuItem {
                             id: streamSelectMenuItem
                             text: qsTr("LNG_00474")
                             visible: true
@@ -2244,47 +2203,6 @@ FocusScope {
                             onTriggered: {
                                 removeCameraConfirmDialog.index = model.index;
                                 removeCameraConfirmDialog.open();
-                            }
-                        }
-
-
-                        MenuItem {
-                            id: snapshotMenuItem
-                            text: qsTr("LNG_00470")
-                            visible: true
-                            enabled: model.url !== ""
-                            leftPadding: 12
-                            
-                            contentItem: Text {
-                                text: snapshotMenuItem.text
-                                font { pixelSize: 11; bold: false }
-                                color: snapshotMenuItem.enabled ? (snapshotMenuItem.hovered ? "#38BDF8" : "#F4F4F5") : "#71717A"
-                                horizontalAlignment: Text.AlignLeft
-                                verticalAlignment: Text.AlignVCenter
-                            }
-                            background: Rectangle {
-                                implicitWidth: 150
-                                implicitHeight: 22
-                                color: snapshotMenuItem.hovered ? "#3F3F46" : "transparent"
-                                border.color: snapshotMenuItem.hovered ? "transparent" : "transparent"
-                                border.width: 0
-                                radius: 4
-                            }
-                            
-                            onHoveredChanged: {
-                                if (hovered) {
-                                    streamSubMenu.close();
-                                    watchTvSubMenu.close();
-                                    warnSoundSubMenu.close(); quickToolsSubMenu.close();
-                                    vcaSubMenu.close();
-                                }
-                            }
-                            
-                            onTriggered: {
-                                var player = playerPool.activePlayersMap[model.index];
-                                if (player) {
-                                    player.takeSnapshot(false);
-                                }
                             }
                         }
 

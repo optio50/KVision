@@ -306,7 +306,7 @@ In the bottom-right corner of each camera tile/viewport, a control panel with fi
 
 Layouts allow you to organize the arrangement of cameras on the screen. From the **Presets** tab (star icon) you can:
 * **Create New Presets**: Add your own layout with any configuration of columns and rows (e.g., 2x2, 3x3, 4x4).
-* **Assign Cameras**: Right-click an empty viewport and choose **Add camera**, then pick a recorder or expand it and pick a channel. On a filled viewport, **Replace camera** does the same. You can also focus a viewport and use the green **"+" (Add)** button in the NVR cameras window. Viewport positions can be swapped from the right-click menu (**Swap viewports**) of the source viewport, then clicking the target viewport.
+* **Assign Cameras**: Right-click an empty viewport and choose **Add camera**, then pick a recorder or expand it and pick a channel. On a filled viewport, **Replace camera** does the same. You can also focus a viewport and use the green **"+" (Add)** button in the NVR cameras window. Drag a tile onto another tile to swap those cameras when swapping is allowed.
 
 ### Cycling a group
 Type the same name in the **Group** box on at least two layouts. **Cycle view** on one of them turns the cycle on for the whole group. Each layout has its own seconds box. The shortest wait is 5 seconds, and a new layout starts at 15. Changing one layout's seconds leaves the others as they are. A layout that joins a group takes that group's Cycle switch and starts with that group's wait. Its seconds can be changed afterwards. The countdown uses real seconds. A drag, a held PTZ button, or aiming the camera pauses the remaining wait. The group's button on the toolbar opens a menu. **Cycle** turns that group's cycle on or off. **Pause** holds the layout on screen, and **Resume** continues the wait.
@@ -434,7 +434,7 @@ One list of your saved grid layouts. A tile on any layout can hold a camera from
 This page has six sections, chosen with the buttons along its top: **Detection**, **NVR**, **Cameras and display**, **Audio**, **General** and **Camera Tools**. Detection is described in Section 13 and Camera Tools in Section 14. Global application settings include:
 * **Allow running multiple instances**: Checking this box allows launching multiple parallel copies of the KVision process (by default, it restricts runs to a single active instance).
 * **Auto-collapse settings**: Customizes sliding animation timing for the top bar and statistics panel.
-* **Allow swapping viewports**: The checkbox *„Allow swapping viewport places”* enables you to rearrange camera positions on the grid on the fly (Right-click source tile -> Choose "Swap viewports" -> Left-click target tile).
+* **Allow swapping viewports**: The checkbox *„Allow swapping viewport places”* lets you drag one tile onto another to swap those cameras.
 * **Right-click permissions**: Switches to lock/unlock interactive controls in the right-click context menu (Enable context menu, Allow swapping viewports, Enable 'Remove camera' option, Allow changing viewport settings, Enable stream Main/Sub quality selection).
 * **Hide Cursor in Full Screen**: The checkbox *„Hide cursor in full screen mode”* automatically hides the mouse cursor after a brief inactivity period during fullscreen viewing to ensure an unobstructed view.
 * **Language selection**: Interface language. English is the only language shipped in this version, so the choice has no other effect.
@@ -532,7 +532,7 @@ A snapshot can be taken from a live tile or from playback.
 Right-click a camera tile to open its menu. Some entries show only when they apply (for example, the web page entry shows only for a Hikvision camera) or when the matching permission is on in Settings. A 4:3 picture in a 16:9 tile fills the tile on its own, so there are no black bars beside it. A picture only a little wider than its tile, such as a panoramic that does not match the tile exactly, fills the tile the other way, so there are no bars above and below. A picture more than about a third wider than the tile keeps those bars. A 16:9 picture in a matching tile is left at its own shape, and a 4:3 layout is left alone.
 
 * **Replace camera / Add camera**: put a different camera on this tile (see Section 3).
-* **Remove camera**, **Swap viewports**, **Stream selection** (Auto, MAIN only, SUB only), and **Snapshot**.
+* **Remove camera** and **Stream selection** (Auto, MAIN only, SUB only). The snapshot button on the tile still saves a picture. Dragging a tile still swaps cameras when that is allowed.
 * **Playback**: opens this camera's archive with the 24 hours ending now on the timeline. The same clock time yesterday is at the left, and the current time is at the right. Playback starts one hour before the current time.
 * **Open camera web UI**: opens the camera's own web page in your browser (the browser can be chosen in Settings > General > Web browser).
 * **Detection frame**: turns the frame and label on or off for this camera only. It works only when the detection frame is switched on in Settings > Detection.
