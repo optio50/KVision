@@ -361,7 +361,7 @@ Sliding out from the left edge of the Live View screen, this panel monitors the 
 Available by clicking the clock/play icon next to a specific camera or recorder. It allows for simultaneous viewing of archived recordings from multiple Hikvision cameras in full time synchronization.
 
 ### Timeline & Controls:
-* **Opening from a camera**: Right-click **Playback** shows the 24 hours ending now, from the same clock time yesterday to the current time, and playback starts one hour before the current time. The play icon on the tile shows the half hour ending now, and playback starts half an hour before the current time. Another way of opening the archive uses the timeline length and the start offset saved in Settings.
+* **Opening from a camera**: Right-click **Playback** shows the 24 hours ending now, from the same clock time yesterday to the current time, and playback starts one hour before the current time. The play icon on the tile shows the half hour ending now, and playback starts half an hour before the current time. Another way of opening the archive uses the timeline length and the start offset saved in Settings. A camera that is not on a recorder, and that has no SD card and no remote storage, says "No SD card or remote storage." and does not look for recordings.
 * **Navigation**: The timeline can be scrolled left and right by dragging it with the left mouse button.
 * **Zoom (Scaling)**: You can smoothly change the timeline scale with the mouse scroll wheel (or Zoom buttons) – from viewing the entire day down to a precise 10-minute precision view.
 * **Quick Zoom Shortcuts**: The bottom control bar features dedicated circular icon buttons to instantly scale the timeline view:

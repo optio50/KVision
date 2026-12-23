@@ -10,7 +10,11 @@
 #include <QMap>
 #include <QTimer>
 #include <QUuid>
+#include <QHash>
+#include <QList>
+#include <functional>
 #include "hcnetsdk_compat.h"
+#include "playbackstorage.h"
 
 struct PlaybackSegment {
     QDateTime startTime;
@@ -34,6 +38,7 @@ struct HikvisionSearchSession {
     QList<int> accumulatedDays;
     bool sdkFallbackStarted = false;
     bool authRefused = false;
+    bool storageChecked = false;
 };
 
 class HikvisionISAPI : public QObject
@@ -55,6 +60,8 @@ public:
                                         bool line, bool intrusion, bool entrance, int token);
     Q_INVOKABLE void searchMonthAvailability(const QVariantMap &recorderInfo, int channelId, int year, int month);
     Q_INVOKABLE void cancelAllSearches();
+    // Drop a remembered storage answer so the next playback looks again.
+    Q_INVOKABLE void forgetPlaybackStorage(const QString &ip);
 
 signals:
     void searchFinished(const QString &recorderIp, int channelId, const QDateTime &startTime, const QVariantList &segments);
@@ -63,6 +70,9 @@ signals:
     void smartSearchFinished(int token, const QVariantList &hits, const QString &note);
     void searchFailed(const QString &recorderIp, int channelId, const QDateTime &startTime, const QString &error);
     void monthAvailabilityFinished(const QString &recorderIp, int channelId, int year, int month, const QVariantList &daysWithRecords, bool success);
+    // A standalone camera's storage pages have been read. hasStorage is false only when
+    // there is no SD card and no remote storage.
+    void playbackStorageReady(const QString &recorderIp, bool hasStorage);
 
 private slots:
     void onAuthenticationRequired(QNetworkReply *reply, QAuthenticator *authenticator);
@@ -71,6 +81,10 @@ private slots:
 private:
     void doSearchRequest(const QString &sessionId);
     void startSdkSearch(const QString &sessionId);
+    void searchEventsNow(const QVariantMap &recorderInfo, int channelId, const QDateTime &start, const QDateTime &end);
+    void askStorage(const QVariantMap &info, const std::function<void(PlaybackStorage)> &done);
+    void deliverStorage(const QString &ip, PlaybackStorage decision);
+    void finishNoStorage(const QString &sessionId);
     static void fillSdkTime(NET_DVR_TIME &out, const QDateTime &value);
     static QDateTime fromSdkTime(const NET_DVR_TIME_SEARCH &value);
 
@@ -79,6 +93,8 @@ private:
     QString m_currentPassword;
     QMap<QString, HikvisionSearchSession> m_sessions;
     QMap<QString, QNetworkReply*> m_activeReplies;
+    QHash<QString, PlaybackStorage> m_storageKnown;
+    QHash<QString, QList<std::function<void(PlaybackStorage)>>> m_storageWaiters;
 };
 
 #endif // HIKVISIONISAPI_H

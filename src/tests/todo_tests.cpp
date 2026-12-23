@@ -15,6 +15,7 @@
 #include "talkauth.h"
 #include "hikvisionsearchtime.h"
 #include "timelineauth.h"
+#include "playbackstorage.h"
 
 #include <gtest/gtest.h>
 
@@ -132,6 +133,56 @@ TEST(SmartSearch, StillFansOutWhenTheRecorderDoesNotSupportAllCameras)
     EXPECT_TRUE(smartSearchFansOut(SmartAsk::None));
     EXPECT_FALSE(smartSearchFansOut(SmartAsk::Answered));
     EXPECT_EQ(classifySmartHttp(200, QByteArray("Invalid Operation"), false), SmartAsk::Unsupported);
+}
+
+TEST(PlaybackStorage, NoCardAndNoRemoteStopsTheSearch)
+{
+    const QByteArray emptyCard = QByteArray(
+        "<hddList><hdd><hddType>SD</hddType><status>notexist</status><capacity>0</capacity></hdd></hddList>");
+    const QByteArray offlineCard = QByteArray(
+        "<hddList><hdd><hddType>SD</hddType><status>offline</status><capacity>0</capacity></hdd></hddList>");
+    const QByteArray noSlots = QByteArray("<hddList></hddList>");
+    const QByteArray blankNas = QByteArray(
+        "<nasList><nas><ipAddress>0.0.0.0</ipAddress><status>offline</status></nas></nasList>");
+    const QByteArray cloudOff = QByteArray("<CloudStorage><enabled>false</enabled></CloudStorage>");
+
+    EXPECT_EQ(playbackStorageDecision(playbackDisks(200, emptyCard), playbackNas(200, blankNas), playbackCloud(200, cloudOff)),
+              PlaybackStorage::None);
+    EXPECT_EQ(playbackStorageDecision(playbackDisks(200, offlineCard), playbackNas(404, QByteArray()), playbackCloud(404, QByteArray())),
+              PlaybackStorage::None);
+    EXPECT_EQ(playbackStorageDecision(playbackDisks(200, noSlots), playbackNas(200, blankNas), playbackCloud(200, cloudOff)),
+              PlaybackStorage::None);
+}
+
+TEST(PlaybackStorage, ACardOrRemoteStorageKeepsTheSearch)
+{
+    const QByteArray card = QByteArray(
+        "<hddList><hdd><hddType>SD</hddType><status>ok</status><capacity>60906</capacity></hdd></hddList>");
+    const QByteArray unformatted = QByteArray(
+        "<hddList><hdd><hddType>SD</hddType><status>unformatted</status><capacity>1024</capacity></hdd></hddList>");
+    const QByteArray nas = QByteArray(
+        "<nasList><nas><ipAddress>192.168.1.20</ipAddress><status>offline</status></nas></nasList>");
+    const QByteArray cloud = QByteArray("<CloudStorage><enabled>true</enabled></CloudStorage>");
+    const QByteArray emptyCard = QByteArray(
+        "<hddList><hdd><hddType>SD</hddType><status>notexist</status><capacity>0</capacity></hdd></hddList>");
+
+    EXPECT_EQ(playbackDisks(200, card).local, StorageList::Present);
+    EXPECT_EQ(playbackStorageDecision(playbackDisks(200, card), StorageList::Empty, StorageList::Empty), PlaybackStorage::Present);
+    EXPECT_EQ(playbackStorageDecision(playbackDisks(200, unformatted), StorageList::Empty, StorageList::Empty), PlaybackStorage::Present);
+    EXPECT_EQ(playbackStorageDecision(playbackDisks(200, emptyCard), playbackNas(200, nas), StorageList::Empty), PlaybackStorage::Present);
+    EXPECT_EQ(playbackStorageDecision(playbackDisks(200, emptyCard), StorageList::Empty, playbackCloud(200, cloud)), PlaybackStorage::Present);
+}
+
+TEST(PlaybackStorage, AnUnclearAnswerStillSearches)
+{
+    const QByteArray emptyCard = QByteArray(
+        "<hddList><hdd><status>notexist</status><capacity>0</capacity></hdd></hddList>");
+    EXPECT_EQ(playbackDisks(404, QByteArray()).local, StorageList::Unread);
+    EXPECT_EQ(playbackDisks(401, QByteArray()).local, StorageList::Refused);
+    EXPECT_EQ(playbackStorageDecision(playbackDisks(200, emptyCard), StorageList::Unread, StorageList::Empty), PlaybackStorage::Unknown);
+    EXPECT_EQ(playbackStorageDecision(playbackDisks(401, QByteArray()), StorageList::Empty, StorageList::Empty), PlaybackStorage::Refused);
+    EXPECT_EQ(playbackNas(404, QByteArray()), StorageList::Empty);
+    EXPECT_EQ(playbackCloud(404, QByteArray()), StorageList::Empty);
 }
 
 TEST(TimelineAuth, DoesNotSendARefusedPasswordAgain)

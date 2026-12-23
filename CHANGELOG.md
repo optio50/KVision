@@ -5,6 +5,7 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Changed
+* **A camera with nowhere to record says so.** Opening playback on a standalone camera that has no SD card and no remote storage shows "No SD card or remote storage." and does not search for recordings. A camera that has a card or remote storage, and a recorder channel, are unchanged.
 * **The camera name on the timeline has no dark box.** The name stays at the left of the recording bar, and the bar shows through behind it.
 * **Snapshot and Swap viewports leave the right-click menu.** The snapshot button on the tile still saves a picture. Dragging a tile still swaps cameras when that is allowed.
 * **Today plays a time that was recorded.** From yesterday, Today keeps the same clock time when that time has already happened. When it is still ahead, playback starts just before the current time. The timeline ends at the current time, so the right side is not future time.

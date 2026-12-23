@@ -413,6 +413,10 @@ FocusScope {
     property var quickPlaybackActivationTime: null
     property int quickPlaybackOffset: 1740
     property int quickPlaybackSpeed: 1
+    // A standalone camera waits until its storage pages answer before playback starts.
+    property bool quickPlaybackWaitStorage: false
+    property bool quickPlaybackPlayerReady: false
+    property string quickPlaybackNote: ""
     property bool isQuickPlaybackPaused: false
     property var quickPlaybackSegments: []
     property var quickPlaybackEvents: []
@@ -525,6 +529,8 @@ FocusScope {
 
     onIsQuickPlaybackChanged: {
         if (isQuickPlayback) {
+            root.quickPlaybackNote = ""
+            root.quickPlaybackWaitStorage = root.isHikvision && root.isStandaloneCamera
             quickPlaybackActivationTime = new Date();
             quickPlaybackOffset = 1740;
             quickPlaybackSpeed = 1;
@@ -538,7 +544,8 @@ FocusScope {
                 "httpPort": httpPort || 80,
                 "rtspPort": rtspPort || 554,
                 "username": username,
-                "password": password
+                "password": password,
+                "standalone": root.isHikvision && root.isStandaloneCamera
             };
             var start = new Date(quickPlaybackActivationTime);
             start.setHours(0,0,0,0);
@@ -552,10 +559,14 @@ FocusScope {
             HikvisionISAPI.searchRecordings(recorderInfoForCam, channelId, start, end);
             HikvisionISAPI.searchEvents(recorderInfoForCam, channelId, start, end);
             
-            // Playback will start in quickPlaybackPlayerLoader.onLoaded
-            quickPlaybackTimer.start();
+            // Playback starts in the loader once storage is known. A camera with no card does not start.
+            if (root.quickPlaybackNote === "")
+                quickPlaybackTimer.start();
         } else {
             pendingQuickPlaybackSeek = false;
+            root.quickPlaybackWaitStorage = false
+            root.quickPlaybackPlayerReady = false
+            root.quickPlaybackNote = ""
             quickPlaybackTimer.stop();
             isRestoringLiveView = true;
             restoringLiveViewTimer.restart();
@@ -618,6 +629,8 @@ FocusScope {
                 }
                 root.updateQuickPlaybackSegments();
 
+                if (root.quickPlaybackNote !== "")
+                    return
                 if (root.pendingQuickPlaybackSeek) {
                     root.pendingQuickPlaybackSeek = false;
                     if (adjustedSegments.length > 0 && root.quickPlaybackActivationTime) {
@@ -653,6 +666,41 @@ FocusScope {
                 }
             }
         }
+        function onSearchFailed(searchRecorderIp, searchChannelId, startTime, error) {
+            if (!root.isQuickPlayback || searchRecorderIp !== root.recorderIp || searchChannelId !== root.channelId)
+                return
+            if (error !== "no-storage")
+                return
+            root.quickPlaybackWaitStorage = false
+            root.quickPlaybackTimer.stop()
+            root.pendingQuickPlaybackSeek = false
+            root.quickPlaybackNote = qsTr("No SD card or remote storage.")
+            if (quickPlaybackPlayerLoader.item)
+                quickPlaybackPlayerLoader.item.stop()
+        }
+        function onPlaybackStorageReady(storageIp, hasStorage) {
+            if (!root.isQuickPlayback || storageIp !== root.recorderIp || !root.quickPlaybackWaitStorage)
+                return
+            root.quickPlaybackWaitStorage = false
+            if (!hasStorage) {
+                root.quickPlaybackTimer.stop()
+                root.pendingQuickPlaybackSeek = false
+                root.quickPlaybackNote = qsTr("No SD card or remote storage.")
+                if (quickPlaybackPlayerLoader.item)
+                    quickPlaybackPlayerLoader.item.stop()
+                return
+            }
+            root.startQuickPlaybackIfReady()
+        }
+    }
+
+    function startQuickPlaybackIfReady() {
+        if (root.quickPlaybackNote !== "" || root.quickPlaybackWaitStorage || !root.quickPlaybackPlayerReady)
+            return
+        if (!quickPlaybackPlayerLoader.item || !root.quickPlaybackActivationTime)
+            return
+        var playStart = new Date(root.quickPlaybackActivationTime.getTime() - (1800 - root.quickPlaybackOffset) * 1000)
+        quickPlaybackPlayerLoader.item.playAtTime(playStart)
     }
 
     // Lookup names from the globally saved recorders JSON
@@ -2523,7 +2571,7 @@ FocusScope {
                     showVcaOverlay: (typeof generalSettings === "undefined") || generalSettings.showPlaybackVcaOverlay
                     muted: root.muted
                     volume: root.volume
-                    playerStatusMessage: qsTr("LNG_00159")
+                    playerStatusMessage: root.quickPlaybackNote !== "" ? root.quickPlaybackNote : qsTr("LNG_00159")
 
                     onVideoSizeChanged: {
                         if (root.isOneToOne && root.isQuickPlayback) {
@@ -2546,8 +2594,8 @@ FocusScope {
                 sourceComponent: quickPlaybackPlayerComponent
 
                 onLoaded: {
-                    var playStart = new Date(root.quickPlaybackActivationTime.getTime() - (1800 - root.quickPlaybackOffset) * 1000);
-                    item.playAtTime(playStart);
+                    root.quickPlaybackPlayerReady = true
+                    root.startQuickPlaybackIfReady()
                 }
             }
         }
@@ -3984,6 +4032,11 @@ FocusScope {
                         cursorShape: Qt.PointingHandCursor
                         onContainsMouseChanged: playerHoverArea.updateHoverState()
                         onClicked: {
+                            if (!root.isQuickPlayback) {
+                                root.quickPlaybackNote = ""
+                                root.quickPlaybackPlayerReady = false
+                                root.quickPlaybackWaitStorage = root.isHikvision && root.isStandaloneCamera
+                            }
                             root.isQuickPlayback = !root.isQuickPlayback;
                         }
                     }

@@ -142,6 +142,8 @@ Window {
     property var monthNames: [qsTr("LNG_00185"), qsTr("LNG_00184"), qsTr("LNG_00183"), qsTr("LNG_00182"), qsTr("LNG_00181"), qsTr("LNG_00180"), qsTr("LNG_00179"), qsTr("LNG_00178"), qsTr("LNG_00177"), qsTr("LNG_00176"), qsTr("LNG_00175"), qsTr("LNG_00174")]
 
     property bool isSearchingRecordings: false
+    // Standalone cameras that answered with no SD card and no remote storage. Keyed by address.
+    property var camerasWithoutStorage: ({})
     property var monthAvailabilityFetching: ({})
     property bool isSearchingMonth: Object.keys(monthAvailabilityFetching).length > 0
 
@@ -421,6 +423,94 @@ Window {
 
     // The quick search and the day searches share one answer signal. The quick search is the
     // one whose start time was saved. A day search starts at midnight and is never this.
+    function standaloneForIp(ip) {
+        for (var i = 0; i < recordersList.length; ++i) {
+            var rec = recordersList[i]
+            if (!rec || rec.ip !== ip)
+                continue
+            if (rec.kind === "rtsp" || rec.streamUrl)
+                return false
+            var count = rec.cameras ? rec.cameras.length : 0
+            return count <= 2
+        }
+        return false
+    }
+
+    function recorderInfoForSearch(src) {
+        var httpPort = src.httpPort || (src.port == 8000 ? 80 : src.port) || 80
+        return {
+            "ip": src.ip,
+            "port": src.sdkPort || src.port || 8000,
+            "sdkPort": src.sdkPort || src.port || 8000,
+            "httpPort": httpPort,
+            "rtspPort": src.rtspPort || 554,
+            "username": src.username,
+            "password": src.password,
+            "standalone": standaloneForIp(src.ip)
+        }
+    }
+
+    // The camera has nowhere to keep a recording. Leave an empty day and do not start playback.
+    function noteNoStorage(ip) {
+        if (!ip)
+            return
+        if (camerasWithoutStorage[ip] !== true) {
+            var next = Object.assign({}, camerasWithoutStorage)
+            next[ip] = true
+            camerasWithoutStorage = next
+        }
+        var tempSeek = Object.assign({}, pendingInitialSeek)
+        var tempFast = Object.assign({}, activeFastSearches)
+        var tempFetching = Object.assign({}, activePlayersFetching)
+        var tempFailed = Object.assign({}, daySearchFailed)
+        for (var key in tempSeek) {
+            if (key.indexOf(ip + "_") === 0)
+                delete tempSeek[key]
+        }
+        for (var fastKey in tempFast) {
+            if (fastKey.indexOf(ip + "_") === 0)
+                delete tempFast[fastKey]
+        }
+        for (var fetchKey in tempFetching) {
+            if (fetchKey.indexOf(ip + "_") === 0)
+                delete tempFetching[fetchKey]
+        }
+        for (var failedKey in tempFailed) {
+            if (failedKey.indexOf(ip + "_") === 0)
+                delete tempFailed[failedKey]
+        }
+        pendingInitialSeek = tempSeek
+        activeFastSearches = tempFast
+        activePlayersFetching = tempFetching
+        daySearchFailed = tempFailed
+
+        var tempSegments = Object.assign({}, rootWindow.playbackSegmentsCache)
+        var tempEvents = Object.assign({}, rootWindow.playbackEventsCache)
+        var wrote = false
+        for (var i = 0; i < activePlayersList.length; ++i) {
+            var cam = activePlayersList[i]
+            if (!cam || cam.ip !== ip)
+                continue
+            var cacheKey = cam.ip + "_" + cam.channelId + "_" + getDateKey(currentDate)
+            if (tempSegments[cacheKey] === undefined) {
+                tempSegments[cacheKey] = []
+                wrote = true
+            }
+            if (tempEvents[cacheKey] === undefined) {
+                tempEvents[cacheKey] = []
+                wrote = true
+            }
+        }
+        if (wrote) {
+            rootWindow.playbackSegmentsCache = tempSegments
+            rootWindow.playbackEventsCache = tempEvents
+        }
+        if (recorderInfo && recorderInfo.ip === ip)
+            isPlaying = false
+        isSearchingRecordings = isAnyCameraSearching()
+        timeline.requestPaint()
+    }
+
     function takeFastSearchResult(recorderIp, channelId, startTime) {
         var key = recorderIp + "_" + channelId;
         var expected = activeFastSearches[key];
@@ -906,6 +996,11 @@ Window {
                 timeline.requestPaint();
         }
         function onSearchFailed(recorderIp, channelId, startTime, error) {
+            if (error === "no-storage") {
+                takeFastSearchResult(recorderIp, channelId, startTime)
+                noteNoStorage(recorderIp)
+                return
+            }
             if (takeFastSearchResult(recorderIp, channelId, startTime)) {
                 playbackWindow.isSearchingRecordings = isAnyCameraSearching();
                 checkInitialSeek(recorderIp, channelId, []);
@@ -1150,15 +1245,16 @@ Window {
         tempFetching[key] = true;
         monthAvailabilityFetching = tempFetching;
         
-        var recorderInfoForCam = {
-            "ip": ip,
-            "port": recInfo.sdkPort || recInfo.port || 8000,
-            "sdkPort": recInfo.sdkPort || recInfo.port || 8000,
-            "httpPort": recInfo.httpPort || (recInfo.port == 8000 ? 80 : recInfo.port) || 80,
-            "rtspPort": recInfo.rtspPort || 554,
-            "username": recInfo.username,
-            "password": recInfo.password
-        };
+        if (camerasWithoutStorage[ip] === true) {
+            var tempAvails = Object.assign({}, rootWindow.monthAvailabilitiesCache)
+            tempAvails[key] = []
+            rootWindow.monthAvailabilitiesCache = tempAvails
+            var tempMonth = Object.assign({}, monthAvailabilityFetching)
+            delete tempMonth[key]
+            monthAvailabilityFetching = tempMonth
+            return
+        }
+        var recorderInfoForCam = recorderInfoForSearch(recInfo);
         
         HikvisionISAPI.searchMonthAvailability(recorderInfoForCam, chId, y, m + 1);
     }
@@ -1239,15 +1335,11 @@ Window {
         tempFast[key] = start.getTime();
         activeFastSearches = tempFast;
 
-        var recorderInfoForCam = {
-            "ip": cam.ip,
-            "port": cam.sdkPort || cam.port || 8000,
-            "sdkPort": cam.sdkPort || cam.port || 8000,
-            "httpPort": cam.httpPort || (cam.port == 8000 ? 80 : cam.port) || 80,
-            "rtspPort": cam.rtspPort || 554,
-            "username": cam.username,
-            "password": cam.password
-        };
+        if (camerasWithoutStorage[cam.ip] === true) {
+            noteNoStorage(cam.ip)
+            return
+        }
+        var recorderInfoForCam = recorderInfoForSearch(cam);
         
         HikvisionISAPI.searchRecordings(recorderInfoForCam, cam.channelId, start, end);
     }
@@ -1433,15 +1525,11 @@ Window {
         end.setHours(23,59,59,999)
         end.setDate(end.getDate() + 1)
         
-        var recorderInfoForCam = {
-            "ip": cam.ip,
-            "port": cam.sdkPort || cam.port || 8000,
-            "sdkPort": cam.sdkPort || cam.port || 8000,
-            "httpPort": cam.httpPort || (cam.port == 8000 ? 80 : cam.port) || 80,
-            "rtspPort": cam.rtspPort || 554,
-            "username": cam.username,
-            "password": cam.password
-        };
+        if (camerasWithoutStorage[cam.ip] === true) {
+            noteNoStorage(cam.ip)
+            return
+        }
+        var recorderInfoForCam = recorderInfoForSearch(cam);
         HikvisionISAPI.searchRecordings(recorderInfoForCam, cam.channelId, start, end);
         HikvisionISAPI.searchEvents(recorderInfoForCam, cam.channelId, start, end);
     }
@@ -1496,6 +1584,10 @@ Window {
                 if (i !== selectedPlayerIndex) continue; // Only load day segments for the selected camera!
                 var cam = activePlayersList[i];
                 if (!cam) continue;
+                if (camerasWithoutStorage[cam.ip] === true) {
+                    noteNoStorage(cam.ip)
+                    continue
+                }
                 
                 var cacheKey = cam.ip + "_" + cam.channelId + "_" + searchDateKey;
                 var fetchKey = cam.ip + "_" + cam.channelId + "_" + searchDateKey;
@@ -1526,15 +1618,7 @@ Window {
                 end.setHours(23,59,59,999)
                 end.setDate(end.getDate() + 1)
                 
-                var recorderInfoForCam = {
-                    "ip": cam.ip,
-                    "port": cam.sdkPort || cam.port || 8000,
-                    "sdkPort": cam.sdkPort || cam.port || 8000,
-                    "httpPort": cam.httpPort || (cam.port == 8000 ? 80 : cam.port) || 80,
-                    "rtspPort": cam.rtspPort || 554,
-                    "username": cam.username,
-                    "password": cam.password
-                };
+                var recorderInfoForCam = recorderInfoForSearch(cam);
                 if (!haveSegments) {
                     tempFetching[fetchKey] = true;
                     changedFetching = true;
@@ -2685,6 +2769,8 @@ Window {
                                               if (!modelData || recorderIp === "") {
                                                   return "";
                                               }
+                                              if (playbackWindow.camerasWithoutStorage[recorderIp] === true)
+                                                  return qsTr("No SD card or remote storage.")
                                               var seekKey = recorderIp + "_" + channelId;
                                               if (playbackWindow.pendingInitialSeek[seekKey] === true) {
                                                   return qsTr("LNG_00161");
@@ -2713,6 +2799,8 @@ Window {
                                              if (!modelData || recorderIp === "" || username === "" || password === "") {
                                                  return;
                                              }
+                                             if (playbackWindow.camerasWithoutStorage[recorderIp] === true)
+                                                 return;
                                              var currentKey = recorderIp + ":" + port + ":" + channelId;
                                              lastPlayedKey = currentKey;
                                              playerItem.playAtTime(targetTime);
@@ -2723,6 +2811,8 @@ Window {
                                              if (!modelData || recorderIp === "" || username === "" || password === "") {
                                                  return;
                                              }
+                                             if (playbackWindow.camerasWithoutStorage[recorderIp] === true)
+                                                 return;
                                              var seekKey = recorderIp + "_" + channelId;
                                              if (pendingInitialSeek[seekKey] === true) {
                                                  // Don't play yet, wait until initial seek is resolved!
@@ -3841,12 +3931,16 @@ Window {
                                     return "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='" + colorStr + "' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'><path d='M23 4v6h-6'></path><path d='M20.49 15a9 9 0 1 1-2.12-9.36L23 10'></path></svg>"
                                 }
                                 onClicked: {
+                                    var nextStorage = Object.assign({}, camerasWithoutStorage)
                                     for (var i = 0; i < activePlayersList.length; i++) {
                                         var cam = activePlayersList[i];
                                         if (cam) {
                                             clearCacheForCamera(cam.ip, cam.channelId);
+                                            delete nextStorage[cam.ip]
+                                            HikvisionISAPI.forgetPlaybackStorage(cam.ip)
                                         }
                                     }
+                                    camerasWithoutStorage = nextStorage
                                     searchRecordingsForDate(currentDate)
                                 }
                                 ToolTip.delay: Compact.toolTipDelay

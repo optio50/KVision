@@ -173,7 +173,8 @@ public:
         if (msg.isEmpty())
             msg = QCoreApplication::translate("HikvisionArchivePlayer", "Loading Hikvision archive...");
 
-        const bool isError = msg.contains(QStringLiteral("Brak"), Qt::CaseInsensitive);
+        const bool isError = msg.contains(QStringLiteral("Brak"), Qt::CaseInsensitive)
+            || msg.contains(QStringLiteral("No SD card"), Qt::CaseInsensitive);
         const QColor themeColor = isError ? QColor("#e74c3c") : QColor("#00f5d4");
         const QString themeIcon = isError ? QStringLiteral("\u26A0") : QStringLiteral("\u21BB");
 

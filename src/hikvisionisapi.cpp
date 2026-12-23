@@ -97,6 +97,21 @@ void postIfAlive(const QPointer<HikvisionISAPI> &self, const std::function<void(
 
 void HikvisionISAPI::searchEvents(const QVariantMap &recorderInfo, int channelId, const QDateTime &start, const QDateTime &end)
 {
+    if (!recorderInfo.value(QStringLiteral("standalone")).toBool()) {
+        searchEventsNow(recorderInfo, channelId, start, end);
+        return;
+    }
+    askStorage(recorderInfo, [this, recorderInfo, channelId, start, end](PlaybackStorage decision) {
+        if (decision == PlaybackStorage::None || decision == PlaybackStorage::Refused) {
+            emit eventsFinished(recorderInfo.value(QStringLiteral("ip")).toString(), channelId, start, {});
+            return;
+        }
+        searchEventsNow(recorderInfo, channelId, start, end);
+    });
+}
+
+void HikvisionISAPI::searchEventsNow(const QVariantMap &recorderInfo, int channelId, const QDateTime &start, const QDateTime &end)
+{
     HikvisionSearchSession session;
     session.recorderInfo = recorderInfo;
     session.channelId = channelId;
@@ -239,12 +254,34 @@ void HikvisionISAPI::doSearchRequest(const QString &sessionId)
     m_currentPassword = pass;
 
     const bool alreadyRefused = LoginGuard::instance().isRefused(ip, user, pass);
-    if (!timelinePostsHttp(session.channelId, alreadyRefused)) {
-        if (alreadyRefused) {
-            emit searchFailed(ip, session.channelId, session.startTime, tr("Login refused"));
-            m_sessions.remove(sessionId);
-            return;
-        }
+    if (alreadyRefused) {
+        emit searchFailed(ip, session.channelId, session.startTime, tr("Login refused"));
+        m_sessions.remove(sessionId);
+        return;
+    }
+    // A camera on its own has nowhere to record without a card or a remote disk.
+    // An NVR keeps its disks, so that search is unchanged.
+    if (session.recorderInfo.value(QStringLiteral("standalone")).toBool() && !session.storageChecked) {
+        m_sessions[sessionId].storageChecked = true;
+        const QVariantMap info = session.recorderInfo;
+        askStorage(info, [this, sessionId](PlaybackStorage decision) {
+            if (!m_sessions.contains(sessionId))
+                return;
+            if (decision == PlaybackStorage::None) {
+                finishNoStorage(sessionId);
+                return;
+            }
+            if (decision == PlaybackStorage::Refused) {
+                const HikvisionSearchSession refused = m_sessions.take(sessionId);
+                emit searchFailed(refused.recorderInfo.value(QStringLiteral("ip")).toString(), refused.channelId,
+                                  refused.startTime, tr("Login refused"));
+                return;
+            }
+            doSearchRequest(sessionId);
+        });
+        return;
+    }
+    if (!timelinePostsHttp(session.channelId, false)) {
         qWarning() << "[ISAPI] Standalone camera; using SDK recording search";
         startSdkSearch(sessionId);
         return;
@@ -1497,6 +1534,90 @@ void HikvisionISAPI::searchSmartTargets(const QVariantMap &recorderInfo, const Q
 
         postIfAlive(self, [token, hits, note](HikvisionISAPI *api) {
             emit api->smartSearchFinished(token, hits, note);
+        });
+    });
+    connect(worker, &QThread::finished, worker, &QThread::deleteLater);
+    worker->start();
+}
+
+namespace {
+PlaybackStorage readPlaybackStorage(const QString &ip, int port, const QString &user, const QString &pass)
+{
+    if (LoginGuard::instance().isRefused(ip, user, pass))
+        return PlaybackStorage::Refused;
+    const QString root = QStringLiteral("http://%1:%2").arg(ip).arg(port > 0 ? port : 80);
+    const SmartHttp hdd = smartHttp(ip, user, pass, root + QStringLiteral("/ISAPI/ContentMgmt/Storage/hdd"),
+                                    QByteArray(), 4, QByteArray(), false);
+    const PlaybackDisks disks = playbackDisks(hdd.status, hdd.body);
+    if (disks.local == StorageList::Refused)
+        return PlaybackStorage::Refused;
+    if (disks.local == StorageList::Present || disks.remote)
+        return PlaybackStorage::Present;
+    const SmartHttp nas = smartHttp(ip, user, pass, root + QStringLiteral("/ISAPI/ContentMgmt/Storage/nas"),
+                                    QByteArray(), 4, QByteArray(), false);
+    const StorageList nasList = playbackNas(nas.status, nas.body);
+    if (nasList == StorageList::Refused)
+        return PlaybackStorage::Refused;
+    if (nasList == StorageList::Present)
+        return PlaybackStorage::Present;
+    const SmartHttp cloud = smartHttp(ip, user, pass, root + QStringLiteral("/ISAPI/ContentMgmt/Storage/cloud"),
+                                      QByteArray(), 4, QByteArray(), false);
+    return playbackStorageDecision(disks, nasList, playbackCloud(cloud.status, cloud.body));
+}
+}
+
+void HikvisionISAPI::forgetPlaybackStorage(const QString &ip)
+{
+    if (ip.isEmpty())
+        m_storageKnown.clear();
+    else
+        m_storageKnown.remove(ip);
+}
+
+void HikvisionISAPI::finishNoStorage(const QString &sessionId)
+{
+    if (!m_sessions.contains(sessionId))
+        return;
+    const HikvisionSearchSession session = m_sessions.take(sessionId);
+    const QString ip = session.recorderInfo.value(QStringLiteral("ip")).toString();
+    if (session.isMonthSearch) {
+        emit monthAvailabilityFinished(ip, session.channelId, session.year, session.month, {}, true);
+        return;
+    }
+    emit searchFailed(ip, session.channelId, session.startTime, QStringLiteral("no-storage"));
+}
+
+void HikvisionISAPI::deliverStorage(const QString &ip, PlaybackStorage decision)
+{
+    // One answer per camera until Refresh. Unknown still searches; it just does not ask the pages again.
+    m_storageKnown.insert(ip, decision);
+    const QList<std::function<void(PlaybackStorage)>> waiters = m_storageWaiters.take(ip);
+    emit playbackStorageReady(ip, decision != PlaybackStorage::None);
+    for (const std::function<void(PlaybackStorage)> &done : waiters)
+        done(decision);
+}
+
+void HikvisionISAPI::askStorage(const QVariantMap &info, const std::function<void(PlaybackStorage)> &done)
+{
+    const QString ip = info.value(QStringLiteral("ip")).toString();
+    if (m_storageKnown.contains(ip)) {
+        const PlaybackStorage known = m_storageKnown.value(ip);
+        emit playbackStorageReady(ip, known != PlaybackStorage::None);
+        done(known);
+        return;
+    }
+    m_storageWaiters[ip].append(done);
+    if (m_storageWaiters[ip].size() > 1)
+        return;
+
+    const int port = info.value(QStringLiteral("httpPort")).toInt();
+    const QString user = info.value(QStringLiteral("username")).toString();
+    const QString pass = info.value(QStringLiteral("password")).toString();
+    QPointer<HikvisionISAPI> self(this);
+    QThread *worker = QThread::create([self, ip, port, user, pass]() {
+        const PlaybackStorage decision = readPlaybackStorage(ip, port, user, pass);
+        postIfAlive(self, [ip, decision](HikvisionISAPI *api) {
+            api->deliverStorage(ip, decision);
         });
     });
     connect(worker, &QThread::finished, worker, &QThread::deleteLater);
