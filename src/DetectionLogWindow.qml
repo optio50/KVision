@@ -160,6 +160,84 @@ Window {
     property string notice: ""
     property bool loading: false
     property bool ready: false
+    property var enhancedFiles: ({})
+    property var enhanceJobs: ({})
+    property int enhanceEpoch: 0
+
+    function noteEnhanceJob(src, dest) {
+        if (!src || !dest)
+            return;
+        var next = {};
+        var jobs = logWin.enhanceJobs;
+        if (jobs) {
+            for (var k in jobs) {
+                if (jobs.hasOwnProperty(k))
+                    next[k] = jobs[k];
+            }
+        }
+        next[dest] = src;
+        logWin.enhanceJobs = next;
+    }
+
+    function forgetEnhanceJob(dest) {
+        if (!dest)
+            return;
+        var jobs = logWin.enhanceJobs;
+        if (!jobs || !jobs[dest])
+            return;
+        var next = {};
+        for (var k in jobs) {
+            if (jobs.hasOwnProperty(k) && k !== dest)
+                next[k] = jobs[k];
+        }
+        logWin.enhanceJobs = next;
+    }
+
+    function rememberEnhanced(src, dest) {
+        if (!src || !dest)
+            return;
+        var next = {};
+        var files = logWin.enhancedFiles;
+        if (files) {
+            for (var k in files) {
+                if (files.hasOwnProperty(k))
+                    next[k] = files[k];
+            }
+        }
+        next[src] = dest;
+        logWin.enhancedFiles = next;
+    }
+
+    function discardEnhancedFiles() {
+        logWin.enhanceEpoch = logWin.enhanceEpoch + 1;
+        var open = logWin.viewers;
+        if (open) {
+            for (var i = 0; i < open.length; ++i) {
+                var w = open[i];
+                if (!w)
+                    continue;
+                w.enhancedPath = "";
+                w.modelOnScreen = "";
+                w.enhancing = false;
+            }
+        }
+        var files = logWin.enhancedFiles;
+        logWin.enhancedFiles = ({});
+        if (files) {
+            for (var k in files) {
+                if (files.hasOwnProperty(k) && files[k])
+                    PictureEnhance.discard(files[k]);
+            }
+        }
+        var jobs = logWin.enhanceJobs;
+        logWin.enhanceJobs = ({});
+        if (!jobs)
+            return;
+        for (var j in jobs) {
+            if (jobs.hasOwnProperty(j))
+                PictureEnhance.cancel(j);
+        }
+    }
 
     // The window is already on screen before the log is read, so the read does not hold the menu closed.
     function loadWhenShown() {
@@ -257,10 +335,127 @@ Window {
             property var items: []
             property int shown: 0
             property bool showMarks: true
+            property string enhancedPath: ""
+            property bool enhancing: false
+            property int enhanceToken: 0
+            property string pendingSrc: ""
+            property string pendingDest: ""
+            property string pendingModel: ""
+            property string chosenModel: "upscayl-standard-4x"
+            property string modelOnScreen: ""
+            property int jobEpoch: 0
             // 1 if the camera's own picture already has the red frame, 0 if not, -1 if it cannot be told; looked up per picture
             property int hasFrame: -1
             signal closed()
-            onShownChanged: { pv.updateFrame(); pv.resetZoom() }
+            onShownChanged: { pv.enhancedPath = ""; pv.modelOnScreen = ""; pv.updateFrame(); pv.resetZoom() }
+            function copyKey(src, model) {
+                return src + "\n" + model;
+            }
+            function modelTag(model) {
+                if (model === "high-fidelity-4x")
+                    return "fidelity";
+                if (model === "upscayl-lite-4x")
+                    return "fast";
+                return "standard";
+            }
+            function modelLabel(model) {
+                if (model === "high-fidelity-4x")
+                    return qsTr("High fidelity");
+                if (model === "upscayl-lite-4x")
+                    return qsTr("Fast");
+                return qsTr("Standard");
+            }
+            function cachedCopy(model) {
+                if (pv.items.length === 0 || pv.shown < 0 || pv.shown >= pv.items.length || !logWin)
+                    return "";
+                var files = logWin.enhancedFiles;
+                var key = pv.copyKey(pv.items[pv.shown].path, model);
+                return files && files[key] ? files[key] : "";
+            }
+            function showCopy(model, path) {
+                pv.chosenModel = model;
+                pv.modelOnScreen = model;
+                pv.enhancedPath = "";
+                pv.enhancedPath = path;
+            }
+            function showOriginal() {
+                pv.enhancedPath = "";
+                pv.modelOnScreen = "";
+            }
+            function toggleView() {
+                if (pv.enhancedPath !== "") {
+                    pv.showOriginal();
+                    return;
+                }
+                pv.enhance(pv.chosenModel);
+            }
+            function enhance(model) {
+                if (pv.items.length === 0 || !pv.items[pv.shown].path)
+                    return;
+                if (!model)
+                    model = pv.chosenModel;
+                var it = pv.items[pv.shown];
+                var hit = pv.cachedCopy(model);
+                if (hit !== "") {
+                    pv.showCopy(model, hit);
+                    return;
+                }
+                if (pv.enhancing)
+                    return;
+                var dir = Context.configDirPath() + "/logs/enhanced";
+                if (!Context.mkpath(dir)) {
+                    logWin.notice = qsTr("The picture could not be enhanced");
+                    return;
+                }
+                var base = String(it.path);
+                var slash = Math.max(base.lastIndexOf("/"), base.lastIndexOf("\\"));
+                base = base.substring(slash + 1).replace(/\.[^.]+$/, "");
+                base = base.replace(/[^A-Za-z0-9._-]/g, "_");
+                if (base === "")
+                    base = "picture";
+                pv.enhancing = true;
+                pv.enhanceToken = pv.enhanceToken + 1;
+                pv.pendingSrc = it.path;
+                pv.pendingModel = model;
+                pv.chosenModel = model;
+                pv.jobEpoch = logWin.enhanceEpoch;
+                pv.pendingDest = dir + "/" + base + "_" + pv.modelTag(model) + "_enhanced.jpg";
+                logWin.noteEnhanceJob(it.path, pv.pendingDest);
+                PictureEnhance.start(it.path, 0, 0, 1, 1, pv.pendingDest, pv.enhanceToken, model);
+            }
+            function enhanceFinished(token, path) {
+                if (token !== pv.enhanceToken || path !== pv.pendingDest)
+                    return;
+                pv.enhancing = false;
+                if (logWin)
+                    logWin.forgetEnhanceJob(path);
+                if (!logWin || pv.jobEpoch !== logWin.enhanceEpoch) {
+                    PictureEnhance.discard(path);
+                    return;
+                }
+                logWin.rememberEnhanced(pv.copyKey(pv.pendingSrc, pv.pendingModel), path);
+                var it = pv.items.length > pv.shown ? pv.items[pv.shown] : null;
+                if (it && it.path === pv.pendingSrc)
+                    pv.showCopy(pv.pendingModel, path);
+            }
+            function enhanceFailed(token, reason) {
+                if (!pv.enhancing || token !== pv.enhanceToken)
+                    return;
+                pv.enhancing = false;
+                if (logWin)
+                    logWin.forgetEnhanceJob(pv.pendingDest);
+                var text = qsTr("The picture could not be enhanced");
+                if (reason === "Upscayl is not installed.")
+                    text = qsTr("Upscayl is not installed.");
+                else if (reason === "The Upscayl photo model is not installed.")
+                    text = qsTr("The Upscayl photo model is not installed.");
+                else if (reason === "High fidelity is not installed.")
+                    text = qsTr("High fidelity is not installed.");
+                else if (reason === "Fast is not installed.")
+                    text = qsTr("Fast is not installed.");
+                if (logWin)
+                    logWin.notice = text;
+            }
             Component.onCompleted: pv.updateFrame()
             // The alert often names only the first four corners. The saved rule is the whole zone.
             function zonePoly(it) {
@@ -377,7 +572,8 @@ Window {
                 anchors.right: stepRow.left
                 anchors.margins: 8
                 anchors.verticalCenter: stepRow.verticalCenter
-                text: pv.items.length > 0 ? pv.items[pv.shown].caption : ""
+                text: (pv.items.length > 0 ? pv.items[pv.shown].caption : "")
+                      + (pv.modelOnScreen !== "" ? "   " + pv.modelLabel(pv.modelOnScreen) : "")
                 color: "#eeeeee"
                 font.pixelSize: 13
                 elide: Text.ElideRight
@@ -454,6 +650,62 @@ Window {
                 Button { visible: pv.items.length > 1; text: "\u203a"; enabled: pv.shown < pv.items.length - 1; onClicked: pv.shown++
                          ToolTip.visible: hovered; ToolTip.delay: 500; ToolTip.text: qsTr("Next newest picture (Right key)") }
             }
+            Row {
+                id: enhanceRow
+                anchors.top: stepRow.bottom
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.leftMargin: 8
+                anchors.rightMargin: 8
+                spacing: 6
+                height: 32
+
+                Button {
+                    text: qsTr("Standard")
+                    font.pixelSize: 12
+                    padding: 6
+                    highlighted: pv.modelOnScreen === "upscayl-standard-4x"
+                    enabled: pv.items.length > 0 && (pv.cachedCopy("upscayl-standard-4x") !== "" || !pv.enhancing)
+                    onClicked: pv.enhance("upscayl-standard-4x")
+                    ToolTip.visible: hovered
+                    ToolTip.delay: 400
+                    ToolTip.text: qsTr("Everyday photos")
+                }
+                Button {
+                    text: qsTr("High fidelity")
+                    font.pixelSize: 12
+                    padding: 6
+                    highlighted: pv.modelOnScreen === "high-fidelity-4x"
+                    enabled: pv.items.length > 0 && (pv.cachedCopy("high-fidelity-4x") !== "" || !pv.enhancing)
+                    onClicked: pv.enhance("high-fidelity-4x")
+                    ToolTip.visible: hovered
+                    ToolTip.delay: 400
+                    ToolTip.text: qsTr("More detail")
+                }
+                Button {
+                    text: qsTr("Fast")
+                    font.pixelSize: 12
+                    padding: 6
+                    highlighted: pv.modelOnScreen === "upscayl-lite-4x"
+                    enabled: pv.items.length > 0 && (pv.cachedCopy("upscayl-lite-4x") !== "" || !pv.enhancing)
+                    onClicked: pv.enhance("upscayl-lite-4x")
+                    ToolTip.visible: hovered
+                    ToolTip.delay: 400
+                    ToolTip.text: qsTr("Quicker, a little softer")
+                }
+                Button {
+                    text: pv.enhancedPath !== "" ? qsTr("Original") : qsTr("Enhanced")
+                    font.pixelSize: 12
+                    padding: 6
+                    highlighted: pv.enhancedPath !== ""
+                    enabled: pv.items.length > 0 && (pv.enhancedPath !== "" || pv.cachedCopy(pv.chosenModel) !== "" || !pv.enhancing)
+                    onClicked: pv.toggleView()
+                    ToolTip.visible: hovered
+                    ToolTip.delay: 400
+                    ToolTip.text: pv.enhancedPath !== "" ? qsTr("Show the camera's picture")
+                                                        : qsTr("Show the enhanced picture")
+                }
+            }
             // Zoom: the mouse wheel (around the pointer), the - and + buttons or keys, double-click to zoom in on a spot and again to
             // go back. Drag the picture to move it when zoomed in. 100% is the whole picture fitted in the window. The target box
             // and the zone are drawn again at every zoom, so they stay sharp and on the target.
@@ -498,7 +750,7 @@ Window {
 
             Item {
                 id: view
-                anchors.top: stepRow.bottom
+                anchors.top: enhanceRow.bottom
                 anchors.topMargin: 6
                 anchors.left: parent.left
                 anchors.right: parent.right
@@ -512,7 +764,8 @@ Window {
                     y: 0
                     width: view.width * pv.zoom
                     height: view.height * pv.zoom
-                    source: pv.items.length > 0 ? "file://" + pv.items[pv.shown].path : ""
+                    source: pv.enhancedPath !== "" ? ("file://" + pv.enhancedPath)
+                          : (pv.items.length > 0 ? "file://" + pv.items[pv.shown].path : "")
                     fillMode: Image.PreserveAspectFit
                     asynchronous: true
                     cache: false
@@ -585,17 +838,26 @@ Window {
                 MouseArea {
                     id: panArea
                     anchors.fill: parent
-                    acceptedButtons: Qt.LeftButton
+                    acceptedButtons: Qt.LeftButton | Qt.RightButton
                     cursorShape: pv.zoom > 1 ? (pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor) : Qt.ArrowCursor
                     property real lastX: 0
                     property real lastY: 0
                     onWheel: {
-                        pv.zoomAt(wheel.angleDelta.y > 0 ? 1.25 : 0.8, wheel.x, wheel.y);
+                        var dy = wheel.angleDelta.y;
+                        if (dy === 0)
+                            dy = wheel.pixelDelta.y;
+                        if (dy === 0)
+                            return;
+                        pv.zoomAt(dy > 0 ? 1.25 : 0.8, wheel.x, wheel.y);
                         wheel.accepted = true;
+                    }
+                    onClicked: {
+                        if (mouse.button === Qt.RightButton && pv.items.length > 0)
+                            enhanceMenu.popup();
                     }
                     onPressed: { lastX = mouse.x; lastY = mouse.y; }
                     onPositionChanged: {
-                        if (!pressed || pv.zoom <= 1)
+                        if (!pressed || pv.zoom <= 1 || mouse.buttons !== Qt.LeftButton)
                             return;
                         pic.x += mouse.x - lastX;
                         pic.y += mouse.y - lastY;
@@ -610,6 +872,45 @@ Window {
                             pv.zoomAt(3, mouse.x, mouse.y);
                     }
                 }
+
+                Text {
+                    anchors.centerIn: parent
+                    visible: pv.enhancing && pv.items.length > pv.shown
+                             && pv.items[pv.shown].path === pv.pendingSrc
+                    text: qsTr("Enhancing…")
+                    color: "#00f5d4"
+                    font.pixelSize: 16
+                }
+            }
+
+            Menu {
+                id: enhanceMenu
+                MenuItem {
+                    text: qsTr("Standard")
+                    enabled: pv.items.length > 0 && (pv.cachedCopy("upscayl-standard-4x") !== "" || !pv.enhancing)
+                    onTriggered: pv.enhance("upscayl-standard-4x")
+                }
+                MenuItem {
+                    text: qsTr("High fidelity")
+                    enabled: pv.items.length > 0 && (pv.cachedCopy("high-fidelity-4x") !== "" || !pv.enhancing)
+                    onTriggered: pv.enhance("high-fidelity-4x")
+                }
+                MenuItem {
+                    text: qsTr("Fast")
+                    enabled: pv.items.length > 0 && (pv.cachedCopy("upscayl-lite-4x") !== "" || !pv.enhancing)
+                    onTriggered: pv.enhance("upscayl-lite-4x")
+                }
+                MenuItem {
+                    text: qsTr("Original")
+                    visible: pv.enhancedPath !== ""
+                    onTriggered: pv.showOriginal()
+                }
+            }
+
+            Connections {
+                target: PictureEnhance
+                onFinished: pv.enhanceFinished(token, path)
+                onFailed: pv.enhanceFailed(token, reason)
             }
         }
     }
@@ -640,6 +941,7 @@ Window {
     }
 
     onClosing: {
+        logWin.discardEnhancedFiles();
         logWin.destroy();
     }
 

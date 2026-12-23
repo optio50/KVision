@@ -84,6 +84,7 @@ int qmlRegisterSingletonInstance(const char *uri, int versionMajor, int versionM
 #include "hikvisiondownloader.h"
 #include "hikvisiontalk.h"
 #include "hikvisionevents.h"
+#include "pictureenhance.h"
 #include "detectionsoundplayer.h"
 #include "hikvisioneventlogger.h"
 #include "hikvisionbackup.h"
@@ -524,6 +525,7 @@ int main(int argc, char *argv[])
 
     auto *hikvisionEvents = new HikvisionEvents();
     qmlRegisterSingletonInstance("CCTV_Viewer.Hikvision", 1, 0, "HikvisionEvents", hikvisionEvents);
+    qmlRegisterSingletonInstance("CCTV_Viewer.Hikvision", 1, 0, "PictureEnhance", new PictureEnhance(&app));
     qmlRegisterSingletonInstance("CCTV_Viewer.Hikvision", 1, 0, "DetectionSound", new DetectionSound(&app));
 
     auto *webBrowser = new WebBrowser();

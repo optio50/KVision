@@ -15,20 +15,41 @@
 #include "talkauth.h"
 #include "hikvisionsearchtime.h"
 #include "timelineauth.h"
+#include "pictureenhance.h"
 #include "playbackstorage.h"
 
 #include <gtest/gtest.h>
+
+#include <cmath>
 
 #include <QDate>
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QSettings>
 #include <QTemporaryDir>
 
 namespace {
+
+bool touchFile(const QString &path)
+{
+    QDir().mkpath(QFileInfo(path).absolutePath());
+    QFile file(path);
+    if (!file.open(QIODevice::WriteOnly))
+        return false;
+    file.write("x");
+    file.close();
+    return true;
+}
+
+bool touchExe(const QString &path)
+{
+    return touchFile(path)
+        && QFile::setPermissions(path, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+}
 
 bool ownerOnly(const QString &path)
 {
@@ -133,6 +154,235 @@ TEST(SmartSearch, StillFansOutWhenTheRecorderDoesNotSupportAllCameras)
     EXPECT_TRUE(smartSearchFansOut(SmartAsk::None));
     EXPECT_FALSE(smartSearchFansOut(SmartAsk::Answered));
     EXPECT_EQ(classifySmartHttp(200, QByteArray("Invalid Operation"), false), SmartAsk::Unsupported);
+}
+
+TEST(PictureEnhance, CropStaysInsideThePicture)
+{
+    const EnhanceCrop mid = enhanceCrop(200, 100, 0.4, 0.2, 0.2, 0.4);
+    EXPECT_TRUE(mid.ok);
+    EXPECT_GE(mid.x, 0);
+    EXPECT_GE(mid.y, 0);
+    EXPECT_LE(mid.x + mid.w, 200);
+    EXPECT_LE(mid.y + mid.h, 100);
+    EXPECT_GT(mid.w, 40);
+    EXPECT_GT(mid.h, 40);
+    EXPECT_LT(mid.x, 80);
+    EXPECT_LT(mid.y, 20);
+
+    const EnhanceCrop corner = enhanceCrop(100, 100, 0.0, 0.0, 0.05, 0.05);
+    EXPECT_TRUE(corner.ok);
+    EXPECT_GE(corner.x, 0);
+    EXPECT_GE(corner.y, 0);
+    EXPECT_LE(corner.x + corner.w, 100);
+    EXPECT_LE(corner.y + corner.h, 100);
+    EXPECT_GE(corner.w, 16);
+    EXPECT_GE(corner.h, 16);
+
+    EXPECT_FALSE(enhanceCrop(100, 100, 0.2, 0.2, 0.0, 0.2).ok);
+    EXPECT_FALSE(enhanceCrop(100, 100, 0.0, 0.0, std::nan(""), 0.2).ok);
+}
+
+TEST(PictureEnhance, DarkFrameIsNotWashed)
+{
+    const int n = 48 * 48;
+    std::vector<uint8_t> pix(static_cast<size_t>(n * 3), 18);
+    enhanceRgb(pix.data(), pix.data(), 48, 48);
+    const int mid = (24 * 48 + 24) * 3;
+    EXPECT_NEAR(pix[static_cast<size_t>(mid)], 18, 2);
+    EXPECT_NEAR(pix[static_cast<size_t>(mid + 1)], 18, 2);
+    EXPECT_NEAR(pix[static_cast<size_t>(mid + 2)], 18, 2);
+}
+
+TEST(PictureEnhance, AnEdgeGetsClearer)
+{
+    const int w = 64;
+    const int h = 64;
+    std::vector<uint8_t> pix(static_cast<size_t>(w * h * 3));
+    for (int y = 0; y < h; ++y) {
+        for (int x = 0; x < w; ++x) {
+            const uint8_t v = x < 32 ? 60 : 100;
+            const size_t i = static_cast<size_t>((y * w + x) * 3);
+            pix[i] = pix[i + 1] = pix[i + 2] = v;
+        }
+    }
+    enhanceRgb(pix.data(), pix.data(), w, h);
+    const int y = 32;
+    const int dark = pix[static_cast<size_t>((y * w + 30) * 3)];
+    const int light = pix[static_cast<size_t>((y * w + 34) * 3)];
+    const int far = pix[static_cast<size_t>((y * w + 8) * 3)];
+    EXPECT_GT(light - dark, 40);
+    EXPECT_NEAR(far, 60, 8);
+}
+
+TEST(PictureEnhance, ColorIsLeftAlone)
+{
+    const int n = 48 * 48;
+    std::vector<uint8_t> pix(static_cast<size_t>(n * 3));
+    for (int i = 0; i < n; ++i) {
+        pix[static_cast<size_t>(i * 3)] = 40;
+        pix[static_cast<size_t>(i * 3 + 1)] = 20;
+        pix[static_cast<size_t>(i * 3 + 2)] = 55;
+    }
+    enhanceRgb(pix.data(), pix.data(), 48, 48);
+    const int mid = (24 * 48 + 24) * 3;
+    EXPECT_NEAR(pix[static_cast<size_t>(mid)], 40, 2);
+    EXPECT_NEAR(pix[static_cast<size_t>(mid + 1)], 20, 2);
+    EXPECT_NEAR(pix[static_cast<size_t>(mid + 2)], 55, 2);
+}
+
+TEST(PictureEnhance, ClippedWhiteStaysWhite)
+{
+    const int n = 48 * 48;
+    std::vector<uint8_t> pix(static_cast<size_t>(n * 3), 255);
+    enhanceRgb(pix.data(), pix.data(), 48, 48);
+    const int mid = (24 * 48 + 24) * 3;
+    EXPECT_EQ(pix[static_cast<size_t>(mid)], 255);
+    EXPECT_EQ(pix[static_cast<size_t>(mid + 1)], 255);
+    EXPECT_EQ(pix[static_cast<size_t>(mid + 2)], 255);
+}
+
+TEST(PictureEnhance, UpscaylUsesTheStandardPhotoModelAtFour)
+{
+    QTemporaryDir dir;
+    ASSERT_TRUE(dir.isValid());
+    const QString home = dir.filePath(QStringLiteral("home"));
+    const QString app = dir.filePath(QStringLiteral("app"));
+    const QString pathBin = dir.filePath(QStringLiteral("path/upscayl-bin"));
+    const QString shareBin = home + QStringLiteral("/.local/share/kvision/upscayl/upscayl-bin");
+    ASSERT_TRUE(touchExe(pathBin));
+    ASSERT_TRUE(touchExe(shareBin));
+    ASSERT_TRUE(touchExe(app + QStringLiteral("/upscayl-bin")));
+    const QString models = dir.filePath(QStringLiteral("path/models"));
+    ASSERT_TRUE(touchFile(models + QStringLiteral("/upscayl-standard-4x.param")));
+    ASSERT_TRUE(touchFile(models + QStringLiteral("/upscayl-standard-4x.bin")));
+    ASSERT_TRUE(touchFile(models + QStringLiteral("/digital-art-4x.param")));
+    ASSERT_TRUE(touchFile(models + QStringLiteral("/digital-art-4x.bin")));
+
+    const QString src = QStringLiteral("/pictures/photo.jpg");
+    const QString dest = QStringLiteral("/pictures/photo_enhanced.jpg");
+    const UpscaylCommand cmd = upscaylCommand(src, dest, pathBin, app, home);
+    ASSERT_TRUE(cmd.ok());
+    EXPECT_EQ(cmd.binary, QFileInfo(pathBin).absoluteFilePath());
+    const int in = cmd.arguments.indexOf(QStringLiteral("-i"));
+    const int out = cmd.arguments.indexOf(QStringLiteral("-o"));
+    const int modelDir = cmd.arguments.indexOf(QStringLiteral("-m"));
+    const int name = cmd.arguments.indexOf(QStringLiteral("-n"));
+    const int scale = cmd.arguments.indexOf(QStringLiteral("-s"));
+    const int format = cmd.arguments.indexOf(QStringLiteral("-f"));
+    ASSERT_GE(in, 0);
+    ASSERT_GE(out, 0);
+    ASSERT_GE(modelDir, 0);
+    ASSERT_GE(name, 0);
+    ASSERT_GE(scale, 0);
+    ASSERT_GE(format, 0);
+    EXPECT_EQ(cmd.arguments.at(in + 1), src);
+    EXPECT_EQ(cmd.arguments.at(out + 1), dest);
+    EXPECT_EQ(cmd.arguments.at(modelDir + 1), QFileInfo(models).absoluteFilePath());
+    EXPECT_EQ(cmd.arguments.at(name + 1), QStringLiteral("upscayl-standard-4x"));
+    EXPECT_EQ(cmd.arguments.at(scale + 1), QStringLiteral("4"));
+    EXPECT_EQ(cmd.arguments.at(format + 1), QStringLiteral("jpg"));
+    EXPECT_FALSE(cmd.arguments.contains(QStringLiteral("digital-art-4x")));
+    EXPECT_FALSE(cmd.arguments.contains(QStringLiteral("realesrgan-x4plus")));
+}
+
+TEST(PictureEnhance, UpscaylUsesTheCopyBesideTheUserDataFolder)
+{
+    QTemporaryDir dir;
+    ASSERT_TRUE(dir.isValid());
+    const QString home = dir.filePath(QStringLiteral("home"));
+    const QString share = home + QStringLiteral("/.local/share/kvision/upscayl");
+    ASSERT_TRUE(touchExe(share + QStringLiteral("/upscayl-bin")));
+    ASSERT_TRUE(touchFile(share + QStringLiteral("/models/upscayl-standard-4x.param")));
+    ASSERT_TRUE(touchFile(share + QStringLiteral("/models/upscayl-standard-4x.bin")));
+    const UpscaylCommand cmd = upscaylCommand(QStringLiteral("a.jpg"), QStringLiteral("a_enhanced.jpg"),
+                                              QString(), dir.filePath(QStringLiteral("app")), home);
+    ASSERT_TRUE(cmd.ok());
+    EXPECT_EQ(cmd.binary, QFileInfo(share + QStringLiteral("/upscayl-bin")).absoluteFilePath());
+    const int modelDir = cmd.arguments.indexOf(QStringLiteral("-m"));
+    ASSERT_GE(modelDir, 0);
+    EXPECT_EQ(cmd.arguments.at(modelDir + 1), QFileInfo(share + QStringLiteral("/models")).absoluteFilePath());
+}
+
+TEST(PictureEnhance, MissingUpscaylSaysSo)
+{
+    QTemporaryDir dir;
+    ASSERT_TRUE(dir.isValid());
+    const UpscaylCommand cmd = upscaylCommand(QStringLiteral("a.jpg"), QStringLiteral("a_enhanced.jpg"),
+                                              QString(), dir.path(), dir.path());
+    EXPECT_FALSE(cmd.ok());
+    EXPECT_TRUE(cmd.binary.isEmpty());
+    EXPECT_EQ(cmd.reason, QStringLiteral("Upscayl is not installed."));
+}
+
+TEST(PictureEnhance, EnhancedCopyCanBeDiscarded)
+{
+    QTemporaryDir dir;
+    ASSERT_TRUE(dir.isValid());
+    const QString camera = dir.filePath(QStringLiteral("photo.jpg"));
+    const QString copy = dir.filePath(QStringLiteral("photo_enhanced.jpg"));
+    ASSERT_TRUE(touchFile(camera));
+    ASSERT_TRUE(touchFile(copy));
+    EXPECT_TRUE(discardEnhancedFile(copy));
+    EXPECT_FALSE(QFileInfo::exists(copy));
+    EXPECT_TRUE(QFileInfo::exists(camera));
+    EXPECT_FALSE(discardEnhancedFile(camera));
+    EXPECT_TRUE(QFileInfo::exists(camera));
+    EXPECT_FALSE(discardEnhancedFile(dir.filePath(QStringLiteral("../photo_enhanced.jpg"))));
+    EXPECT_TRUE(discardEnhancedFile(dir.filePath(QStringLiteral("missing_enhanced.jpg"))));
+}
+
+TEST(PictureEnhance, MissingPhotoModelSaysSo)
+{
+    QTemporaryDir dir;
+    ASSERT_TRUE(dir.isValid());
+    const QString home = dir.filePath(QStringLiteral("home"));
+    const QString share = home + QStringLiteral("/.local/share/kvision/upscayl");
+    ASSERT_TRUE(touchExe(share + QStringLiteral("/upscayl-bin")));
+    ASSERT_TRUE(touchFile(share + QStringLiteral("/models/digital-art-4x.param")));
+    ASSERT_TRUE(touchFile(share + QStringLiteral("/models/digital-art-4x.bin")));
+    const UpscaylCommand cmd = upscaylCommand(QStringLiteral("a.jpg"), QStringLiteral("a_enhanced.jpg"),
+                                              QString(), QString(), home);
+    EXPECT_FALSE(cmd.ok());
+    EXPECT_TRUE(cmd.binary.isEmpty());
+    EXPECT_EQ(cmd.reason, QStringLiteral("The Upscayl photo model is not installed."));
+}
+
+TEST(PictureEnhance, HighFidelityAndFastCanBeChosen)
+{
+    QTemporaryDir dir;
+    ASSERT_TRUE(dir.isValid());
+    const QString home = dir.filePath(QStringLiteral("home"));
+    const QString share = home + QStringLiteral("/.local/share/kvision/upscayl");
+    ASSERT_TRUE(touchExe(share + QStringLiteral("/upscayl-bin")));
+    ASSERT_TRUE(touchFile(share + QStringLiteral("/models/high-fidelity-4x.param")));
+    ASSERT_TRUE(touchFile(share + QStringLiteral("/models/high-fidelity-4x.bin")));
+    ASSERT_TRUE(touchFile(share + QStringLiteral("/models/upscayl-lite-4x.param")));
+    ASSERT_TRUE(touchFile(share + QStringLiteral("/models/upscayl-lite-4x.bin")));
+    ASSERT_TRUE(touchFile(share + QStringLiteral("/models/digital-art-4x.param")));
+    ASSERT_TRUE(touchFile(share + QStringLiteral("/models/digital-art-4x.bin")));
+
+    const UpscaylCommand fidelity = upscaylCommand(QStringLiteral("a.jpg"), QStringLiteral("a_fidelity_enhanced.jpg"),
+                                                   QString(), QString(), home, QStringLiteral("high-fidelity-4x"));
+    ASSERT_TRUE(fidelity.ok());
+    const int fidelityName = fidelity.arguments.indexOf(QStringLiteral("-n"));
+    const int fidelityScale = fidelity.arguments.indexOf(QStringLiteral("-s"));
+    ASSERT_GE(fidelityName, 0);
+    ASSERT_GE(fidelityScale, 0);
+    EXPECT_EQ(fidelity.arguments.at(fidelityName + 1), QStringLiteral("high-fidelity-4x"));
+    EXPECT_EQ(fidelity.arguments.at(fidelityScale + 1), QStringLiteral("4"));
+
+    const UpscaylCommand fast = upscaylCommand(QStringLiteral("a.jpg"), QStringLiteral("a_fast_enhanced.jpg"),
+                                               QString(), QString(), home, QStringLiteral("upscayl-lite-4x"));
+    ASSERT_TRUE(fast.ok());
+    const int fastName = fast.arguments.indexOf(QStringLiteral("-n"));
+    ASSERT_GE(fastName, 0);
+    EXPECT_EQ(fast.arguments.at(fastName + 1), QStringLiteral("upscayl-lite-4x"));
+
+    EXPECT_FALSE(upscaylKnownModel(QStringLiteral("digital-art-4x")));
+    const UpscaylCommand drawing = upscaylCommand(QStringLiteral("a.jpg"), QStringLiteral("a_enhanced.jpg"),
+                                                  QString(), QString(), home, QStringLiteral("digital-art-4x"));
+    EXPECT_FALSE(drawing.ok());
+    EXPECT_FALSE(drawing.arguments.contains(QStringLiteral("digital-art-4x")));
 }
 
 TEST(PlaybackStorage, NoCardAndNoRemoteStopsTheSearch)

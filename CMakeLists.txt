@@ -202,6 +202,7 @@ set(PROJ_FILES
     src/hikvisiontalk.cpp src/hikvisiontalk.h src/talkaudio.h
     src/talkaacencoder.cpp src/talkaacencoder.h
     src/hikvisionevents.cpp src/hikvisionevents.h src/ptzsnapshot.h src/picturerules.h
+    src/pictureenhance.cpp src/pictureenhance.h
     src/detectionsound.cpp src/detectionsoundplayer.h src/detectionsound.h
     src/hikvisioneventlogger.cpp src/hikvisioneventlogger.h
     src/offlinerecorders.h
