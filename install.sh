@@ -13,6 +13,9 @@
 # KVision still installs and says so. Cameras are unaffected.
 # An NVIDIA card is only reported. The proprietary driver and nvidia-vaapi-driver
 # are not installed. Intel and AMD need nothing from this check.
+# Upscayl is not installed by this script. If upscayl-bin or the Standard photo
+# model is missing, the installer says detection picture enhancement will not
+# be available and how to add them. Cameras are unaffected.
 set -euo pipefail
 
 ROOT=$(CDPATH= cd -- "$(dirname -- "$(readlink -f "$0")")" && pwd)
@@ -29,6 +32,8 @@ NO_YOUTUBE=0
 YOUTUBE_PLAYER_NOTE=
 # Printed again at the end when an NVIDIA card has no VA-API package.
 NVIDIA_VAAPI_NOTE=
+# Printed again at the end when Upscayl or the Standard photo model is missing.
+UPSCAYL_NOTE=
 
 PACKAGES=(
     build-essential cmake git pkg-config
@@ -335,6 +340,51 @@ warn_nvidia_decode() {
     printf '\n\033[1;33mNVIDIA hardware decode\033[0m\n%s\n' "$NVIDIA_VAAPI_NOTE"
 }
 
+# Detection pictures can be enlarged by Upscayl. The program looks for
+# upscayl-bin on the path, beside KVision, then in the user data folder, and
+# for the Standard model beside that program. A miss is a note. This script
+# does not download Upscayl.
+warn_upscayl() {
+    local bin="" candidate parent dir
+    if candidate=$(command -v upscayl-bin 2>/dev/null); then
+        if [ -f "$candidate" ] && [ -x "$candidate" ]; then
+            bin=$candidate
+        fi
+    fi
+    if [ -z "$bin" ]; then
+        for candidate in "$ROOT/build/upscayl-bin" "$HOME/.local/share/kvision/upscayl/upscayl-bin"; do
+            if [ -f "$candidate" ] && [ -x "$candidate" ]; then
+                bin=$candidate
+                break
+            fi
+        done
+    fi
+    if [ -n "$bin" ]; then
+        parent=$(dirname -- "$bin")
+        for dir in "$parent/models" "$parent" "$HOME/.local/share/kvision/upscayl/models" "$ROOT/build/models"; do
+            if [ -f "$dir/upscayl-standard-4x.param" ] && [ -f "$dir/upscayl-standard-4x.bin" ]; then
+                return 0
+            fi
+        done
+    fi
+    local why
+    if [ -z "$bin" ]; then
+        why="Upscayl was not found."
+    else
+        why="The Upscayl photo model was not found."
+    fi
+    UPSCAYL_NOTE="Detection picture enhancement will not be available. $why
+
+Download the Linux command-line build from https://github.com/upscayl/upscayl-ncnn/releases and unpack upscayl-bin. Then run:
+
+    mkdir -p ~/.local/share/kvision/upscayl/models
+    cp upscayl-bin ~/.local/share/kvision/upscayl/
+    chmod +x ~/.local/share/kvision/upscayl/upscayl-bin
+
+Download upscayl-standard-4x.param and upscayl-standard-4x.bin from https://github.com/upscayl/upscayl/tree/main/resources/models and put both files in ~/.local/share/kvision/upscayl/models. High fidelity is high-fidelity-4x, and Fast is upscayl-lite-4x. Those two are optional and go in the same folder. KVision does not install Upscayl. Cameras are unaffected. The manual's Installation section says the same thing."
+    printf '\n\033[1;33mDetection picture enhancement\033[0m\n%s\n' "$UPSCAYL_NOTE"
+}
+
 finish() {
     local version yver
     version=$("$ROOT/build/kvision" --version 2>/dev/null | head -n1 || true)
@@ -356,6 +406,10 @@ finish() {
     if [ -n "$NVIDIA_VAAPI_NOTE" ]; then
         echo
         echo "$NVIDIA_VAAPI_NOTE"
+    fi
+    if [ -n "$UPSCAYL_NOTE" ]; then
+        echo
+        echo "$UPSCAYL_NOTE"
     fi
 }
 
@@ -380,6 +434,7 @@ do_update() {
     maybe_restart_installer "$started"
     install_dependencies
     warn_nvidia_decode
+    warn_upscayl
     build
     ensure_ytdlp update
     add_menu_entry
@@ -409,8 +464,14 @@ for arg in "$@"; do
     esac
 done
 
+# A test sets this and stops before packages or the build. A normal run leaves it unset.
+if [ "${KVISION_CHECK:-}" = "upscayl" ]; then
+    warn_upscayl
+    exit 0
+fi
+
 case "$action" in
-    "")          check_system; install_dependencies; warn_nvidia_decode; build; ensure_ytdlp install; add_menu_entry; finish ;;
+    "")          check_system; install_dependencies; warn_nvidia_decode; warn_upscayl; build; ensure_ytdlp install; add_menu_entry; finish ;;
     --update)    do_update ;;
     --uninstall) do_uninstall ;;
     -h|--help)   usage ;;

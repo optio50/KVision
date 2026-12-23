@@ -32,6 +32,7 @@ The installer asks for your password once (to install the packages KVision needs
 - **Update:** `cd KVision && ./install.sh --update`. A new release shows as a green notice in the settings window. It also restarts the background detection logger if that is running, and it updates the yt-dlp copy KVision installed. Close and reopen KVision afterwards.
 - **Remove:** `./install.sh --uninstall` removes the menu entry, KVision's yt-dlp, and the build. Your settings in `~/.config/KVision` are kept, and so is a yt-dlp program you installed yourself. Delete the folder to remove everything.
 - **YouTube:** the installer downloads the official yt-dlp program into `~/.local/share/kvision/` when that copy is missing. `./kvision` adds that folder at the end of PATH, so a yt-dlp you already have is used first. `./install.sh --no-youtube` skips the download. If the download fails, KVision still installs and YouTube stays off.
+- **Detection pictures:** Enhance needs the Upscayl command-line program. The installer does not download it. If `upscayl-bin` and the Standard model are missing, the installer says detection picture enhancement will not be available and how to put them in `~/.local/share/kvision/upscayl`. Cameras are unaffected.
 - **Do not run it as root.** Run it as your normal user.
 - Tested on Linux Mint 22.3. Other Debian-family systems with Qt 5 should work. On other distributions, see the manual steps below.
 
