@@ -4430,12 +4430,9 @@ Window {
                                     }
                                 }
                                 
-                                // Draw dark backing tag and text label on the left
+                                // Name sits on the bar with no box, so the recording shows through.
                                 var labelText = cam.cameraName || ("CH " + cam.channelId)
                                 ctx.font = "9px sans-serif"
-                                var textW = ctx.measureText(labelText).width
-                                ctx.fillStyle = "rgba(10, 15, 20, 0.85)"
-                                ctx.fillRect(4, barY, textW + 8, 7)
                                 ctx.fillStyle = "#ffffff"
                                 ctx.fillText(labelText, 8, barY + 6)
                             }

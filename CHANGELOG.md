@@ -5,6 +5,7 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Changed
+* **The camera name on the timeline has no dark box.** The name stays at the left of the recording bar, and the bar shows through behind it.
 * **Snapshot and Swap viewports leave the right-click menu.** The snapshot button on the tile still saves a picture. Dragging a tile still swaps cameras when that is allowed.
 * **Today plays a time that was recorded.** From yesterday, Today keeps the same clock time when that time has already happened. When it is still ahead, playback starts just before the current time. The timeline ends at the current time, so the right side is not future time.
 * **The archive time can be dragged.** The green date and time starts at the lower left of the picture. Drag it to another spot on that picture.
