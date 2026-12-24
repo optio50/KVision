@@ -985,7 +985,7 @@ Window {
             color: "#8898a6"
             font.pixelSize: 12
             wrapMode: Text.WordWrap
-            text: qsTr("Find checks for pictures saved since the last index, adds those to the database, then searches. Cameras, days, and tags are not used.")
+            text: qsTr("Find checks for pictures saved since the last index, adds those to the database, then searches. Every picture in the event detection database is scanned and displayed below, ranked by best score. Cameras, days, and tags are not used.")
         }
 
         ColumnLayout {
