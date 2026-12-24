@@ -10,6 +10,7 @@ All notable changes to this project will be documented in this file.
 * **Enhance uses Upscayl.** A detection picture has Standard, High fidelity, and Fast. Standard is for everyday photos, High fidelity keeps more detail, and Fast is quicker. Each copy is kept until that window closes. Original and Enhanced switch without running Upscayl again. The camera's file is unchanged. The mouse wheel zooms the picture.
 
 ### Changed
+* **Detection logs are kept for 90 days.** Detection, frame, and other-event lines stay for 90 days. A line from exactly 90 days ago is kept.
 * **Smart search divides the recorders.** A horizontal line sits between each recorder in the camera list.
 * **Smart search pages a screen.** Page Up and Page Down move a window of results. The selected picture starts that screen.
 * **Smart search lists recorders first.** Pasted RTSP streams are left out. Recorders come first, then cameras that record on their own.

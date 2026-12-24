@@ -6,7 +6,7 @@
 
 // Detection, frame, and other-event lines are kept for this long. Pictures are
 // not part of this: they stay at the number chosen in the app.
-constexpr int kEventLogKeepDays = 30;
+constexpr int kEventLogKeepDays = 90;
 
 // A line is stale when its leading "dd MMM yyyy HH:mm:ss" stamp is older than
 // keepDays. A line with no stamp is kept.

@@ -488,14 +488,15 @@ TEST(LoginGuard, StopsAMissingUsernameUntilTheNameChanges)
     guard.clear();
 }
 
-TEST(EventLog, DropsLinesOlderThanThirtyDays)
+TEST(EventLog, DropsLinesOlderThanTheKeep)
 {
+    EXPECT_EQ(kEventLogKeepDays, 90);
     const QDateTime now(QDate(2026, 11, 28), QTime(12, 0, 0));
     const auto stamp = [](const QDateTime &when) {
         return QLocale::c().toString(when, QStringLiteral("dd MMM yyyy HH:mm:ss"));
     };
-    const QString oldLine = stamp(now.addDays(-31)) + QStringLiteral(", Human detected, Motion\n");
-    const QString edgeLine = stamp(now.addDays(-30)) + QStringLiteral(", Human detected, Motion\n");
+    const QString oldLine = stamp(now.addDays(-(kEventLogKeepDays + 1))) + QStringLiteral(", Human detected, Motion\n");
+    const QString edgeLine = stamp(now.addDays(-kEventLogKeepDays)) + QStringLiteral(", Human detected, Motion\n");
     const QString freshLine = stamp(now.addDays(-1)) + QStringLiteral(", Vehicle detected, Motion\n");
     EXPECT_TRUE(eventLogLineIsStale(oldLine, now));
     EXPECT_FALSE(eventLogLineIsStale(edgeLine, now));
@@ -526,7 +527,7 @@ TEST(EventLog, LeavesAFreshLogUntouched)
     const QDateTime now(QDate(2026, 11, 28), QTime(12, 0, 0));
     const QString fresh = QLocale::c().toString(now.addDays(-1), QStringLiteral("dd MMM yyyy HH:mm:ss"))
         + QStringLiteral(", Human detected, Motion\n");
-    const QString oldLine = QLocale::c().toString(now.addDays(-40), QStringLiteral("dd MMM yyyy HH:mm:ss"))
+    const QString oldLine = QLocale::c().toString(now.addDays(-(kEventLogKeepDays + 10)), QStringLiteral("dd MMM yyyy HH:mm:ss"))
         + QStringLiteral(", late replay\n");
     QTemporaryDir dir;
     ASSERT_TRUE(dir.isValid());
