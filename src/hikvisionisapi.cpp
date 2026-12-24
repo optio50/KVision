@@ -28,6 +28,7 @@
 #include "loginguard.h"
 #include "recordersecrets.h"
 #include "smartsearch.h"
+#include "pictureindex.h"
 #include "hikvisionsearchtime.h"
 #include "timelineauth.h"
 
@@ -713,18 +714,7 @@ struct SmartSaved {
 
 QRect smartTargetRect(const QImage &img, double x, double y, double w, double h)
 {
-    if (!(w > 0.0 && h > 0.0))
-        return QRect();
-    double sx = x, sy = y, sw = w, sh = h;
-    if (sx > 1.5 || sy > 1.5 || sw > 1.5 || sh > 1.5) {
-        sx /= 10000.0;
-        sy /= 10000.0;
-        sw /= 10000.0;
-        sh /= 10000.0;
-    }
-    const QRect crop(int(sx * img.width()), int(sy * img.height()),
-                     qMax(1, int(sw * img.width())), qMax(1, int(sh * img.height())));
-    return expandSmartTarget(img.rect(), crop);
+    return smartFittedTarget(img.size(), x, y, w, h);
 }
 
 bool writeSmartJpeg(const QImage &img, const QString &path)
@@ -833,7 +823,7 @@ void HikvisionISAPI::searchSmartTargets(const QVariantMap &recorderInfo, const Q
             return QString();
         };
 
-        auto addHit = [&](const QString &image, const QDateTime &when, const QString &kind, int channel, const QString &cameraName, const QString &detail = QString(), const QString &fullImage = QString()) {
+        auto addHit = [&](const QString &image, const QDateTime &when, const QString &kind, int channel, const QString &cameraName, const QString &detail = QString(), const QString &fullImage = QString(), const QString &indexKey = QString(), const QString &indexKeyFull = QString()) {
             if (!when.isValid() || (image.isEmpty() && kind != QLatin1String("event")))
                 return;
             const QString shownName = !cameraName.isEmpty() ? cameraName : cameraNameFor(channel);
@@ -847,6 +837,10 @@ void HikvisionISAPI::searchSmartTargets(const QVariantMap &recorderInfo, const Q
             hit.insert(QStringLiteral("detail"), detail);
             if (!fullImage.isEmpty())
                 hit.insert(QStringLiteral("fullImage"), fullImage);
+            if (!indexKey.isEmpty())
+                hit.insert(QStringLiteral("indexKey"), indexKey);
+            if (!indexKeyFull.isEmpty())
+                hit.insert(QStringLiteral("indexKeyFull"), indexKeyFull);
             const QString who = shownName.isEmpty() ? kindLabel(kind) : (shownName + QStringLiteral("  ") + kindLabel(kind));
             const QString withDetail = detail.isEmpty() ? who : (who + QStringLiteral("  ") + detail);
             hit.insert(QStringLiteral("label"), withDetail + QLatin1Char(' ') + when.toLocalTime().toString(QStringLiteral("h:mm:ss AP")));
@@ -922,8 +916,14 @@ void HikvisionISAPI::searchSmartTargets(const QVariantMap &recorderInfo, const Q
                     const int channel = info.value(QStringLiteral("channelID")).toString().toInt();
                     if (onlyChannel > 0 && channel > 0 && channel != onlyChannel)
                         continue;
-                    addHit(saved.crop, when, QStringLiteral("vehicle"), channel > 0 ? channel : onlyChannel,
-                           info.value(QStringLiteral("channelName")).toString(), QString(), saved.full);
+                    const int vehicleChannel = channel > 0 ? channel : onlyChannel;
+                    const bool vehicleCrop = !saved.full.isEmpty();
+                    const QString vehicleKey = pictureNvrKey(ip, vehicleChannel, when.toMSecsSinceEpoch(), QStringLiteral("vehicle"), vehicleCrop);
+                    const QString vehicleFullKey = vehicleCrop
+                            ? pictureNvrKey(ip, vehicleChannel, when.toMSecsSinceEpoch(), QStringLiteral("vehicle"), false)
+                            : QString();
+                    addHit(saved.crop, when, QStringLiteral("vehicle"), vehicleChannel,
+                           info.value(QStringLiteral("channelName")).toString(), QString(), saved.full, vehicleKey, vehicleFullKey);
                 }
                 const int got = doc.value(QStringLiteral("numOfMatches")).toInt();
                 position += qMax(1, got);
@@ -1045,8 +1045,12 @@ void HikvisionISAPI::searchSmartTargets(const QVariantMap &recorderInfo, const Q
                 if (!pic.open(QIODevice::ReadOnly))
                     continue;
                 const SmartSaved saved = saveSmartPair(pic.readAll(), row.x, row.y, row.w, row.h, dirPath, indexBase + added);
+                const bool loggedCrop = !saved.full.isEmpty();
+                const QString fileName = QFileInfo(row.path).fileName();
+                const QString loggedKey = pictureFileKey(fileName, loggedCrop);
+                const QString loggedFullKey = loggedCrop ? pictureFileKey(fileName, false) : QString();
                 addHit(saved.crop.isEmpty() ? row.path : saved.crop, row.when, kind, row.channel, row.name, row.detail,
-                       saved.crop.isEmpty() ? QString() : saved.full);
+                       saved.crop.isEmpty() ? QString() : saved.full, loggedKey, loggedFullKey);
                 ++added;
             }
             return added;
@@ -1223,7 +1227,13 @@ void HikvisionISAPI::searchSmartTargets(const QVariantMap &recorderInfo, const Q
                                     }
                                 }
                             }
-                            addHit(path, when, QStringLiteral("face"), channel > 0 ? channel : onlyChannel, QString(), QString(), full);
+                            const int faceChannel = channel > 0 ? channel : onlyChannel;
+                            const bool faceCrop = !full.isEmpty() && !path.isEmpty();
+                            const QString faceKey = pictureNvrKey(ip, faceChannel, when.toMSecsSinceEpoch(), QStringLiteral("face"), faceCrop);
+                            const QString faceFullKey = faceCrop
+                                    ? pictureNvrKey(ip, faceChannel, when.toMSecsSinceEpoch(), QStringLiteral("face"), false)
+                                    : QString();
+                            addHit(path, when, QStringLiteral("face"), faceChannel, QString(), QString(), full, faceKey, faceFullKey);
                             ++faceKept;
                             ++added;
                         }
@@ -1394,7 +1404,8 @@ void HikvisionISAPI::searchSmartTargets(const QVariantMap &recorderInfo, const Q
                             const QDateTime when(QDate(int(ret.struTime.dwYear), int(ret.struTime.dwMonth), int(ret.struTime.dwDay)),
                                                  QTime(int(ret.struTime.dwHour), int(ret.struTime.dwMinute), int(ret.struTime.dwSecond)),
                                                  Qt::LocalTime);
-                            addHit(path, when, QStringLiteral("human"), logical, QString());
+                            const QString humanKey = pictureNvrKey(ip, logical, when.toMSecsSinceEpoch(), QStringLiteral("human"), false);
+                            addHit(path, when, QStringLiteral("human"), logical, QString(), QString(), QString(), humanKey);
                             ++humanKept;
                         }
                         NET_DVR_CloseFindPicture(find);

@@ -16,22 +16,37 @@
 #include "hikvisionsearchtime.h"
 #include "timelineauth.h"
 #include "pictureenhance.h"
+#include "cliprank.h"
+#include "cliprank.h"
+#include "pictureindex.h"
+#include "picturepath.h"
+#include "picturerules.h"
 #include "playbackstorage.h"
+#include "eventlog.h"
 
 #include <gtest/gtest.h>
 
 #include <cmath>
 
+#include <QCoreApplication>
 #include <QDate>
 #include <QDateTime>
+#include <QHash>
+#include <QLocale>
 #include <QRect>
+#include <QSet>
+#include <QSize>
+#include <QDataStream>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QImage>
+#include <QUrl>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QSettings>
 #include <QTemporaryDir>
+#include <QVariant>
 
 namespace {
 
@@ -1053,6 +1068,619 @@ TEST(PtzSnapshot, StoredPictureWaitsUntilTheSnapshotIsSent)
     EXPECT_TRUE(storedEventPictureWaits(true, 0, kMaxPictureDownloads));
     EXPECT_TRUE(storedEventPictureWaits(false, kMaxPictureDownloads, kMaxPictureDownloads));
     EXPECT_FALSE(storedEventPictureWaits(false, 1, kMaxPictureDownloads));
+}
+
+TEST(ClipRank, CloserPictureComesFirst)
+{
+    const QVector<ClipScore> scores = {
+        {true, 0.2},
+        {true, 0.9},
+        {true, 0.4},
+    };
+    const QVector<int> order = orderByScore(scores);
+    ASSERT_EQ(order.size(), 3);
+    EXPECT_EQ(order.at(0), 1);
+    EXPECT_EQ(order.at(1), 2);
+    EXPECT_EQ(order.at(2), 0);
+}
+
+TEST(ClipRank, APictureWithoutAScoreStaysLast)
+{
+    const QVector<ClipScore> scores = {
+        {false, 0},
+        {true, 0.1},
+        {true, 0.1},
+    };
+    const QVector<int> order = orderByScore(scores);
+    ASSERT_EQ(order.size(), 3);
+    EXPECT_EQ(order.at(0), 1);
+    EXPECT_EQ(order.at(1), 2);
+    EXPECT_EQ(order.at(2), 0);
+}
+
+TEST(ClipRank, TheVectorIsReadFromTheReply)
+{
+    bool ok = false;
+    const QVector<float> wrapped = clipVectorFromPredict("{\"clip\":\"[0.6,0.8]\",\"imageHeight\":2}", &ok);
+    EXPECT_TRUE(ok);
+    ASSERT_EQ(wrapped.size(), 2);
+    EXPECT_FLOAT_EQ(wrapped.at(0), 0.6f);
+    EXPECT_FLOAT_EQ(wrapped.at(1), 0.8f);
+
+    ok = false;
+    const QVector<float> plain = clipVectorFromPredict("{\"clip\":[1,0]}", &ok);
+    EXPECT_TRUE(ok);
+    ASSERT_EQ(plain.size(), 2);
+    EXPECT_FLOAT_EQ(plain.at(0), 1.f);
+
+    ok = true;
+    EXPECT_TRUE(clipVectorFromPredict("{\"imageHeight\":1}", &ok).isEmpty());
+    EXPECT_FALSE(ok);
+
+    const QVector<float> same = {0.6f, 0.8f};
+    EXPECT_NEAR(clipCosine(same, same), 1.0, 0.0001);
+    EXPECT_TRUE(std::isnan(clipCosine(same, QVector<float>())));
+}
+
+TEST(ClipRank, ASavedPictureScoresANewSentence)
+{
+    if (!QCoreApplication::instance()) {
+        static int argc = 1;
+        static char arg0[] = "kvision_tests";
+        static char *argv[] = {arg0, nullptr};
+        new QCoreApplication(argc, argv);
+    }
+    ClipRank rank;
+    QVector<float> saved;
+    EXPECT_FALSE(rank.pictureVector(QStringLiteral("/no-such.jpg"), &saved));
+    EXPECT_FALSE(rank.rememberPicture(QString(), QVector<float>{1.f, 0.f}));
+    EXPECT_FALSE(rank.rememberPicture(QStringLiteral("/shirt.jpg"), {}));
+    ASSERT_TRUE(rank.rememberPicture(QStringLiteral("/shirt.jpg"), QVector<float>{1.f, 0.f}));
+
+    ASSERT_TRUE(rank.pictureVector(QStringLiteral("/shirt.jpg"), &saved));
+    const QVector<float> sameWords = {1.f, 0.f};
+    const QVector<float> otherWords = {0.f, 1.f};
+    EXPECT_NEAR(clipCosine(saved, sameWords), 1.0, 0.0001);
+    EXPECT_LT(clipCosine(saved, otherWords), clipCosine(saved, sameWords));
+
+    rank.cancel();
+    ASSERT_TRUE(rank.pictureVector(QStringLiteral("/shirt.jpg"), &saved));
+    rank.discard();
+    EXPECT_FALSE(rank.pictureVector(QStringLiteral("/shirt.jpg"), &saved));
+}
+
+TEST(PictureIndex, NextRunIsThreeInTheMorning)
+{
+    const QDateTime before(QDate(2026, 12, 23), QTime(2, 15), Qt::LocalTime);
+    EXPECT_EQ(nextPictureIndexAt(before), QDateTime(QDate(2026, 12, 23), QTime(3, 0), Qt::LocalTime));
+    const QDateTime atThree(QDate(2026, 12, 23), QTime(3, 0), Qt::LocalTime);
+    EXPECT_EQ(nextPictureIndexAt(atThree), QDateTime(QDate(2026, 12, 24), QTime(3, 0), Qt::LocalTime));
+    const QDateTime afternoon(QDate(2026, 12, 23), QTime(15, 0), Qt::LocalTime);
+    EXPECT_EQ(nextPictureIndexAt(afternoon), QDateTime(QDate(2026, 12, 24), QTime(3, 0), Qt::LocalTime));
+}
+
+TEST(PictureIndex, KeysNameThePictureFindWillRank)
+{
+    EXPECT_EQ(pictureFileKey(QStringLiteral("gate.jpg"), false), QStringLiteral("file:gate.jpg"));
+    EXPECT_EQ(pictureFileKey(QStringLiteral("gate.jpg"), true), QStringLiteral("file:gate.jpg#crop"));
+    EXPECT_TRUE(pictureFileKey(QStringLiteral("../gate.jpg"), false).isEmpty());
+    EXPECT_EQ(pictureNvrKey(QStringLiteral("10.0.0.2"), 3, 50, QStringLiteral("human"), false),
+              QStringLiteral("nvr:10.0.0.2:3:50:human"));
+    EXPECT_EQ(pictureNvrKey(QStringLiteral("10.0.0.2"), 3, 50, QStringLiteral("human"), true),
+              QStringLiteral("nvr:10.0.0.2:3:50:human#crop"));
+    EXPECT_TRUE(pictureNvrKey(QString(), 3, 50, QStringLiteral("human"), false).isEmpty());
+}
+
+TEST(PictureIndex, DescriptionsRoundTrip)
+{
+    QTemporaryDir dir;
+    ASSERT_TRUE(dir.isValid());
+    QHash<QString, QVector<float>> rows;
+    rows.insert(QStringLiteral("file:gate.jpg"), QVector<float>{0.25f, -1.5f});
+    rows.insert(QStringLiteral("nvr:10.0.0.2:1:10:face#crop"), QVector<float>{1.f, 0.f});
+    const QString path = dir.filePath(QStringLiteral("picture-index.dat"));
+    ASSERT_TRUE(pictureIndexWrite(path, rows));
+    QHash<QString, QVector<float>> back;
+    ASSERT_TRUE(pictureIndexRead(path, &back));
+    ASSERT_EQ(back.size(), 2);
+    ASSERT_EQ(back.value(QStringLiteral("file:gate.jpg")).size(), 2);
+    EXPECT_FLOAT_EQ(back.value(QStringLiteral("file:gate.jpg")).at(0), 0.25f);
+    EXPECT_FLOAT_EQ(back.value(QStringLiteral("file:gate.jpg")).at(1), -1.5f);
+    EXPECT_TRUE(pictureIndexRead(dir.filePath(QStringLiteral("missing.dat")), &back) == false);
+}
+
+TEST(PictureIndex, ADifferentModelIsLeftUnread)
+{
+    QTemporaryDir dir;
+    ASSERT_TRUE(dir.isValid());
+    const QString path = dir.filePath(QStringLiteral("picture-index.dat"));
+    {
+        QFile file(path);
+        ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+        QDataStream out(&file);
+        out.setVersion(QDataStream::Qt_5_15);
+        out << quint32(0x4b565049);
+        out << qint32(1);
+        out << quint32(1);
+        out << QStringLiteral("file:gate.jpg");
+        out << quint32(1);
+        out << 0.5f;
+    }
+    QHash<QString, QVector<float>> rows;
+    EXPECT_FALSE(pictureIndexRead(path, &rows));
+    EXPECT_TRUE(rows.isEmpty());
+    {
+        QFile file(path);
+        ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+        QDataStream out(&file);
+        out.setVersion(QDataStream::Qt_5_15);
+        out << quint32(0x4b565049);
+        out << qint32(2);
+        out << QStringLiteral("ViT-B-32__openai");
+        out << quint32(1);
+        out << QStringLiteral("file:gate.jpg");
+        out << quint32(1);
+        out << 0.5f;
+    }
+    EXPECT_FALSE(pictureIndexRead(path, &rows));
+    EXPECT_TRUE(rows.isEmpty());
+    EXPECT_EQ(pictureIndexModel(), QStringLiteral("ViT-B-16-SigLIP2__webli"));
+}
+
+TEST(PictureIndex, SavedModelNameIsUsed)
+{
+    QTemporaryDir dir;
+    ASSERT_TRUE(dir.isValid());
+    const QString config = dir.path();
+    ASSERT_TRUE(QDir().mkpath(config + QStringLiteral("/logs")));
+    EXPECT_EQ(pictureIndexModelIn(config), pictureIndexModel());
+
+    QFile choice(config + QStringLiteral("/picture-model"));
+    ASSERT_TRUE(choice.open(QIODevice::WriteOnly));
+    choice.write("not a model\n");
+    choice.close();
+    EXPECT_EQ(pictureIndexModelIn(config), pictureIndexModel());
+
+    ASSERT_TRUE(choice.open(QIODevice::WriteOnly | QIODevice::Truncate));
+    choice.write("../ViT\n");
+    choice.close();
+    EXPECT_EQ(pictureIndexModelIn(config), pictureIndexModel());
+
+    ASSERT_TRUE(choice.open(QIODevice::WriteOnly | QIODevice::Truncate));
+    choice.write("ViT-B-32-SigLIP2-256__webli\n");
+    choice.close();
+    EXPECT_EQ(pictureIndexModelIn(config), QStringLiteral("ViT-B-32-SigLIP2-256__webli"));
+
+    QHash<QString, QVector<float>> rows;
+    rows.insert(QStringLiteral("file:gate.jpg"), QVector<float>{0.5f});
+    const QString index = config + QStringLiteral("/logs/picture-index.dat");
+    ASSERT_TRUE(pictureIndexWrite(index, rows));
+    QHash<QString, QVector<float>> back;
+    ASSERT_TRUE(pictureIndexRead(index, &back));
+    EXPECT_FLOAT_EQ(back.value(QStringLiteral("file:gate.jpg")).at(0), 0.5f);
+
+    ASSERT_TRUE(choice.open(QIODevice::WriteOnly | QIODevice::Truncate));
+    choice.write("ViT-L-16-SigLIP2-256__webli\n");
+    choice.close();
+    EXPECT_FALSE(pictureIndexRead(index, &back));
+    EXPECT_EQ(pictureIndexModel(), QStringLiteral("ViT-B-16-SigLIP2__webli"));
+}
+
+TEST(PictureIndex, RectangleCardIsNotASavedPicture)
+{
+    const QVector<SavedSearchView> both = savedSearchViews(true, 0.2, true, 0.9);
+    ASSERT_EQ(both.size(), 2);
+    EXPECT_FALSE(both.at(0).rectangle);
+    EXPECT_DOUBLE_EQ(both.at(0).score, 0.2);
+    EXPECT_TRUE(both.at(1).rectangle);
+    EXPECT_DOUBLE_EQ(both.at(1).score, 0.9);
+    EXPECT_EQ(savedSearchViews(true, 0.4, false, 0.0).size(), 1);
+    EXPECT_TRUE(savedSearchViews(false, 0.0, true, 0.1).at(0).rectangle);
+    EXPECT_TRUE(savedSearchViews(false, 0.0, false, 0.0).isEmpty());
+
+    QTemporaryDir dir;
+    ASSERT_TRUE(dir.isValid());
+    const QString config = dir.path();
+    const QString line = QStringLiteral(
+        "10 Nov 2026 08:52:24, Human detected, Motion, Gate, 10.0.0.17, recorder 10.0.0.2 ch 17, box 0.10/0.10/0.40/0.40, via NVR");
+    QDateTime when = QLocale::c().toDateTime(QStringLiteral("10 Nov 2026 08:52:24"), QStringLiteral("dd MMM yyyy HH:mm:ss"));
+    when.setTimeSpec(Qt::LocalTime);
+    ASSERT_TRUE(when.isValid());
+    const QString picture = savedPicturePath(config, QStringLiteral("10.0.0.17"), when.toSecsSinceEpoch(), 0,
+                                             QStringLiteral("Motion"));
+    ASSERT_TRUE(QDir().mkpath(QFileInfo(picture).absolutePath()));
+    QImage image(400, 300, QImage::Format_RGB32);
+    image.fill(Qt::blue);
+    ASSERT_TRUE(image.save(picture, "JPEG", 85));
+    const qint64 originalSize = QFileInfo(picture).size();
+    QFile log(config + QStringLiteral("/logs/Detection.log"));
+    ASSERT_TRUE(log.open(QIODevice::WriteOnly));
+    log.write(line.toUtf8());
+    log.close();
+
+    PictureIndex index;
+    index.setConfigFile(config + QStringLiteral("/KVision.conf"));
+    const QUrl url(index.rectangleUrl(picture));
+    ASSERT_TRUE(url.isLocalFile());
+    const QString cut = url.toLocalFile();
+    EXPECT_TRUE(cut.contains(QStringLiteral("kvision-rectangles")));
+    EXPECT_FALSE(QFileInfo(cut).absoluteFilePath().startsWith(QFileInfo(picture).absolutePath()));
+    EXPECT_EQ(QFileInfo(picture).size(), originalSize);
+    QImage shown(cut);
+    ASSERT_FALSE(shown.isNull());
+    EXPECT_LT(shown.width(), 400);
+    EXPECT_LT(shown.height(), 300);
+}
+
+TEST(PictureIndex, OldAndMissingDescriptionsAreDropped)
+{
+    const qint64 now = QDateTime(QDate(2026, 12, 23), QTime(12, 0), Qt::UTC).toMSecsSinceEpoch();
+    const qint64 recent = now - 2LL * 24 * 3600 * 1000;
+    const qint64 old = now - 9LL * 24 * 3600 * 1000;
+    const QString keepNvr = pictureNvrKey(QStringLiteral("10.0.0.2"), 4, recent, QStringLiteral("face"), true);
+    const QString dropNvr = pictureNvrKey(QStringLiteral("10.0.0.2"), 4, old, QStringLiteral("human"), false);
+    QSet<QString> names;
+    names.insert(QStringLiteral("keep.jpg"));
+    const QStringList drop = pictureIndexDroppedKeys(
+        {QStringLiteral("file:keep.jpg"), QStringLiteral("file:keep.jpg#crop"), QStringLiteral("file:gone.jpg"), keepNvr, dropNvr},
+        names, now);
+    EXPECT_TRUE(drop.contains(QStringLiteral("file:gone.jpg")));
+    EXPECT_FALSE(drop.contains(QStringLiteral("file:keep.jpg")));
+    EXPECT_FALSE(drop.contains(QStringLiteral("file:keep.jpg#crop")));
+    EXPECT_TRUE(drop.contains(dropNvr));
+    EXPECT_FALSE(drop.contains(keepNvr));
+}
+
+TEST(PictureIndex, ALogLineNamesTheSavedPicture)
+{
+    const QString config = QStringLiteral("/tmp/kvision-index-test");
+    const QString line = QStringLiteral(
+        "10 Nov 2026 08:52:24, Human detected, Motion, Gate, 10.0.0.17, recorder 10.0.0.2 ch 17, box 0.10/0.20/0.30/0.40, via NVR");
+    const QHash<QString, PictureBox> boxes = pictureBoxesFromLog(line, config);
+    QDateTime when = QLocale::c().toDateTime(QStringLiteral("10 Nov 2026 08:52:24"), QStringLiteral("dd MMM yyyy HH:mm:ss"));
+    when.setTimeSpec(Qt::LocalTime);
+    ASSERT_TRUE(when.isValid());
+    const QString name = QFileInfo(savedPicturePath(config, QStringLiteral("10.0.0.17"), when.toSecsSinceEpoch(), 0,
+                                                    QStringLiteral("Motion"))).fileName();
+    ASSERT_TRUE(boxes.contains(name));
+    EXPECT_DOUBLE_EQ(boxes.value(name).x, 0.10);
+    EXPECT_DOUBLE_EQ(boxes.value(name).w, 0.30);
+    const QString channelName = QFileInfo(savedPicturePath(config, QStringLiteral("10.0.0.17"), when.toSecsSinceEpoch(), 17,
+                                                           QStringLiteral("Motion"))).fileName();
+    EXPECT_TRUE(boxes.contains(channelName));
+    EXPECT_TRUE(smartFittedTarget(QSize(100, 100), 0, 0, 0.01, 0.01).isEmpty());
+    EXPECT_TRUE(smartFittedTarget(QSize(1000, 1000), 0.1, 0.1, 0.2, 0.2).isValid());
+}
+
+TEST(PictureIndex, AQuietLineEveryThirtySeconds)
+{
+    EXPECT_TRUE(pictureIndexHeartbeat(0, 259, 16938).isEmpty());
+    EXPECT_TRUE(pictureIndexHeartbeat(29999, 259, 16938).isEmpty());
+    EXPECT_TRUE(pictureIndexHeartbeat(30000, 0, 16938).isEmpty());
+    EXPECT_EQ(pictureIndexHeartbeat(30000, 259, 16938),
+              QStringLiteral("Still describing saved pictures. Looking at picture 259 of 16938."));
+    EXPECT_EQ(pictureIndexHeartbeat(60000, 260, 16938),
+              QStringLiteral("Still describing saved pictures. Looking at picture 260 of 16938."));
+}
+
+TEST(PictureIndex, SavedPictureSearchUsesDescribedFilesOnly)
+{
+    EXPECT_EQ(indexedSavedPictureKeys({QStringLiteral("file:gate.jpg"), QStringLiteral("file:gate.jpg#crop"),
+                                       QStringLiteral("nvr:10.0.0.2:1:10:human"), QStringLiteral("file:../x.jpg")}),
+              QStringList({QStringLiteral("file:gate.jpg")}));
+    EXPECT_EQ(savedPictureFileMs(QStringLiteral("10.0.0.17_1730000000-motion.jpg")), 1730000000000LL);
+    EXPECT_EQ(savedPictureFileMs(QStringLiteral("10.0.0.17_ch2_1730000000.jpg")), 1730000000000LL);
+    EXPECT_EQ(savedPictureFileMs(QStringLiteral("nope.jpg")), 0);
+
+    QTemporaryDir dir;
+    ASSERT_TRUE(dir.isValid());
+    const QString config = dir.filePath(QStringLiteral("KVision.conf"));
+    ASSERT_TRUE(QDir().mkpath(dir.filePath(QStringLiteral("logs/pictures"))));
+    const QString line = QStringLiteral(
+        "10 Nov 2026 08:52:24, Human detected, Motion, Gate, 10.0.0.17, recorder 10.0.0.2 ch 17, via NVR\n");
+    QFile log(dir.filePath(QStringLiteral("logs/Detection.log")));
+    ASSERT_TRUE(log.open(QIODevice::WriteOnly));
+    log.write(line.toUtf8());
+    log.close();
+    QDateTime when = QLocale::c().toDateTime(QStringLiteral("10 Nov 2026 08:52:24"), QStringLiteral("dd MMM yyyy HH:mm:ss"));
+    when.setTimeSpec(Qt::LocalTime);
+    ASSERT_TRUE(when.isValid());
+    const QString name = QFileInfo(savedPicturePath(dir.path(), QStringLiteral("10.0.0.17"), when.toSecsSinceEpoch(), 0,
+                                                    QStringLiteral("Motion"))).fileName();
+    QFile pic(dir.filePath(QStringLiteral("logs/pictures/") + name));
+    ASSERT_TRUE(pic.open(QIODevice::WriteOnly));
+    pic.write("jpeg");
+    pic.close();
+    const QString bare = QStringLiteral("10.0.0.17_ch17_") + QString::number(when.toSecsSinceEpoch()) + QStringLiteral(".jpg");
+    QFile barePic(dir.filePath(QStringLiteral("logs/pictures/") + bare));
+    ASSERT_TRUE(barePic.open(QIODevice::WriteOnly));
+    barePic.write("jpeg");
+    barePic.close();
+
+    PictureIndex index;
+    index.setConfigFile(config);
+    ASSERT_TRUE(index.remember(QStringLiteral("file:") + name, QVector<float>{0.2f, 0.3f}));
+    ASSERT_TRUE(index.remember(QStringLiteral("file:") + name + QStringLiteral("#crop"), QVector<float>{0.9f, 0.1f}));
+    ASSERT_TRUE(index.remember(QStringLiteral("nvr:10.0.0.2:17:10:human"), QVector<float>{0.1f, 0.1f}));
+    ASSERT_TRUE(index.remember(QStringLiteral("file:missing.jpg"), QVector<float>{0.4f, 0.4f}));
+    ASSERT_TRUE(index.remember(QStringLiteral("file:") + bare, QVector<float>{0.3f, 0.2f}));
+    const QVariantList hits = index.savedPictureHits();
+    ASSERT_EQ(hits.size(), 2);
+    QVariantMap named;
+    QVariantMap unnamed;
+    for (const QVariant &item : hits) {
+        const QVariantMap row = item.toMap();
+        if (row.value(QStringLiteral("indexKey")).toString() == QStringLiteral("file:") + name)
+            named = row;
+        if (row.value(QStringLiteral("indexKey")).toString() == QStringLiteral("file:") + bare)
+            unnamed = row;
+    }
+    EXPECT_EQ(named.value(QStringLiteral("cameraName")).toString(), QStringLiteral("Gate"));
+    EXPECT_EQ(named.value(QStringLiteral("kind")).toString(), QStringLiteral("human"));
+    EXPECT_EQ(named.value(QStringLiteral("detail")).toString(), QStringLiteral("Motion"));
+    EXPECT_EQ(named.value(QStringLiteral("recorderIp")).toString(), QStringLiteral("10.0.0.2"));
+    EXPECT_EQ(named.value(QStringLiteral("channelId")).toInt(), 17);
+    EXPECT_EQ(named.value(QStringLiteral("indexKey")).toString(), QStringLiteral("file:") + name);
+    EXPECT_TRUE(named.value(QStringLiteral("image")).toString().endsWith(name));
+    EXPECT_EQ(named.value(QStringLiteral("timeMs")).toLongLong(), when.toMSecsSinceEpoch());
+    EXPECT_EQ(unnamed.value(QStringLiteral("recorderIp")).toString(), QStringLiteral("10.0.0.2"));
+    EXPECT_EQ(unnamed.value(QStringLiteral("channelId")).toInt(), 17);
+    EXPECT_EQ(unnamed.value(QStringLiteral("cameraName")).toString(), QStringLiteral("Gate"));
+}
+
+TEST(PictureIndex, AskedPictureNamesTheCameraThatTookIt)
+{
+    QTemporaryDir dir;
+    ASSERT_TRUE(dir.isValid());
+    const QString config = dir.filePath(QStringLiteral("KVision.conf"));
+    const QString pictures = dir.filePath(QStringLiteral("logs/pictures"));
+    ASSERT_TRUE(QDir().mkpath(pictures));
+    QDateTime when = QLocale::c().toDateTime(QStringLiteral("10 Nov 2026 08:52:24"), QStringLiteral("dd MMM yyyy HH:mm:ss"));
+    when.setTimeSpec(Qt::LocalTime);
+    ASSERT_TRUE(when.isValid());
+    const qint64 lineSecs = when.toSecsSinceEpoch();
+    const qint64 askedSecs = lineSecs + 1000;
+    const qint64 bareSecs = lineSecs + 2000;
+    const qint64 porchSecs = lineSecs + 3000;
+    const qint64 splitSecs = lineSecs + 4000;
+    const QString logText =
+        QStringLiteral("10 Nov 2026 08:52:24, Human detected, Line crossing, Yard, 10.0.0.90, recorder 10.0.0.2 ch 14, via NVR\n")
+        + QStringLiteral("10 Nov 2026 08:52:24, Human detected, Line crossing, Porch, 10.0.0.50, recorder 10.0.0.50 ch 1\n")
+        + QStringLiteral("10 Nov 2026 08:52:24, Vehicle detected, Intrusion, Left, 10.0.0.70, recorder 10.0.0.2 ch 3\n")
+        + QStringLiteral("10 Nov 2026 08:52:24, Vehicle detected, Intrusion, Right, 10.0.0.70, recorder 10.0.0.3 ch 4\n");
+    QFile log(dir.filePath(QStringLiteral("logs/Detection.log")));
+    ASSERT_TRUE(log.open(QIODevice::WriteOnly));
+    log.write(logText.toUtf8());
+    log.close();
+
+    const QString askedName = QFileInfo(savedPicturePath(dir.path(), QStringLiteral("10.0.0.90"), askedSecs, 14,
+                                                         QStringLiteral("Asked"))).fileName();
+    const QString bareName = QStringLiteral("10.0.0.90_ch14_") + QString::number(bareSecs) + QStringLiteral(".jpg");
+    const QString porchName = QFileInfo(savedPicturePath(dir.path(), QStringLiteral("10.0.0.50"), porchSecs, 0,
+                                                         QStringLiteral("Asked"))).fileName();
+    const QString splitName = QFileInfo(savedPicturePath(dir.path(), QStringLiteral("10.0.0.70"), splitSecs, 0,
+                                                         QStringLiteral("Asked"))).fileName();
+    const QString namedFile = QFileInfo(savedPicturePath(dir.path(), QStringLiteral("10.0.0.90"), lineSecs, 14,
+                                                         QStringLiteral("Line crossing"))).fileName();
+    for (const QString &name : {askedName, bareName, porchName, splitName, namedFile}) {
+        QFile pic(pictures + QLatin1Char('/') + name);
+        ASSERT_TRUE(pic.open(QIODevice::WriteOnly));
+        pic.write("jpeg");
+        pic.close();
+    }
+
+    AskedPictureNote yard;
+    yard.secs = askedSecs;
+    yard.sourceKey = QStringLiteral("10.0.0.2#12");
+    yard.kind = QStringLiteral("Region entrance");
+    yard.path = pictures + QLatin1Char('/') + askedName;
+    yard.name = QStringLiteral("Yard PTZ");
+    AskedPictureNote porch;
+    porch.secs = porchSecs;
+    porch.sourceKey = QStringLiteral("10.0.0.2#12");
+    porch.kind = QStringLiteral("Region entrance");
+    porch.path = pictures + QLatin1Char('/') + porchName;
+    porch.name = QStringLiteral("Porch cam");
+    AskedPictureNote split;
+    split.secs = splitSecs;
+    split.sourceKey = QStringLiteral("10.0.0.2#12");
+    split.kind = QStringLiteral("Region entrance");
+    split.path = pictures + QLatin1Char('/') + splitName;
+    split.name = QStringLiteral("Split");
+    QFile askedLog(dir.filePath(QStringLiteral("logs/asked-pictures.log")));
+    ASSERT_TRUE(askedLog.open(QIODevice::WriteOnly));
+    askedLog.write((askedPictureLine(yard) + QLatin1Char('\n')).toUtf8());
+    askedLog.write((askedPictureLine(porch) + QLatin1Char('\n')).toUtf8());
+    askedLog.write((askedPictureLine(split) + QLatin1Char('\n')).toUtf8());
+    askedLog.close();
+
+    PictureIndex index;
+    index.setConfigFile(config);
+    ASSERT_TRUE(index.remember(QStringLiteral("file:") + askedName, QVector<float>{0.1f, 0.2f}));
+    ASSERT_TRUE(index.remember(QStringLiteral("file:") + bareName, QVector<float>{0.2f, 0.2f}));
+    ASSERT_TRUE(index.remember(QStringLiteral("file:") + porchName, QVector<float>{0.3f, 0.2f}));
+    ASSERT_TRUE(index.remember(QStringLiteral("file:") + splitName, QVector<float>{0.4f, 0.2f}));
+    ASSERT_TRUE(index.remember(QStringLiteral("file:") + namedFile, QVector<float>{0.5f, 0.2f}));
+    const QVariantList hits = index.savedPictureHits();
+    ASSERT_EQ(hits.size(), 5);
+    QHash<QString, QVariantMap> byKey;
+    for (const QVariant &item : hits)
+        byKey.insert(item.toMap().value(QStringLiteral("indexKey")).toString(), item.toMap());
+
+    const QVariantMap askedHit = byKey.value(QStringLiteral("file:") + askedName);
+    EXPECT_EQ(askedHit.value(QStringLiteral("cameraName")).toString(), QStringLiteral("Yard PTZ"));
+    EXPECT_EQ(askedHit.value(QStringLiteral("detail")).toString(), QStringLiteral("Asked"));
+    EXPECT_EQ(askedHit.value(QStringLiteral("recorderIp")).toString(), QStringLiteral("10.0.0.2"));
+    EXPECT_EQ(askedHit.value(QStringLiteral("channelId")).toInt(), 14);
+    EXPECT_EQ(askedHit.value(QStringLiteral("timeMs")).toLongLong(), askedSecs * 1000);
+
+    const QVariantMap bareHit = byKey.value(QStringLiteral("file:") + bareName);
+    EXPECT_EQ(bareHit.value(QStringLiteral("cameraName")).toString(), QStringLiteral("Yard"));
+    EXPECT_EQ(bareHit.value(QStringLiteral("detail")).toString(), QString());
+    EXPECT_EQ(bareHit.value(QStringLiteral("recorderIp")).toString(), QStringLiteral("10.0.0.2"));
+    EXPECT_EQ(bareHit.value(QStringLiteral("channelId")).toInt(), 14);
+    EXPECT_EQ(bareHit.value(QStringLiteral("timeMs")).toLongLong(), bareSecs * 1000);
+
+    const QVariantMap porchHit = byKey.value(QStringLiteral("file:") + porchName);
+    EXPECT_EQ(porchHit.value(QStringLiteral("cameraName")).toString(), QStringLiteral("Porch cam"));
+    EXPECT_EQ(porchHit.value(QStringLiteral("recorderIp")).toString(), QStringLiteral("10.0.0.50"));
+    EXPECT_EQ(porchHit.value(QStringLiteral("channelId")).toInt(), 1);
+    EXPECT_EQ(porchHit.value(QStringLiteral("timeMs")).toLongLong(), porchSecs * 1000);
+
+    const QVariantMap splitHit = byKey.value(QStringLiteral("file:") + splitName);
+    EXPECT_TRUE(splitHit.value(QStringLiteral("recorderIp")).toString().isEmpty());
+    EXPECT_EQ(splitHit.value(QStringLiteral("channelId")).toInt(), 0);
+    EXPECT_EQ(splitHit.value(QStringLiteral("cameraName")).toString(), QStringLiteral("Split"));
+
+    const QVariantMap namedHit = byKey.value(QStringLiteral("file:") + namedFile);
+    EXPECT_EQ(namedHit.value(QStringLiteral("cameraName")).toString(), QStringLiteral("Yard"));
+    EXPECT_EQ(namedHit.value(QStringLiteral("detail")).toString(), QStringLiteral("Line crossing"));
+    EXPECT_EQ(namedHit.value(QStringLiteral("kind")).toString(), QStringLiteral("human"));
+    EXPECT_EQ(namedHit.value(QStringLiteral("channelId")).toInt(), 14);
+    EXPECT_EQ(namedHit.value(QStringLiteral("timeMs")).toLongLong(), when.toMSecsSinceEpoch());
+}
+
+TEST(PictureIndex, OldSavedPictureSaysTheLogIsGone)
+{
+    EXPECT_EQ(kEventLogKeepDays, 90);
+    QTemporaryDir dir;
+    ASSERT_TRUE(dir.isValid());
+    const QString pictures = dir.filePath(QStringLiteral("logs/pictures"));
+    ASSERT_TRUE(QDir().mkpath(pictures));
+    const auto wholeSecond = [](const QDateTime &when) {
+        return QDateTime(when.date(), QTime(when.time().hour(), when.time().minute(), when.time().second()));
+    };
+    const QDateTime now = QDateTime::currentDateTime();
+    const QDateTime oldWhen = wholeSecond(now.addDays(-(kEventLogKeepDays + 10)));
+    const QDateTime gapWhen = wholeSecond(now.addDays(-40));
+    const QDateTime recentWhen = wholeSecond(now.addDays(-2));
+    const QDateTime keptWhen = wholeSecond(now.addDays(-(kEventLogKeepDays + 20)));
+    const QDateTime logStart = wholeSecond(now.addDays(-5));
+    const QString oldName = QFileInfo(savedPicturePath(dir.path(), QStringLiteral("10.0.0.41"), oldWhen.toSecsSinceEpoch(), 0,
+                                                       QStringLiteral("Intrusion"))).fileName();
+    const QString gapName = QFileInfo(savedPicturePath(dir.path(), QStringLiteral("10.0.0.41"), gapWhen.toSecsSinceEpoch(), 0,
+                                                       QStringLiteral("Line crossing"))).fileName();
+    const QString recentName = QFileInfo(savedPicturePath(dir.path(), QStringLiteral("10.0.0.41"), recentWhen.toSecsSinceEpoch(), 0,
+                                                          QStringLiteral("Intrusion"))).fileName();
+    const QString keptName = QFileInfo(savedPicturePath(dir.path(), QStringLiteral("10.0.0.40"), keptWhen.toSecsSinceEpoch(), 0,
+                                                        QStringLiteral("Line crossing"))).fileName();
+    for (const QString &name : {oldName, gapName, recentName, keptName}) {
+        QFile pic(pictures + QLatin1Char('/') + name);
+        ASSERT_TRUE(pic.open(QIODevice::WriteOnly));
+        pic.write("jpeg");
+        pic.close();
+    }
+    const QString line = QLocale::c().toString(logStart, QStringLiteral("dd MMM yyyy HH:mm:ss"))
+            + QStringLiteral(", Human detected, Motion, Gate, 10.0.0.42, recorder 10.0.0.2 ch 2\n")
+            + QLocale::c().toString(keptWhen, QStringLiteral("dd MMM yyyy HH:mm:ss"))
+            + QStringLiteral(", Human detected, Line crossing, Porch, 10.0.0.40, recorder 10.0.0.2 ch 1\n");
+    QFile log(dir.filePath(QStringLiteral("logs/Detection.log")));
+    ASSERT_TRUE(log.open(QIODevice::WriteOnly));
+    log.write(line.toUtf8());
+    log.close();
+
+    PictureIndex index;
+    index.setConfigFile(dir.filePath(QStringLiteral("KVision.conf")));
+    ASSERT_TRUE(index.remember(QStringLiteral("file:") + oldName, QVector<float>{0.1f, 0.2f}));
+    ASSERT_TRUE(index.remember(QStringLiteral("file:") + gapName, QVector<float>{0.15f, 0.2f}));
+    ASSERT_TRUE(index.remember(QStringLiteral("file:") + recentName, QVector<float>{0.2f, 0.2f}));
+    ASSERT_TRUE(index.remember(QStringLiteral("file:") + keptName, QVector<float>{0.3f, 0.2f}));
+    const QVariantList hits = index.savedPictureHits();
+    ASSERT_EQ(hits.size(), 4);
+    QHash<QString, QVariantMap> byKey;
+    for (const QVariant &item : hits)
+        byKey.insert(item.toMap().value(QStringLiteral("indexKey")).toString(), item.toMap());
+
+    const QVariantMap oldHit = byKey.value(QStringLiteral("file:") + oldName);
+    EXPECT_EQ(oldHit.value(QStringLiteral("logNote")).toString(),
+              QStringLiteral("This file is older than 90 days. Picture only, no video. No event line describes it."));
+    EXPECT_TRUE(oldHit.value(QStringLiteral("recorderIp")).toString().isEmpty());
+    EXPECT_EQ(oldHit.value(QStringLiteral("timeMs")).toLongLong(), oldWhen.toMSecsSinceEpoch());
+
+    const QVariantMap gapHit = byKey.value(QStringLiteral("file:") + gapName);
+    EXPECT_EQ(gapHit.value(QStringLiteral("logNote")).toString(),
+              QStringLiteral("No event line describes this picture. Picture only, no video."));
+
+    const QVariantMap recentHit = byKey.value(QStringLiteral("file:") + recentName);
+    EXPECT_TRUE(recentHit.value(QStringLiteral("logNote")).toString().isEmpty());
+
+    const QVariantMap keptHit = byKey.value(QStringLiteral("file:") + keptName);
+    EXPECT_TRUE(keptHit.value(QStringLiteral("logNote")).toString().isEmpty());
+    EXPECT_EQ(keptHit.value(QStringLiteral("cameraName")).toString(), QStringLiteral("Porch"));
+    EXPECT_EQ(keptHit.value(QStringLiteral("channelId")).toInt(), 1);
+    EXPECT_EQ(keptHit.value(QStringLiteral("recorderIp")).toString(), QStringLiteral("10.0.0.2"));
+}
+
+TEST(PictureIndex, FindNamesPicturesTheNightIndexHasNotDescribed)
+{
+    EXPECT_EQ(savedFindCatchUpNote(0, 0),
+              QStringLiteral("Checking for new pictures and adding them to the database."));
+    EXPECT_EQ(savedFindCatchUpNote(2, 12),
+              QStringLiteral("Adding picture 2 of 12 to the database."));
+    EXPECT_FALSE(savedFindCatchUpNote(2, 300).contains(QStringLiteral("More than 300")));
+    EXPECT_EQ(savedFindCatchUpNote(0, 301),
+              QStringLiteral("More than 300 new pictures. 301 to add to the database."));
+    EXPECT_EQ(savedFindCatchUpNote(4, 840),
+              QStringLiteral("More than 300 new pictures. Adding picture 4 of 840 to the database."));
+
+    QTemporaryDir dir;
+    ASSERT_TRUE(dir.isValid());
+    const QString pictures = dir.filePath(QStringLiteral("logs/pictures"));
+    ASSERT_TRUE(QDir().mkpath(pictures));
+    const QString named = pictures + QStringLiteral("/named.jpg");
+    const QString fresh = pictures + QStringLiteral("/fresh.jpg");
+    QFile a(named);
+    ASSERT_TRUE(a.open(QIODevice::WriteOnly));
+    a.write("jpeg");
+    a.close();
+    QFile b(fresh);
+    ASSERT_TRUE(b.open(QIODevice::WriteOnly));
+    b.write("jpeg");
+    b.close();
+    PictureIndex index;
+    index.setConfigFile(dir.filePath(QStringLiteral("KVision.conf")));
+    ASSERT_TRUE(index.remember(QStringLiteral("file:named.jpg"), QVector<float>{0.1f, 0.2f}));
+    const QStringList missing = index.undescribedPicturePaths();
+    ASSERT_EQ(missing.size(), 1);
+    EXPECT_EQ(QFileInfo(missing.at(0)).fileName(), QStringLiteral("fresh.jpg"));
+}
+
+TEST(PictureIndex, ThePictureServicePortIsRecognised)
+{
+    const QString line = QStringLiteral(
+        "   0: 0100007F:0BBB 00000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 12345 1 0000000000000000 100 0 0 10 0\n");
+    EXPECT_EQ(pictureServiceInode(line), QStringLiteral("12345"));
+    EXPECT_TRUE(pictureServiceInode(QStringLiteral(
+        "   0: 0100007F:0050 00000000:0000 0A 00000000:00000000 00:00000000 00000000 0 0 99 1")).isEmpty());
+    EXPECT_TRUE(pictureServiceInode(QStringLiteral(
+        "   1: 0100007F:0BBB 00000000:0000 01 00000000:00000000 00:00000000 00000000 0 0 99 1")).isEmpty());
+}
+
+TEST(PictureIndex, ClosingTheSearchKeepsTheSavedDescriptions)
+{
+    if (!QCoreApplication::instance()) {
+        static int argc = 1;
+        static char arg0[] = "kvision_tests";
+        static char *argv[] = {arg0, nullptr};
+        new QCoreApplication(argc, argv);
+    }
+    QTemporaryDir dir;
+    ASSERT_TRUE(dir.isValid());
+    PictureIndex index;
+    index.setConfigFile(dir.filePath(QStringLiteral("KVision.conf")));
+    ASSERT_TRUE(index.remember(QStringLiteral("file:gate.jpg"), QVector<float>{0.5f, 0.5f}));
+    ASSERT_TRUE(index.save());
+    ClipRank rank;
+    rank.setPictureIndex(&index);
+    ASSERT_TRUE(rank.rememberPicture(QStringLiteral("/tmp/smart.jpg"), QVector<float>{1.f, 0.f}));
+    rank.discard();
+    QVector<float> saved;
+    EXPECT_FALSE(rank.pictureVector(QStringLiteral("/tmp/smart.jpg"), &saved));
+    ASSERT_TRUE(index.vectorFor(QStringLiteral("file:gate.jpg"), &saved));
+    EXPECT_FLOAT_EQ(saved.at(0), 0.5f);
+    QHash<QString, QVector<float>> rows;
+    ASSERT_TRUE(pictureIndexRead(dir.filePath(QStringLiteral("logs/picture-index.dat")), &rows));
+    EXPECT_TRUE(rows.contains(QStringLiteral("file:gate.jpg")));
 }
 
 TEST(PtzSnapshot, SnapshotDoesNotWaitForAStoredPicture)

@@ -5,12 +5,26 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Added
+* **Saved pictures can be searched on their own.** Smart search has Saved pictures. It looks through every saved picture that already has a description. Cameras, days, and tags are not used, and a recorder is not asked. The closest pictures come first.
+* **Saved pictures are described once a night.** At 3:00 KVision describes the event pictures it has already saved. It does not ask a recorder. Smart search Find reuses a saved description. A picture saved since that run, or a picture the search just downloaded, is described then and kept. Settings has Index saved pictures for the same job. While that runs, the terminal prints one line every thirty seconds, and that line says which picture it is on. A problem is printed when it happens.
+* **Settings can update Upscayl and the picture service.** The button is there when either is already installed. Upscayl is replaced with the latest Linux build. The picture service is reinstalled as the CPU build KVision uses, on this computer only. A missing tool is left missing.
+* **Smart search keeps picture descriptions until the window closes.** The first Find describes each picture. A later sentence uses those descriptions, so the pictures are not described again. Closing Smart search drops them. The words are not part of the descriptions.
+* **Smart search can rank the pictures it already found.** Type a few words and press Find. The closest pictures come first, and the rest stay in the list. The recorder search is unchanged.
 * **The installer warns when Upscayl is missing.** Detection picture enhancement will not be available until `upscayl-bin` and the Standard model are installed. The installer says where to put them and does not download Upscayl. Cameras are unaffected.
 * **The top bar lists recent detections.** A clock button opens the newest detections from every camera, twenty at a time. Each row shows a small picture when one was kept, and the list scrolls. The row you click stays highlighted until you click another. **Show** picks 10, 20, 25, 50, 100 or 200, and the list is read once for that choice. The picture has older and newer buttons, and the highlighted row follows them. Double-click a row to play that moment.
 * **Enhance uses Upscayl.** A detection picture has Standard, High fidelity, and Fast. Standard is for everyday photos, High fidelity keeps more detail, and Fast is quicker. Each copy is kept until that window closes. Original and Enhanced switch without running Upscayl again. The camera's file is unchanged. The mouse wheel zooms the picture.
 
 ### Changed
+* **A picture card shows the weekday.** The date under the picture includes the short day, such as Wed 23 Dec 2026. The file name is unchanged.
+* **AI search shows the rectangle card.** A result that matched the detection rectangle shows that crop. The saved picture file is not changed.
+* **AI search shows the rectangle and the whole picture.** The words are compared to both descriptions. A picture with both shows two cards, each in its own place in the list. The rectangle card is a temporary crop. The saved picture file is not changed.
+* **AI search uses ViT-B-16-SigLIP2.** Descriptions made by the previous model are left unused, and those pictures are described again.
+* **AI search.** The Saved pictures button on Smart search is now **AI search**. It is disabled when Immich is not installed, and hovering it says so. Smart search itself stays available. The text box and Find sit under that button. Recorder search still shows Find at the bottom, and only after that search has pictures.
+* **Saved pictures Find adds pictures the night index has not described.** It says it is checking for new pictures and adding them to the database, then searches. More than 300 new pictures is called out, with the count. Smart search stays a real-time search of the pictures it just found.
+* **Search and Find start at the first picture.** When either button shows pictures, the window scrolls so the first picture is at the top. Scrolling up reaches the form again.
 * **Detection logs are kept for 90 days.** Detection, frame, and other-event lines stay for 90 days. A line from exactly 90 days ago is kept.
+* **An old saved picture says why it cannot play.** On Saved pictures, a picture older than 90 days with no detection line says there is a picture and no video, and no event line describes it. A picture whose line is already gone says the same. Double-click does not open playback.
+* **A saved picture with no event name still plays.** A picture asked from another camera, and a still whose file name leaves off the event type, shows the camera that took it. Double-click plays that camera. Older files keep their names, so Detection events still lists them.
 * **Smart search divides the recorders.** A horizontal line sits between each recorder in the camera list.
 * **Smart search pages a screen.** Page Up and Page Down move a window of results. The selected picture starts that screen.
 * **Smart search lists recorders first.** Pasted RTSP streams are left out. Recorders come first, then cameras that record on their own.

@@ -1,0 +1,183 @@
+#ifndef PICTUREINDEX_H
+#define PICTUREINDEX_H
+
+#include <QDateTime>
+#include <QHash>
+#include <QObject>
+#include <QSet>
+#include <QString>
+#include <QStringList>
+#include <QVariant>
+#include <QVector>
+
+#include <atomic>
+#include <memory>
+
+// A saved description of one picture. The words of a search are not stored.
+// file:<name> is a saved event picture. file:<name>#crop is the target crop
+// when the log line has a box. nvr:<ip>:<channel>:<timeMs>:<kind> is a picture
+// Smart search downloaded, with #crop when that hit has a separate crop.
+struct PictureBox {
+    double x = 0;
+    double y = 0;
+    double w = 0;
+    double h = 0;
+};
+
+QString pictureFileKey(const QString &fileName, bool crop);
+QString pictureNvrKey(const QString &ip, int channel, qint64 timeMs, const QString &kind, bool crop);
+
+// The next 3:00 in the computer's own zone. A time that is already past waits
+// until the next night, so a computer that was off at 3:00 does not start the
+// job in the middle of the day.
+QDateTime nextPictureIndexAt(const QDateTime &now);
+
+// file: keys whose picture is gone, and nvr: keys older than eight days.
+QStringList pictureIndexDroppedKeys(const QStringList &keys, const QSet<QString> &fileNames, qint64 nowMs);
+
+// Built-in model. The installer writes the chosen name in picture-model, beside
+// the settings file. A missing file, or any other text, uses this name.
+// Descriptions belong to that model. A file from another model is left unread.
+inline QString pictureIndexModel()
+{
+    return QStringLiteral("ViT-B-16-SigLIP2__webli");
+}
+
+QString pictureIndexModelIn(const QString &configDir);
+
+bool pictureIndexWrite(const QString &path, const QHash<QString, QVector<float>> &rows);
+bool pictureIndexRead(const QString &path, QHash<QString, QVector<float>> *rows);
+
+// File name to the box on that log line. Both the plain name and the _ch name
+// are recorded, because a multi-lens camera uses the channel in the file name.
+QHash<QString, PictureBox> pictureBoxesFromLog(const QString &logText, const QString &configDir);
+
+// The inode from one /proc/net/tcp line when it is 127.0.0.1 port 3003 listening.
+// Empty when the line is something else.
+QString pictureServiceInode(const QString &line);
+
+// file: keys for a whole saved picture. A target crop and a recorder download
+// are left out, so each saved file is searched once.
+QStringList indexedSavedPictureKeys(const QStringList &keys);
+
+// One entry for the whole picture and one for the rectangle when that
+// description exists. A missing score is left out.
+struct SavedSearchView {
+    double score = 0;
+    bool rectangle = false;
+};
+
+inline QVector<SavedSearchView> savedSearchViews(bool wholeOk, double whole, bool cropOk, double crop)
+{
+    QVector<SavedSearchView> views;
+    if (wholeOk)
+        views.append(SavedSearchView{whole, false});
+    if (cropOk)
+        views.append(SavedSearchView{crop, true});
+    return views;
+}
+
+// Milliseconds since 1970 from a saved picture file name, or 0.
+qint64 savedPictureFileMs(const QString &fileName);
+
+// address[_chN]_seconds, without the event type. A file and its log line share this.
+QString savedPictureStem(const QString &fileName);
+
+// What the detection log says about a saved picture, keyed by file name.
+struct SavedPictureFacts {
+    QString cameraName;
+    QString kind;
+    QString detail;
+    qint64 timeMs = 0;
+    QString recorderIp;
+    int channel = 0;
+};
+
+QHash<QString, SavedPictureFacts> pictureFactsFromLog(const QString &logText, const QString &configDir);
+
+// A line to print while pictures are being described. Empty until thirty
+// seconds have passed. The line says which picture is being described.
+QString pictureIndexHeartbeat(qint64 elapsedMs, int at, int total);
+
+struct PictureStore;
+
+// Describes saved event pictures, and keeps descriptions Find can reuse.
+// The night run and the Settings button do not ask a recorder.
+class PictureIndex : public QObject
+{
+    Q_OBJECT
+    Q_PROPERTY(bool running READ running NOTIFY runningChanged)
+    Q_PROPERTY(QString note READ note NOTIFY noteChanged)
+    Q_PROPERTY(bool updating READ updating NOTIFY updatingChanged)
+    Q_PROPERTY(bool upscaylInstalled READ upscaylInstalled NOTIFY toolsChanged)
+    Q_PROPERTY(bool pictureServiceInstalled READ pictureServiceInstalled NOTIFY toolsChanged)
+    Q_PROPERTY(bool canUpdateTools READ canUpdateTools NOTIFY toolsChanged)
+
+public:
+    explicit PictureIndex(QObject *parent = nullptr);
+    ~PictureIndex() override;
+
+    void setConfigFile(const QString &path);
+    // The model AI search and the night index ask for.
+    QString modelName() const;
+    void startScheduler();
+
+    Q_INVOKABLE void indexNow();
+    Q_INVOKABLE void updateTools();
+    Q_INVOKABLE void refreshTools();
+    Q_INVOKABLE void setNote(const QString &text);
+    // A display copy of the detection rectangle. It is not written into the
+    // saved pictures folder. Without a box, the whole picture is returned.
+    Q_INVOKABLE QString rectangleUrl(const QString &path);
+
+    bool running() const { return m_running; }
+    QString note() const { return m_note; }
+    bool updating() const { return m_updating; }
+    bool upscaylInstalled() const { return m_upscaylInstalled; }
+    bool pictureServiceInstalled() const { return m_pictureServiceInstalled; }
+    bool canUpdateTools() const { return m_upscaylInstalled || m_pictureServiceInstalled; }
+
+    bool vectorFor(const QString &key, QVector<float> *vector) const;
+    bool remember(const QString &key, const QVector<float> &vector);
+    bool save();
+    // Saved event pictures that already have a description. Each map has the
+    // same fields as a smart-search picture. Crops and recorder downloads are
+    // not included. A file the detection line does not name still carries the
+    // camera that took it, when another line for that camera or the asked-picture
+    // log does. The camera that asked is not used. File names are not changed.
+    QVariantList savedPictureHits() const;
+    // Saved pictures whose whole file has no description yet. Crops are not listed.
+    QStringList undescribedPicturePaths() const;
+
+signals:
+    void runningChanged();
+    void noteChanged();
+    void updatingChanged();
+    void toolsChanged();
+
+private:
+    void startJob(const QString &how);
+    void armTimer(bool announce);
+    void onNight();
+    void ensureBoxes();
+    QString installerScript() const;
+
+    std::shared_ptr<PictureStore> m_store;
+    std::shared_ptr<std::atomic<bool>> m_stop;
+    class QLockFile *m_lock = nullptr;
+    class QTimer *m_timer = nullptr;
+    class QThread *m_worker = nullptr;
+    class QProcess *m_update = nullptr;
+    QString m_configDir;
+    QString m_note;
+    QHash<QString, PictureBox> m_boxes;
+    qint64 m_boxStamp = -1;
+    bool m_boxesReady = false;
+    QStringList m_updateLines;
+    bool m_running = false;
+    bool m_updating = false;
+    bool m_upscaylInstalled = false;
+    bool m_pictureServiceInstalled = false;
+};
+
+#endif

@@ -203,6 +203,8 @@ set(PROJ_FILES
     src/talkaacencoder.cpp src/talkaacencoder.h
     src/hikvisionevents.cpp src/hikvisionevents.h src/ptzsnapshot.h src/picturerules.h
     src/pictureenhance.cpp src/pictureenhance.h
+    src/cliprank.cpp src/cliprank.h
+    src/pictureindex.cpp src/pictureindex.h src/picturepath.h
     src/detectionsound.cpp src/detectionsoundplayer.h src/detectionsound.h
     src/hikvisioneventlogger.cpp src/hikvisioneventlogger.h
     src/offlinerecorders.h
@@ -331,6 +333,8 @@ if(NOT ANDROID)
             src/settingsseal.cpp
             src/stallwatch.cpp
             src/tests/todo_tests.cpp
+            src/cliprank.cpp
+            src/pictureindex.cpp
             src/eventalert.cpp
             src/eventlog.cpp
             src/vcaparse.cpp
@@ -359,7 +363,7 @@ if(NOT ANDROID)
         target_compile_definitions(kvision_tests PRIVATE
             KVISION_PLAYCTRL_SO="${CMAKE_SOURCE_DIR}/src/hikvision_sdk/lib/libPlayCtrl.so")
         target_include_directories(kvision_tests PRIVATE "${CMAKE_SOURCE_DIR}/src")
-        target_link_libraries(kvision_tests PRIVATE GTest::GTest GTest::Main Qt${QT_VERSION_MAJOR}::Core Qt${QT_VERSION_MAJOR}::Network ${LIBAV_LIBRARIES})
+        target_link_libraries(kvision_tests PRIVATE GTest::GTest GTest::Main Qt${QT_VERSION_MAJOR}::Core Qt${QT_VERSION_MAJOR}::Gui Qt${QT_VERSION_MAJOR}::Network ${LIBAV_LIBRARIES})
         add_test(NAME kvision_tests COMMAND kvision_tests)
     endif()
 endif()

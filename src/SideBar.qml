@@ -3127,6 +3127,74 @@ FocusScope {
                         }
 
                         GroupBox {
+                            id: pictureToolsGroup
+                            title: qsTr("Picture tools")
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: pictureToolsCol.implicitHeight + 36
+
+                            background: Rectangle {
+                                color: "#141a21"
+                                border.color: "#2a3540"
+                                border.width: 1
+                                radius: 8
+                            }
+                            label: Text {
+                                text: parent.title
+                                color: "#00f5d4"
+                                font.bold: true
+                                font.pixelSize: 12
+                            }
+
+                            ColumnLayout {
+                                id: pictureToolsCol
+                                width: parent.width
+                                spacing: 8
+
+                                Component.onCompleted: PictureIndex.refreshTools()
+
+                                SelectableLabel {
+                                    text: qsTr("Once a night, at 3:00, KVision describes the event pictures it has already saved. It does not ask a recorder. Find uses a saved description. A picture saved since that run, or a picture the search just downloaded, is described when you press Find. While that runs, the terminal prints one line every thirty seconds, and that line says which picture it is on. A problem is printed when it happens.")
+                                    textColor: "#8898a6"
+                                    font.pixelSize: 11
+                                    wrapMode: TextEdit.Wrap
+                                    Layout.fillWidth: true
+                                }
+
+                                Button {
+                                    text: PictureIndex.running ? qsTr("Indexing…") : qsTr("Index saved pictures")
+                                    enabled: !PictureIndex.running && !PictureIndex.updating
+                                    Layout.fillWidth: true
+                                    onClicked: PictureIndex.indexNow()
+                                }
+
+                                Button {
+                                    text: PictureIndex.updating ? qsTr("Updating…") : qsTr("Update Upscayl and the picture service")
+                                    enabled: PictureIndex.canUpdateTools && !PictureIndex.updating && !PictureIndex.running
+                                    Layout.fillWidth: true
+                                    onClicked: PictureIndex.updateTools()
+                                }
+
+                                Text {
+                                    visible: !PictureIndex.canUpdateTools
+                                    text: qsTr("Upscayl and the picture service are not installed.")
+                                    color: "#8898a6"
+                                    font.pixelSize: 11
+                                    wrapMode: Text.Wrap
+                                    Layout.fillWidth: true
+                                }
+
+                                Text {
+                                    visible: PictureIndex.note !== ""
+                                    text: PictureIndex.note
+                                    color: "#00f5d4"
+                                    font.pixelSize: 11
+                                    wrapMode: Text.Wrap
+                                    Layout.fillWidth: true
+                                }
+                            }
+                        }
+
+                        GroupBox {
                             id: pictureRulesGroup
                             title: qsTr("Action from another camera")
                             Layout.fillWidth: true

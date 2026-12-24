@@ -10,7 +10,7 @@ Window {
     id: smartWindow
     width: 860
     height: 920
-    title: qsTr("Smart search")
+    title: savedSearch ? qsTr("AI search") : qsTr("Smart search")
     color: "#10161c"
     flags: Qt.Window | Qt.WindowTitleHint | Qt.WindowCloseButtonHint | Qt.WindowMinimizeButtonHint
 
@@ -19,10 +19,14 @@ Window {
     property int batchGot: 0
     property int nextToken: 0
     property bool busy: false
+    property bool ranking: false
+    property int rankToken: 0
     property int selectedIndex: -1
     property string note: ""
     property var results: []
     property bool cropToTarget: true
+    property bool savedSearch: false
+    property bool pinPictures: false
     property bool openedOnce: false
     property bool resultsSpanDays: false
     property bool spanShortened: false
@@ -274,7 +278,85 @@ Window {
                 || lineBox.checked || intrusionBox.checked || entranceBox.checked;
     }
 
+    function stopRank() {
+        ClipRank.cancel();
+        ranking = false;
+        rankToken = rankToken + 1;
+    }
+
+    function useRecorderSearch() {
+        if (!savedSearch)
+            return;
+        stopRank();
+        savedSearch = false;
+        results = [];
+        selectedIndex = -1;
+        note = "";
+        placeFindRow();
+    }
+
+    function placeFindRow() {
+        var home = savedSearch ? aiFindSlot : rankRow;
+        if (rankLayout.parent === home)
+            return;
+        // A new parent clears anchors, so the row is filled again or it has no size.
+        rankLayout.parent = home;
+        rankLayout.anchors.fill = home;
+    }
+
+    function useSavedSearch() {
+        if (savedSearch)
+            return;
+        stopRank();
+        batchStart = nextToken + 1;
+        nextToken = batchStart;
+        batchCount = 0;
+        batchGot = 0;
+        busy = false;
+        savedSearch = true;
+        results = [];
+        selectedIndex = -1;
+        note = qsTr("Type a few words. This looks at saved pictures, not the recorder.");
+        placeFindRow();
+    }
+
+    function searchSaved() {
+        var words = rankField.text.trim();
+        if (!words || ranking)
+            return;
+        stopRank();
+        ranking = true;
+        rankToken = rankToken + 1;
+        results = [];
+        selectedIndex = -1;
+        pinPictures = false;
+        pageFlick.contentY = 0;
+        note = qsTr("Checking for new pictures and adding them to the database.");
+        ClipRank.rankSaved(words, rankToken);
+    }
+
+    function rankPictures() {
+        var words = rankField.text.trim();
+        if (!words || busy || ranking || results.length === 0 || !results[0].image)
+            return;
+        var paths = [];
+        var keys = [];
+        for (var i = 0; i < results.length; ++i) {
+            var full = results[i].fullImage || "";
+            var crop = results[i].image || "";
+            var useFull = !cropToTarget && full !== "";
+            paths.push((useFull ? full : crop) || "");
+            var key = useFull ? (results[i].indexKeyFull || "") : (results[i].indexKey || "");
+            keys.push(key || "");
+        }
+        ranking = true;
+        rankToken = rankToken + 1;
+        note = qsTr("Asking the picture service…");
+        ClipRank.rank(words, paths, keys, rankToken);
+    }
+
     function runSearch() {
+        stopRank();
         if (!anyType()) {
             note = qsTr("Choose at least one: human, vehicle, face, other, or an event.");
             return;
@@ -306,8 +388,30 @@ Window {
         batchCount = picked.length;
         batchGot = 0;
         busy = true;
+        pinPictures = false;
         pageFlick.contentY = 0;
         searchNext();
+    }
+
+    // After the pictures are in the list, scroll the form up until the first
+    // picture sits at the top. A short list stops at the end of the scroll.
+    function showFirstPicture() {
+        if (!results.length || !results[0].image)
+            return;
+        pinPictures = true;
+        applyPicturePin();
+    }
+
+    function applyPicturePin() {
+        if (!pinPictures)
+            return;
+        var top = pageCol.implicitHeight;
+        var limit = Math.max(0, pageFlick.contentHeight - pageFlick.height);
+        var y = Math.min(Math.max(0, top), limit);
+        if (Math.abs(pageFlick.contentY - y) > 0.5)
+            pageFlick.contentY = y;
+        if (pageFlick.resultsExtent >= grid.cellHeight && (y >= top - 1 || limit + 1 < top))
+            pinPictures = false;
     }
 
     function searchNext() {
@@ -340,6 +444,7 @@ Window {
             text += " " + qsTr("These are the newest pictures in the span.");
         note = text;
         busy = false;
+        showFirstPicture();
     }
 
     // One camera from each recorder. Ticked cameras win. Otherwise the first camera,
@@ -493,11 +598,18 @@ Window {
     function playHit(hit) {
         if (!hit || typeof rootWindow === "undefined" || !rootWindow)
             return;
+        if (hit.logNote) {
+            note = hit.logNote;
+            return;
+        }
         var ip = hit.recorderIp || "";
         var channel = hit.channelId || 0;
-        if (!ip || channel <= 0 || !hit.timeMs)
+        var when = hit.timeMs || 0;
+        if (!ip || channel <= 0 || !when) {
+            note = qsTr("This picture does not name a recorder.");
             return;
-        if (!rootWindow.openPlaybackAt(ip, channel, hit.timeMs - 5000))
+        }
+        if (!rootWindow.openPlaybackAt(ip, channel, when - 5000))
             note = qsTr("This camera's recorder is not in the saved list");
     }
 
@@ -600,14 +712,27 @@ Window {
         }
     }
 
-    Component.onCompleted: reloadGroups()
+    Component.onCompleted: {
+        reloadGroups()
+        if (!PictureIndex.pictureServiceInstalled)
+            useRecorderSearch()
+        placeFindRow()
+    }
+
+    Connections {
+        target: PictureIndex
+        onToolsChanged: {
+            if (!PictureIndex.pictureServiceInstalled)
+                smartWindow.useRecorderSearch()
+        }
+    }
 
     Flickable {
         id: pageFlick
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.top: parent.top
-        anchors.bottom: noteBar.top
+        anchors.bottom: rankRow.top
         anchors.margins: 12
         clip: true
         boundsBehavior: Flickable.StopAtBounds
@@ -650,7 +775,10 @@ Window {
             cancelFlick()
         }
 
-        onContentHeightChanged: clampScroll()
+        onContentHeightChanged: {
+            clampScroll()
+            smartWindow.applyPicturePin()
+        }
         onHeightChanged: clampScroll()
 
         function clampScroll() {
@@ -680,6 +808,96 @@ Window {
         ColumnLayout {
             id: pageCol
             width: pageFlick.width - 12
+            spacing: 8
+            onImplicitHeightChanged: smartWindow.applyPicturePin()
+
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 8
+
+            Button {
+                text: qsTr("Recorder")
+                implicitHeight: 30
+                onClicked: smartWindow.useRecorderSearch()
+                contentItem: Text {
+                    text: parent.text
+                    color: "white"
+                    font.pixelSize: 12
+                    font.bold: !smartWindow.savedSearch
+                    horizontalAlignment: Text.AlignHCenter
+                    verticalAlignment: Text.AlignVCenter
+                    leftPadding: 10
+                    rightPadding: 10
+                }
+                background: Rectangle {
+                    radius: 4
+                    color: parent.down ? "#121214" : (parent.hovered ? "#24313d" : "#1c242c")
+                    border.color: smartWindow.savedSearch ? "#2a3540" : "#ff7a00"
+                    border.width: 1
+                }
+            }
+            Item {
+                implicitWidth: savedPicturesButton.implicitWidth
+                implicitHeight: savedPicturesButton.implicitHeight
+                Button {
+                    id: savedPicturesButton
+                    enabled: PictureIndex.pictureServiceInstalled
+                    text: qsTr("AI search")
+                    implicitHeight: 30
+                    onClicked: smartWindow.useSavedSearch()
+                    contentItem: Text {
+                        text: parent.text
+                        color: parent.enabled ? "white" : "#6a7884"
+                        font.pixelSize: 12
+                        font.bold: smartWindow.savedSearch && parent.enabled
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
+                        leftPadding: 10
+                        rightPadding: 10
+                    }
+                    background: Rectangle {
+                        radius: 4
+                        color: "#1c242c"
+                        border.color: (smartWindow.savedSearch && parent.enabled) ? "#ff7a00" : "#2a3540"
+                        border.width: 1
+                    }
+                }
+                MouseArea {
+                    id: savedPicturesHover
+                    anchors.fill: parent
+                    enabled: !savedPicturesButton.enabled
+                    hoverEnabled: true
+                    acceptedButtons: Qt.NoButton
+                }
+                ToolTip {
+                    visible: savedPicturesHover.containsMouse
+                    delay: 400
+                    timeout: 8000
+                    text: qsTr("Immich is not installed.")
+                }
+            }
+        }
+
+        Item {
+            id: aiFindSlot
+            visible: smartWindow.savedSearch
+            Layout.fillWidth: true
+            Layout.preferredHeight: smartWindow.savedSearch ? 40 : 0
+        }
+
+        Text {
+            visible: smartWindow.savedSearch
+            Layout.fillWidth: true
+            color: "#8898a6"
+            font.pixelSize: 12
+            wrapMode: Text.WordWrap
+            text: qsTr("Find checks for pictures saved since the last index, adds those to the database, then searches. Cameras, days, and tags are not used.")
+        }
+
+        ColumnLayout {
+            id: recorderCol
+            Layout.fillWidth: true
+            visible: !smartWindow.savedSearch
             spacing: 8
 
         RowLayout {
@@ -978,6 +1196,8 @@ Window {
                 }
         }
 
+        }
+
         Column {
             id: eventList
             Layout.fillWidth: true
@@ -1021,7 +1241,11 @@ Window {
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
                     onClicked: smartWindow.selectedIndex = index
-                    onDoubleClicked: smartWindow.playHit(modelData)
+                    onDoubleClicked: smartWindow.playHit({
+                        "recorderIp": modelData.recorderIp || "",
+                        "channelId": modelData.channelId || 0,
+                        "timeMs": modelData.timeMs || 0
+                    })
                 }
             }
         }
@@ -1062,6 +1286,14 @@ Window {
             border.width: chosen ? 2 : 1
             border.color: chosen ? "#ff7a00" : "#2a3540"
             property string shownPath: {
+                if (smartWindow.savedSearch) {
+                    var saved = modelData.image || ""
+                    if (!saved)
+                        return ""
+                    if (modelData.showRectangle)
+                        return PictureIndex.rectangleUrl(saved)
+                    return "file://" + saved
+                }
                 var full = modelData.fullImage || ""
                 var crop = modelData.image || ""
                 var path = (!smartWindow.cropToTarget && full !== "") ? full : crop
@@ -1075,7 +1307,7 @@ Window {
 
                 Image {
                     width: parent.width
-                    height: parent.height - 72
+                    height: parent.height - (modelData.logNote ? 104 : 72)
                     source: card.shownPath
                     fillMode: Image.PreserveAspectFit
                     asynchronous: true
@@ -1083,13 +1315,21 @@ Window {
                 }
                 Text {
                     width: parent.width
-                    height: 68
+                    height: modelData.logNote ? 100 : 68
                     wrapMode: Text.WordWrap
                     clip: true
                     color: "#d5dee6"
                     font.pixelSize: 11
                     horizontalAlignment: Text.AlignHCenter
                     text: {
+                        if (modelData.logNote) {
+                            var oldLines = [modelData.logNote]
+                            if (modelData.timeMs) {
+                                var oldWhen = new Date(modelData.timeMs)
+                                oldLines.push(Qt.formatDate(oldWhen, "ddd d MMM yyyy") + "  " + Qt.formatTime(oldWhen, "h:mm:ss AP"))
+                            }
+                            return oldLines.join("\n")
+                        }
                         var kind = modelData.kind === "human" ? qsTr("Human")
                                  : modelData.kind === "vehicle" ? qsTr("Vehicle")
                                  : modelData.kind === "face" ? qsTr("Face")
@@ -1106,8 +1346,8 @@ Window {
                             lines.push(mid)
                         if (modelData.timeMs) {
                             var when = new Date(modelData.timeMs)
-                            if (smartWindow.resultsSpanDays)
-                                lines.push(Qt.formatDate(when, "d MMM yyyy") + "  " + Qt.formatTime(when, "h:mm:ss AP"))
+                            if (smartWindow.resultsSpanDays || smartWindow.savedSearch)
+                                lines.push(Qt.formatDate(when, "ddd d MMM yyyy") + "  " + Qt.formatTime(when, "h:mm:ss AP"))
                             else
                                 lines.push(Qt.formatTime(when, "h:mm:ss AP"))
                         }
@@ -1122,7 +1362,47 @@ Window {
                 hoverEnabled: true
                 cursorShape: Qt.PointingHandCursor
                 onClicked: smartWindow.selectedIndex = index
-                onDoubleClicked: smartWindow.playHit(modelData)
+                onDoubleClicked: smartWindow.playHit({
+                    "recorderIp": modelData.recorderIp || "",
+                    "channelId": modelData.channelId || 0,
+                    "timeMs": modelData.timeMs || 0,
+                    "logNote": modelData.logNote || ""
+                })
+            }
+        }
+    }
+
+    Rectangle {
+        id: rankRow
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: noteBar.top
+        anchors.leftMargin: 12
+        anchors.rightMargin: 12
+        height: visible ? 40 : 0
+        visible: !smartWindow.savedSearch && smartWindow.results.length > 0 && !!smartWindow.results[0].image
+        color: "transparent"
+
+        RowLayout {
+            id: rankLayout
+            anchors.fill: parent
+            spacing: 8
+
+            TextField {
+                id: rankField
+                Layout.fillWidth: true
+                placeholderText: qsTr("person in a red shirt")
+                selectByMouse: true
+                enabled: !smartWindow.busy && !smartWindow.ranking
+                color: "#d5dee6"
+                font.pixelSize: 13
+                background: Rectangle { color: "#0f151b"; border.color: "#445566"; radius: 3 }
+                onAccepted: smartWindow.savedSearch ? smartWindow.searchSaved() : smartWindow.rankPictures()
+            }
+            Button {
+                text: smartWindow.ranking ? qsTr("Finding…") : qsTr("Find")
+                enabled: rankField.text.trim().length > 0 && !smartWindow.busy && !smartWindow.ranking
+                onClicked: smartWindow.savedSearch ? smartWindow.searchSaved() : smartWindow.rankPictures()
             }
         }
     }
@@ -1150,6 +1430,75 @@ Window {
             maximumLineCount: 3
             color: "#ff7a00"
             font.pixelSize: 12
+        }
+    }
+
+    onClosing: {
+        stopRank();
+        ClipRank.discard();
+    }
+
+    Connections {
+        target: ClipRank
+        onProgress: {
+            if (token !== smartWindow.rankToken || !smartWindow.ranking)
+                return;
+            if (smartWindow.savedSearch) {
+                smartWindow.note = ClipRank.catchUpNote(done, total);
+                return;
+            }
+            smartWindow.note = qsTr("Looking at picture %1 of %2.").arg(done).arg(total);
+        }
+        onFinished: {
+            if (token !== smartWindow.rankToken)
+                return;
+            var next = [];
+            for (var i = 0; i < order.length; ++i) {
+                var src = order[i];
+                if (src >= 0 && src < smartWindow.results.length)
+                    next.push(smartWindow.results[src]);
+            }
+            if (next.length === smartWindow.results.length)
+                smartWindow.results = next;
+            smartWindow.selectedIndex = -1;
+            smartWindow.ranking = false;
+            smartWindow.showFirstPicture();
+            smartWindow.note = qsTr("Closest pictures first. The rest are still here.");
+        }
+        onSavedFinished: {
+            if (token !== smartWindow.rankToken)
+                return;
+            var list = [];
+            for (var i = 0; i < hits.length; ++i) {
+                var src = hits[i];
+                list.push({
+                    "image": src.image || "",
+                    "timeMs": src.timeMs || 0,
+                    "kind": src.kind || "",
+                    "detail": src.detail || "",
+                    "cameraName": src.cameraName || "",
+                    "channelId": src.channelId || 0,
+                    "recorderIp": src.recorderIp || "",
+                    "indexKey": src.indexKey || "",
+                    "indexKeyFull": src.indexKeyFull || "",
+                    "logNote": src.logNote || "",
+                    "showRectangle": src.showRectangle === true
+                });
+            }
+            smartWindow.results = list;
+            smartWindow.selectedIndex = -1;
+            smartWindow.ranking = false;
+            smartWindow.resultsSpanDays = true;
+            smartWindow.showFirstPicture();
+            smartWindow.note = hits.length
+                    ? qsTr("Closest saved pictures first. Cameras, days, and tags were not used. Double-click to play from that time.")
+                    : qsTr("No saved pictures have a description yet.");
+        }
+        onFailed: {
+            if (token !== smartWindow.rankToken)
+                return;
+            smartWindow.ranking = false;
+            smartWindow.note = reason;
         }
     }
 

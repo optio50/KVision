@@ -85,6 +85,8 @@ int qmlRegisterSingletonInstance(const char *uri, int versionMajor, int versionM
 #include "hikvisiontalk.h"
 #include "hikvisionevents.h"
 #include "pictureenhance.h"
+#include "cliprank.h"
+#include "pictureindex.h"
 #include "detectionsoundplayer.h"
 #include "hikvisioneventlogger.h"
 #include "hikvisionbackup.h"
@@ -526,6 +528,17 @@ int main(int argc, char *argv[])
     auto *hikvisionEvents = new HikvisionEvents();
     qmlRegisterSingletonInstance("CCTV_Viewer.Hikvision", 1, 0, "HikvisionEvents", hikvisionEvents);
     qmlRegisterSingletonInstance("CCTV_Viewer.Hikvision", 1, 0, "PictureEnhance", new PictureEnhance(&app));
+    auto *clipRank = new ClipRank(&app);
+    auto *pictureIndex = new PictureIndex(&app);
+    {
+        const QString cfgFile = Context::config() ? Context::config()->fileName() : QSettings().fileName();
+        pictureIndex->setConfigFile(cfgFile);
+    }
+    clipRank->setPictureIndex(pictureIndex);
+    qmlRegisterSingletonInstance("CCTV_Viewer.Hikvision", 1, 0, "ClipRank", clipRank);
+    qmlRegisterSingletonInstance("CCTV_Viewer.Hikvision", 1, 0, "PictureIndex", pictureIndex);
+    if (!Context::isAuxiliary())
+        pictureIndex->startScheduler();
     qmlRegisterSingletonInstance("CCTV_Viewer.Hikvision", 1, 0, "DetectionSound", new DetectionSound(&app));
 
     auto *webBrowser = new WebBrowser();

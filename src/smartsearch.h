@@ -4,6 +4,7 @@
 #include <QByteArray>
 #include <QDate>
 #include <QRect>
+#include <QSize>
 #include <QString>
 
 // What one vehicle or face search learned. Refused stops the channel walk
@@ -48,6 +49,24 @@ inline QRect expandSmartTarget(const QRect &image, const QRect &box)
     const int padY = fitted.height() / 2;
     return QRect(fitted.x() - padX, fitted.y() - padY,
                  fitted.width() + padX * 2, fitted.height() + padY * 2).intersected(image);
+}
+
+// The same crop Smart search saves. A recorder box may be 0..1 or 0..10000.
+// A box under 8 pixels is left out, so the result is empty.
+inline QRect smartFittedTarget(const QSize &size, double x, double y, double w, double h)
+{
+    if (!(w > 0.0 && h > 0.0) || size.isEmpty())
+        return QRect();
+    double sx = x, sy = y, sw = w, sh = h;
+    if (sx > 1.5 || sy > 1.5 || sw > 1.5 || sh > 1.5) {
+        sx /= 10000.0;
+        sy /= 10000.0;
+        sw /= 10000.0;
+        sh /= 10000.0;
+    }
+    const QRect crop(int(sx * size.width()), int(sy * size.height()),
+                     qMax(1, int(sw * size.width())), qMax(1, int(sh * size.height())));
+    return expandSmartTarget(QRect(QPoint(0, 0), size), crop);
 }
 
 // Seven inclusive calendar days. A longer span drops days from the start.

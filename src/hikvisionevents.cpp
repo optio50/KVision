@@ -1,5 +1,6 @@
 #include "hikvisionevents.h"
 #include "hikvisionbackup.h"
+#include "picturepath.h"
 #include "ptzsnapshot.h"
 #include "eventstream.h"
 #include "eventalert.h"
@@ -1315,21 +1316,12 @@ void HikvisionEvents::customEvent(QEvent *event)
 
 QString HikvisionEvents::pictureKey(const QString &address, int lens)
 {
-    QString a = address;
-    a.replace(QRegularExpression(QStringLiteral("[^0-9A-Za-z.-]")), QStringLiteral("_"));
-    if (lens > 0)
-        a += QStringLiteral("_ch") + QString::number(lens);
-    return a;
+    return savedPictureKey(address, lens);
 }
 
 QString HikvisionEvents::picturePath(const QString &configDir, const QString &address, qint64 secs, int lens, const QString &kind)
 {
-    QString slug;
-    for (const QChar ch : kind.toLower())
-        if (ch.isLetterOrNumber() && ch.unicode() < 128)
-            slug += ch;
-    return configDir + QStringLiteral("/logs/pictures/") + pictureKey(address, lens) + QLatin1Char('_') + QString::number(secs)
-           + (slug.isEmpty() ? QString() : QLatin1Char('-') + slug) + QStringLiteral(".jpg");
+    return savedPicturePath(configDir, address, secs, lens, kind);
 }
 
 // The lens this event came from, as the recorder channel of that lens, when the camera has more than one lens at

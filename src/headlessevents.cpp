@@ -3,6 +3,7 @@
 #include "eventservice.h"
 #include "hikvisioneventlogger.h"
 #include "hikvisionevents.h"
+#include "pictureindex.h"
 #include "offlinerecorders.h"
 #include "recordersecrets.h"
 #include "overlaytext.h"
@@ -248,6 +249,10 @@ int runHeadlessEvents(int argc, char *argv[])
     QObject::connect(&timer, &QTimer::timeout, &app, step);
     timer.start();
     QTimer::singleShot(0, &app, step);
+
+    PictureIndex pictureIndex;
+    pictureIndex.setConfigFile(configPath);
+    pictureIndex.startScheduler();
 
     const int rc = app.exec();
     logger.configure(false, QString(), QString(), QString());
