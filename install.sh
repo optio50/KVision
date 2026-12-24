@@ -65,6 +65,7 @@ PACKAGES=(
     qml-module-qtgraphicaleffects libqt5multimedia5-plugins qtwayland5
     ffmpeg libavcodec-dev libavformat-dev libavutil-dev libswscale-dev
     libswresample-dev libavdevice-dev libva-dev libgl-dev libglx-dev libx11-dev
+    python3-venv
 )
 
 # YouTube in Watch TV. Kept off the required list so a failure here cannot
@@ -432,7 +433,7 @@ EOF
 
 immich_manual() {
     cat <<EOF
-Install Python 3 and the python3-venv package from your distribution. Then run:
+Install Python 3 and the python3-venv package from your distribution. If a previous attempt stopped halfway, delete the half-made folder first with rm -rf ~/.local/share/kvision/immich-ml. Then run:
 
     python3 -m venv ~/.local/share/kvision/immich-ml/venv
     ~/.local/share/kvision/immich-ml/venv/bin/python -m pip install --upgrade pip
@@ -693,7 +694,10 @@ install_immich() {
         return 1
     fi
     if ! immich_code_ready; then
-        if ! python3 -c 'import venv' >/dev/null 2>&1; then
+        # The venv module is present even when python3-venv is not. ensurepip
+        # is the piece that package provides, and creating an environment fails
+        # without it.
+        if ! python3 -c 'import ensurepip' >/dev/null 2>&1; then
             if ! command -v sudo >/dev/null 2>&1 || ! command -v apt-get >/dev/null 2>&1; then
                 echo "The python3-venv package is needed."
                 return 1
@@ -702,7 +706,10 @@ install_immich() {
             sudo apt-get install -y python3-venv || return 1
         fi
         mkdir -p "$IMMICH_HOME" || return 1
-        python3 -m venv "$IMMICH_VENV" || return 1
+        if ! python3 -m venv --clear "$IMMICH_VENV"; then
+            rm -rf "$IMMICH_VENV"
+            return 1
+        fi
         py=$IMMICH_VENV/bin/python
         "$py" -m pip install --upgrade pip || return 1
         "$py" -m pip install "immich-model @ git+https://github.com/immich-app/ml-models.git@${IMMICH_MODEL_REV}" || return 1

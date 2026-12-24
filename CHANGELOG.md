@@ -15,6 +15,9 @@ All notable changes to this project will be documented in this file.
 * **The top bar lists recent detections.** A clock button opens the newest detections from every camera, twenty at a time. Each row shows a small picture when one was kept, and the list scrolls. The row you click stays highlighted until you click another. **Show** picks 10, 20, 25, 50, 100 or 200, and the list is read once for that choice. The picture has older and newer buttons, and the highlighted row follows them. Double-click a row to play that moment.
 * **Enhance uses Upscayl.** A detection picture has Standard, High fidelity, and Fast. Standard is for everyday photos, High fidelity keeps more detail, and Fast is quicker. Each copy is kept until that window closes. Original and Enhanced switch without running Upscayl again. The camera's file is unchanged. The mouse wheel zooms the picture.
 
+### Fixed
+* **The installer installs the Python virtual environment.** A computer that has Python but not the python3-venv package can create the picture service. A half-made folder from a failed attempt is replaced.
+
 ### Changed
 * **The installer asks which picture model to download.** It reads the published English test, lists the models that are not beaten, and marks the recommended one. Enter downloads that model. The name is saved beside the settings and kept on a later update. At the end it says AI search needs an index, and that Index saved pictures is under Settings, Detection, Picture tools.
 * **A picture card shows the weekday.** The date under the picture includes the short day, such as Wed 23 Dec 2026. The file name is unchanged.
