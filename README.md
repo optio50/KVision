@@ -8,6 +8,8 @@
 
 **KVision is primarily for Hikvision equipment.** That includes Hikvision cameras and recorders sold under another brand, when they still speak Hikvision's own protocol. Discovery, the camera list, playback, PTZ, detection, and smart search all use that protocol. A saved RTSP, HTTP or HTTPS stream address, including an HLS `.m3u8` playlist, can still show a picture on a tile, and that is the whole of the support for anything else.
 
+**AI image search.** Type a few words. KVision looks through the event pictures it has already saved on this computer and shows them below, best match first. Nothing is uploaded. Index the pictures once: Settings, Detection, Picture tools, Index saved pictures.
+
 <p align="center">
   <a href="https://paypal.me/optio50"><img src="images/donate.svg" width="300" alt="Support KVision: donate with PayPal"></a>
 </p>
@@ -63,6 +65,7 @@ Starting point: [Arkanista/KVision](https://github.com/Arkanista/KVision) releas
 
 **Detection and audio**
 
+- AI image search of the event pictures already saved on this computer. Type a few words and the pictures are listed best match first. Nothing is uploaded.
 - On-screen event detection: a tile frame and caption such as `HUMAN - LINE` when a camera reports a human, vehicle or animal.
 - Smart events (line crossing, intrusion, region entrance and exit) show the detection frame as well as labelled motion.
 - Detection also works for cameras behind an NVR, switched on one camera at a time from the right-click menu.
