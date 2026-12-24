@@ -13,9 +13,14 @@
 # KVision still installs and says so. Cameras are unaffected.
 # An NVIDIA card is only reported. The proprietary driver and nvidia-vaapi-driver
 # are not installed. Intel and AMD need nothing from this check.
-# Upscayl is not installed by this script. If upscayl-bin or the Standard photo
-# model is missing, the installer says detection picture enhancement will not
-# be available and how to add them. Cameras are unaffected.
+# After KVision is installed, Upscayl and the Immich picture service are
+# offered when they are missing. Answering yes installs them. A no, a run
+# that cannot ask, or a failed install prints the manual steps. Cameras
+# still install. The graphics driver is not installed.
+# When the picture service is installed, the installer reads the published
+# English model test and asks which model to download. Enter takes the
+# recommended model. The name is kept on a later update. At the end it says
+# to index the saved pictures from Settings, Detection, Picture tools.
 set -euo pipefail
 
 ROOT=$(CDPATH= cd -- "$(dirname -- "$(readlink -f "$0")")" && pwd)
@@ -32,8 +37,22 @@ NO_YOUTUBE=0
 YOUTUBE_PLAYER_NOTE=
 # Printed again at the end when an NVIDIA card has no VA-API package.
 NVIDIA_VAAPI_NOTE=
-# Printed again at the end when Upscayl or the Standard photo model is missing.
+# Printed again at the end when Upscayl or the picture service was left out.
 UPSCAYL_NOTE=
+IMMICH_NOTE=
+# Printed at the end when a picture model was chosen.
+PICTURE_MODEL_NOTE=
+PICTURE_INDEX_NOTE=
+# Built-in model when the published test cannot be read.
+PICTURE_MODEL_FALLBACK=ViT-B-16-SigLIP2__webli
+PICTURE_MODEL_PAGE=https://docs.immich.app/features/searching/
+# The picture service KVision was tried with. The CPU extra avoids a graphics build.
+IMMICH_ML_REV=a88c60d46e8140536407656fd89468d0e66c9266
+IMMICH_MODEL_REV=0de5234e6cc35ebc24edf6251e151df784559cb9
+UPSCAYL_HOME=$HOME/.local/share/kvision/upscayl
+IMMICH_HOME=$HOME/.local/share/kvision/immich-ml
+IMMICH_VENV=$IMMICH_HOME/venv
+PICTURE_UNIT=$HOME/.config/systemd/user/kvision-picture.service
 
 PACKAGES=(
     build-essential cmake git pkg-config
@@ -342,47 +361,843 @@ warn_nvidia_decode() {
 
 # Detection pictures can be enlarged by Upscayl. The program looks for
 # upscayl-bin on the path, beside KVision, then in the user data folder, and
-# for the Standard model beside that program. A miss is a note. This script
-# does not download Upscayl.
-warn_upscayl() {
-    local bin="" candidate parent dir
+# for the Standard model beside that program.
+upscayl_bin_path() {
+    local candidate
     if candidate=$(command -v upscayl-bin 2>/dev/null); then
         if [ -f "$candidate" ] && [ -x "$candidate" ]; then
-            bin=$candidate
+            printf '%s\n' "$candidate"
+            return 0
         fi
     fi
-    if [ -z "$bin" ]; then
-        for candidate in "$ROOT/build/upscayl-bin" "$HOME/.local/share/kvision/upscayl/upscayl-bin"; do
-            if [ -f "$candidate" ] && [ -x "$candidate" ]; then
-                bin=$candidate
-                break
-            fi
-        done
-    fi
-    if [ -n "$bin" ]; then
-        parent=$(dirname -- "$bin")
-        for dir in "$parent/models" "$parent" "$HOME/.local/share/kvision/upscayl/models" "$ROOT/build/models"; do
-            if [ -f "$dir/upscayl-standard-4x.param" ] && [ -f "$dir/upscayl-standard-4x.bin" ]; then
-                return 0
-            fi
-        done
-    fi
-    local why
-    if [ -z "$bin" ]; then
-        why="Upscayl was not found."
-    else
-        why="The Upscayl photo model was not found."
-    fi
-    UPSCAYL_NOTE="Detection picture enhancement will not be available. $why
+    for candidate in "$ROOT/build/upscayl-bin" "$UPSCAYL_HOME/upscayl-bin"; do
+        if [ -f "$candidate" ] && [ -x "$candidate" ]; then
+            printf '%s\n' "$candidate"
+            return 0
+        fi
+    done
+    return 1
+}
 
+upscayl_ready() {
+    local bin parent dir
+    bin=$(upscayl_bin_path) || return 1
+    parent=$(dirname -- "$bin")
+    for dir in "$parent/models" "$parent" "$UPSCAYL_HOME/models" "$ROOT/build/models"; do
+        if [ -f "$dir/upscayl-standard-4x.param" ] && [ -f "$dir/upscayl-standard-4x.bin" ]; then
+            return 0
+        fi
+    done
+    return 1
+}
+
+# KVISION_PICTURE_SERVICE is for the installer test. A normal run pings the port.
+immich_ready() {
+    case "${KVISION_PICTURE_SERVICE:-}" in
+        running) return 0 ;;
+        missing) return 1 ;;
+    esac
+    command -v python3 >/dev/null 2>&1 || return 1
+    python3 -c 'import socket, sys
+try:
+    sock = socket.create_connection(("127.0.0.1", 3003), 1)
+except OSError:
+    sys.exit(1)
+sock.settimeout(2)
+try:
+    sock.sendall(b"GET /ping HTTP/1.0\r\nHost: 127.0.0.1\r\n\r\n")
+    data = b""
+    while len(data) < 400:
+        chunk = sock.recv(400)
+        if not chunk:
+            break
+        data += chunk
+finally:
+    sock.close()
+sys.exit(0 if b"pong" in data else 1)
+' >/dev/null 2>&1
+}
+
+upscayl_manual() {
+    cat <<'EOF'
 Download the Linux command-line build from https://github.com/upscayl/upscayl-ncnn/releases and unpack upscayl-bin. Then run:
 
     mkdir -p ~/.local/share/kvision/upscayl/models
     cp upscayl-bin ~/.local/share/kvision/upscayl/
     chmod +x ~/.local/share/kvision/upscayl/upscayl-bin
 
-Download upscayl-standard-4x.param and upscayl-standard-4x.bin from https://github.com/upscayl/upscayl/tree/main/resources/models and put both files in ~/.local/share/kvision/upscayl/models. High fidelity is high-fidelity-4x, and Fast is upscayl-lite-4x. Those two are optional and go in the same folder. KVision does not install Upscayl. Cameras are unaffected. The manual's Installation section says the same thing."
-    printf '\n\033[1;33mDetection picture enhancement\033[0m\n%s\n' "$UPSCAYL_NOTE"
+Download upscayl-standard-4x.param and upscayl-standard-4x.bin from https://github.com/upscayl/upscayl/tree/main/resources/models and put both files in ~/.local/share/kvision/upscayl/models. High fidelity is high-fidelity-4x, and Fast is upscayl-lite-4x. Those two are optional and go in the same folder. Cameras are unaffected. The manual's Installation section says the same thing.
+EOF
+}
+
+immich_manual() {
+    cat <<EOF
+Install Python 3 and the python3-venv package from your distribution. Then run:
+
+    python3 -m venv ~/.local/share/kvision/immich-ml/venv
+    ~/.local/share/kvision/immich-ml/venv/bin/python -m pip install --upgrade pip
+    ~/.local/share/kvision/immich-ml/venv/bin/pip install 'immich-model @ git+https://github.com/immich-app/ml-models.git@${IMMICH_MODEL_REV}'
+    ~/.local/share/kvision/immich-ml/venv/bin/pip install 'immich-ml[cpu] @ git+https://github.com/immich-app/immich.git@${IMMICH_ML_REV}#subdirectory=machine-learning'
+
+Start it on this computer only. The cpu extra is the build KVision uses. Do not install a graphics build of that library.
+
+    MACHINE_LEARNING_MODEL_TTL=0 ~/.local/share/kvision/immich-ml/venv/bin/python -m uvicorn immich_ml.main:app --host 127.0.0.1 --port 3003
+
+Cameras are unaffected. The manual's Installation section says the same thing.
+EOF
+}
+
+remember_upscayl() {
+    UPSCAYL_NOTE="$1
+
+$(upscayl_manual)"
+    printf '\n%s\n' "$UPSCAYL_NOTE"
+}
+
+remember_immich() {
+    IMMICH_NOTE="$1
+
+$(immich_manual)"
+    printf '\n%s\n' "$IMMICH_NOTE"
+}
+
+confirm_picture_install() {
+    case "${KVISION_INSTALL_EXTRAS:-}" in
+        yes|y|Y) return 0 ;;
+        no|n|N) return 1 ;;
+    esac
+    if [ ! -t 0 ]; then
+        printf 'Run ./install.sh again in a terminal and answer yes to install them.\n'
+        return 1
+    fi
+    local answer
+    printf 'Install the missing picture tools now? [y/N] '
+    if ! read -r answer; then
+        return 1
+    fi
+    case "$answer" in
+        y|Y|yes|YES) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
+fetch_url_named() {
+    local url=$1 dest=$2
+    if command -v curl >/dev/null 2>&1; then
+        curl -fL --retry 3 --retry-delay 2 --connect-timeout 20 -A 'KVision-installer' -o "$dest" "$url"
+    else
+        wget -q -O "$dest" --user-agent='KVision-installer' "$url"
+    fi
+}
+
+fetch_upscayl_model() {
+    local name=$1 min=$2 dest=$3 tmp size
+    if [ "${KVISION_UPSCAYL_FORCE:-}" != 1 ] && [ -f "$dest" ]; then
+        size=$(wc -c < "$dest")
+        if [ "$size" -ge "$min" ] && ! grep -q 'git-lfs.github.com' "$dest"; then
+            return 0
+        fi
+    fi
+    tmp=$(mktemp) || return 1
+    if ! fetch_url_named "https://raw.githubusercontent.com/upscayl/upscayl/main/resources/models/$name" "$tmp"; then
+        rm -f "$tmp"
+        return 1
+    fi
+    if grep -q 'git-lfs.github.com' "$tmp"; then
+        rm -f "$tmp"
+        return 1
+    fi
+    size=$(wc -c < "$tmp")
+    if [ "$size" -lt "$min" ]; then
+        rm -f "$tmp"
+        return 1
+    fi
+    mkdir -p "$(dirname -- "$dest")" || { rm -f "$tmp"; return 1; }
+    mv "$tmp" "$dest"
+}
+
+install_upscayl() {
+    local bin=""
+    if [ "${KVISION_UPSCAYL_FORCE:-}" = 1 ] || ! bin=$(upscayl_bin_path); then
+        local arch tmp unpack url zip saved
+        arch=$(uname -m)
+        case "$arch" in
+            x86_64|amd64) ;;
+            *)
+                echo "This installer places the x86-64 Upscayl build. This computer is $arch."
+                return 1
+                ;;
+        esac
+        if ! command -v curl >/dev/null 2>&1 && ! command -v wget >/dev/null 2>&1; then
+            echo "curl or wget is needed to download Upscayl."
+            return 1
+        fi
+        tmp=$(mktemp -d) || return 1
+        if ! fetch_url_named "https://api.github.com/repos/upscayl/upscayl-ncnn/releases/latest" "$tmp/release.json"; then
+            rm -rf "$tmp"
+            echo "Could not find the Upscayl download."
+            return 1
+        fi
+        url=$(grep -o 'https://[^"[:space:]]*-linux\.zip' "$tmp/release.json" | head -n 1 || true)
+        if [ -z "$url" ]; then
+            rm -rf "$tmp"
+            echo "Could not find the Linux Upscayl download."
+            return 1
+        fi
+        if ! fetch_url_named "$url" "$tmp/upscayl.zip"; then
+            rm -rf "$tmp"
+            echo "Could not download Upscayl."
+            return 1
+        fi
+        unpack=$tmp/unpack
+        mkdir -p "$unpack" || { rm -rf "$tmp"; return 1; }
+        if command -v unzip >/dev/null 2>&1; then
+            if ! unzip -q -o "$tmp/upscayl.zip" -d "$unpack"; then
+                rm -rf "$tmp"
+                echo "Could not unpack Upscayl."
+                return 1
+            fi
+        elif command -v python3 >/dev/null 2>&1; then
+            if ! python3 -m zipfile -e "$tmp/upscayl.zip" "$unpack"; then
+                rm -rf "$tmp"
+                echo "Could not unpack Upscayl."
+                return 1
+            fi
+        else
+            rm -rf "$tmp"
+            echo "unzip is needed to unpack Upscayl."
+            return 1
+        fi
+        saved=$(find "$unpack" -type f -name upscayl-bin -print | head -n 1 || true)
+        case "$saved" in
+            "$unpack"/*) ;;
+            *)
+                rm -rf "$tmp"
+                echo "The Upscayl download did not contain upscayl-bin."
+                return 1
+                ;;
+        esac
+        mkdir -p "$UPSCAYL_HOME" || { rm -rf "$tmp"; return 1; }
+        if ! install -m 755 "$saved" "$UPSCAYL_HOME/upscayl-bin"; then
+            rm -rf "$tmp"
+            echo "Could not save upscayl-bin."
+            return 1
+        fi
+        rm -rf "$tmp"
+        bin=$UPSCAYL_HOME/upscayl-bin
+        if ! "$bin" -h >/dev/null 2>"$UPSCAYL_HOME/upscayl-start.err"; then
+            if grep -q 'error while loading shared libraries' "$UPSCAYL_HOME/upscayl-start.err"; then
+                rm -f "$UPSCAYL_HOME/upscayl-start.err"
+                echo "Upscayl did not start. A library it needs is missing."
+                return 1
+            fi
+        fi
+        rm -f "$UPSCAYL_HOME/upscayl-start.err"
+    fi
+    mkdir -p "$UPSCAYL_HOME/models" || return 1
+    if ! fetch_upscayl_model upscayl-standard-4x.param 1000 "$UPSCAYL_HOME/models/upscayl-standard-4x.param"; then
+        echo "Could not download the Standard Upscayl model."
+        return 1
+    fi
+    if ! fetch_upscayl_model upscayl-standard-4x.bin 1000000 "$UPSCAYL_HOME/models/upscayl-standard-4x.bin"; then
+        echo "Could not download the Standard Upscayl model."
+        return 1
+    fi
+    local optional=0
+    fetch_upscayl_model high-fidelity-4x.param 1000 "$UPSCAYL_HOME/models/high-fidelity-4x.param" || optional=1
+    fetch_upscayl_model high-fidelity-4x.bin 1000000 "$UPSCAYL_HOME/models/high-fidelity-4x.bin" || optional=1
+    fetch_upscayl_model upscayl-lite-4x.param 1000 "$UPSCAYL_HOME/models/upscayl-lite-4x.param" || optional=1
+    fetch_upscayl_model upscayl-lite-4x.bin 100000 "$UPSCAYL_HOME/models/upscayl-lite-4x.bin" || optional=1
+    if [ "$optional" -eq 1 ]; then
+        UPSCAYL_NOTE="Upscayl is installed. High fidelity or Fast did not download.
+
+Download high-fidelity-4x.param, high-fidelity-4x.bin, upscayl-lite-4x.param, and upscayl-lite-4x.bin from https://github.com/upscayl/upscayl/tree/main/resources/models and put them in ~/.local/share/kvision/upscayl/models."
+        printf '\n%s\n' "$UPSCAYL_NOTE"
+    fi
+    return 0
+}
+
+immich_code_ready() {
+    [ -x "$IMMICH_VENV/bin/python" ] || return 1
+    "$IMMICH_VENV/bin/python" -c 'import immich_ml' >/dev/null 2>&1
+}
+
+write_picture_unit() {
+    mkdir -p "$(dirname -- "$PICTURE_UNIT")" || return 1
+    cat > "$PICTURE_UNIT" <<EOF
+[Unit]
+Description=KVision picture search
+After=network-online.target
+
+[Service]
+Type=simple
+Environment=MACHINE_LEARNING_MODEL_TTL=0
+Environment=IMMICH_HOST=127.0.0.1
+Environment=IMMICH_PORT=3003
+ExecStart=$IMMICH_VENV/bin/python -m uvicorn immich_ml.main:app --host 127.0.0.1 --port 3003
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=default.target
+EOF
+}
+
+start_picture_service() {
+    local i used_systemd=0
+    write_picture_unit || return 1
+    if command -v systemctl >/dev/null 2>&1; then
+        if systemctl --user daemon-reload && systemctl --user enable --now kvision-picture.service; then
+            used_systemd=1
+        else
+            systemctl --user disable --now kvision-picture.service >/dev/null 2>&1 || true
+        fi
+    fi
+    if [ "$used_systemd" -eq 1 ]; then
+        i=0
+        while [ "$i" -lt 20 ]; do
+            if immich_ready; then
+                return 0
+            fi
+            i=$((i + 1))
+            sleep 1
+        done
+        echo "The picture service was installed and did not answer on 127.0.0.1 port 3003."
+        return 1
+    fi
+    mkdir -p "$IMMICH_HOME" || return 1
+    setsid env MACHINE_LEARNING_MODEL_TTL=0 IMMICH_HOST=127.0.0.1 IMMICH_PORT=3003 \
+        "$IMMICH_VENV/bin/python" -m uvicorn immich_ml.main:app --host 127.0.0.1 --port 3003 \
+        >>"$IMMICH_HOME/service.log" 2>&1 </dev/null &
+    i=0
+    while [ "$i" -lt 20 ]; do
+        if immich_ready; then
+            echo "The picture service is running until this login ends."
+            return 0
+        fi
+        i=$((i + 1))
+        sleep 1
+    done
+    echo "The picture service did not answer on 127.0.0.1 port 3003."
+    return 1
+}
+
+install_immich() {
+    local py
+    if ! command -v python3 >/dev/null 2>&1; then
+        echo "Python 3 is needed for the picture service."
+        return 1
+    fi
+    if ! python3 -c 'import sys; raise SystemExit(0 if sys.version_info[0] >= 3 else 1)' >/dev/null 2>&1; then
+        echo "Python 3 is needed for the picture service."
+        return 1
+    fi
+    if ! immich_code_ready; then
+        if ! python3 -c 'import venv' >/dev/null 2>&1; then
+            if ! command -v sudo >/dev/null 2>&1 || ! command -v apt-get >/dev/null 2>&1; then
+                echo "The python3-venv package is needed."
+                return 1
+            fi
+            echo "Installing the python3-venv package."
+            sudo apt-get install -y python3-venv || return 1
+        fi
+        mkdir -p "$IMMICH_HOME" || return 1
+        python3 -m venv "$IMMICH_VENV" || return 1
+        py=$IMMICH_VENV/bin/python
+        "$py" -m pip install --upgrade pip || return 1
+        "$py" -m pip install "immich-model @ git+https://github.com/immich-app/ml-models.git@${IMMICH_MODEL_REV}" || return 1
+        "$py" -m pip install "immich-ml[cpu] @ git+https://github.com/immich-app/immich.git@${IMMICH_ML_REV}#subdirectory=machine-learning" || return 1
+        if "$py" -m pip show onnxruntime-rocm >/dev/null 2>&1 || "$py" -m pip show onnxruntime-gpu >/dev/null 2>&1; then
+            echo "The picture service picked a graphics build. That build is not used."
+            rm -rf "$IMMICH_VENV"
+            return 1
+        fi
+        if ! "$py" -m pip show onnxruntime >/dev/null 2>&1; then
+            echo "The CPU picture library did not install."
+            rm -rf "$IMMICH_VENV"
+            return 1
+        fi
+    fi
+    start_picture_service
+}
+
+stop_picture_service() {
+    if [ -f "$PICTURE_UNIT" ] && grep -q 'immich_ml.main:app' "$PICTURE_UNIT"; then
+        if command -v systemctl >/dev/null 2>&1; then
+            systemctl --user disable --now kvision-picture.service >/dev/null 2>&1 || true
+        fi
+        rm -f "$PICTURE_UNIT"
+        echo "The picture service was stopped. Its files remain in $IMMICH_HOME."
+    fi
+}
+
+# Stops the picture service this installer started, then starts it again.
+# A process that is not that service is left alone.
+restart_picture_service() {
+    local restarted=0 pid exe
+    if [ -f "$PICTURE_UNIT" ] && grep -q 'immich_ml.main:app' "$PICTURE_UNIT" && command -v systemctl >/dev/null 2>&1; then
+        if systemctl --user restart kvision-picture.service; then
+            restarted=1
+        fi
+    fi
+    if [ "$restarted" -eq 0 ]; then
+        for pid in $(pgrep -f 'immich_ml.main:app' 2>/dev/null || true); do
+            exe=$(readlink -f "/proc/$pid/exe" 2>/dev/null || true)
+            case "$exe" in
+                "$IMMICH_VENV"/bin/python|"$IMMICH_VENV"/bin/python3)
+                    kill "$pid" 2>/dev/null || true
+                    ;;
+            esac
+        done
+        sleep 1
+        start_picture_service
+        return
+    fi
+    local i=0
+    while [ "$i" -lt 20 ]; do
+        if immich_ready; then
+            return 0
+        fi
+        i=$((i + 1))
+        sleep 1
+    done
+    echo "The picture service was updated and did not answer on 127.0.0.1 port 3003."
+    return 1
+}
+
+# Reinstalls the CPU build KVision uses. A missing service is not installed.
+update_immich_cpu() {
+    local py=$IMMICH_VENV/bin/python
+    [ -x "$py" ] || return 1
+    "$py" -m pip install --upgrade pip || return 1
+    "$py" -m pip install --upgrade "immich-model @ git+https://github.com/immich-app/ml-models.git@${IMMICH_MODEL_REV}" || return 1
+    "$py" -m pip install --upgrade "immich-ml[cpu] @ git+https://github.com/immich-app/immich.git@${IMMICH_ML_REV}#subdirectory=machine-learning" || return 1
+    if "$py" -m pip show onnxruntime-rocm >/dev/null 2>&1 || "$py" -m pip show onnxruntime-gpu >/dev/null 2>&1; then
+        echo "The picture service picked a graphics build. That build is not used. The installed service was left as it was."
+        return 1
+    fi
+    if ! "$py" -m pip show onnxruntime >/dev/null 2>&1; then
+        echo "The CPU picture library did not install."
+        return 1
+    fi
+    restart_picture_service
+}
+
+# Replaces an installed Upscayl with the latest Linux build, and reinstalls
+# the picture service when its files are already here. A missing tool stays missing.
+update_picture_tools() {
+    local any=0
+    if upscayl_bin_path >/dev/null 2>&1 || [ -x "$UPSCAYL_HOME/upscayl-bin" ]; then
+        any=1
+        echo "Updating Upscayl."
+        if KVISION_UPSCAYL_FORCE=1 install_upscayl; then
+            echo "Upscayl is updated."
+            if command -v upscayl-bin >/dev/null 2>&1; then
+                local found
+                found=$(command -v upscayl-bin)
+                if [ "$found" != "$UPSCAYL_HOME/upscayl-bin" ]; then
+                    echo "Saved the new Upscayl in $UPSCAYL_HOME. A copy earlier on the program path is still the one KVision runs."
+                fi
+            fi
+        else
+            echo "Upscayl did not update."
+        fi
+    fi
+    if [ -x "$IMMICH_VENV/bin/python" ]; then
+        any=1
+        echo "Updating the picture service."
+        if update_immich_cpu; then
+            echo "The picture service is updated."
+        else
+            echo "The picture service did not update."
+        fi
+    fi
+    if [ "$any" -eq 0 ]; then
+        echo "Upscayl and the picture service are not installed. Nothing was downloaded."
+    fi
+    return 0
+}
+
+kvision_config_dir() {
+    printf '%s/KVision' "${XDG_CONFIG_HOME:-$HOME/.config}"
+}
+
+picture_model_name_ok() {
+    printf '%s\n' "$1" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$'
+}
+
+read_saved_picture_model() {
+    local file line
+    file=$(kvision_config_dir)/picture-model
+    [ -f "$file" ] || return 1
+    IFS= read -r line < "$file" || return 1
+    line=${line%$'\r'}
+    line=${line#"${line%%[![:space:]]*}"}
+    line=${line%"${line##*[![:space:]]}"}
+    picture_model_name_ok "$line" || return 1
+    printf '%s\n' "$line"
+}
+
+read_index_picture_model() {
+    local path
+    path=$(kvision_config_dir)/logs/picture-index.dat
+    [ -f "$path" ] || return 1
+    python3 - "$path" <<'PY'
+import re
+import struct
+import sys
+name_ok = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$")
+with open(sys.argv[1], "rb") as handle:
+    data = handle.read(512)
+if len(data) < 12:
+    sys.exit(1)
+magic, version, nbytes = struct.unpack_from(">IiI", data, 0)
+if magic != 0x4B565049 or version != 2:
+    sys.exit(1)
+if nbytes < 2 or nbytes % 2 or 12 + nbytes > len(data):
+    sys.exit(1)
+name = data[12:12 + nbytes].decode("utf-16-be")
+if not name_ok.match(name):
+    sys.exit(1)
+sys.stdout.write(name)
+PY
+}
+
+picture_model_allowlist() {
+    if [ -n "${KVISION_MODEL_ALLOW:-}" ]; then
+        cat "$KVISION_MODEL_ALLOW"
+        return 0
+    fi
+    local py=$IMMICH_VENV/bin/python
+    [ -x "$py" ] || return 1
+    "$py" -c 'from immich_ml.models.constants import _OPENCLIP_MODELS
+import sys
+sys.stdout.write("\n".join(sorted(_OPENCLIP_MODELS)))
+sys.stdout.write("\n")'
+}
+
+fetch_picture_chart() {
+    local dest=$1
+    if [ -n "${KVISION_MODEL_CHART:-}" ]; then
+        cp -- "$KVISION_MODEL_CHART" "$dest"
+        return 0
+    fi
+    fetch_url_named "$PICTURE_MODEL_PAGE" "$dest"
+}
+
+# Prints the menu. Writes "flag<TAB>number<TAB>name" to the third argument.
+# The recommended row is the fastest model within 1.5 recall points of the best.
+load_picture_model_menu() {
+    python3 - "$1" "$2" "$3" <<'PY'
+import re
+import sys
+from html.parser import HTMLParser
+
+NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$")
+
+
+class EnglishTable(HTMLParser):
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.mode = None
+        self.summary = ""
+        self.in_english = False
+        self.done = False
+        self.cell = ""
+        self.row = []
+        self.rows = []
+
+    def handle_starttag(self, tag, attrs):
+        if self.done:
+            return
+        if tag == "summary":
+            self.mode = "summary"
+            self.summary = ""
+        elif self.in_english and tag == "tr":
+            self.row = []
+        elif self.in_english and tag == "td":
+            self.mode = "cell"
+            self.cell = ""
+
+    def handle_endtag(self, tag):
+        if self.done:
+            return
+        if tag == "summary" and self.mode == "summary":
+            self.in_english = self.summary.strip() == "English"
+            self.mode = None
+        elif tag == "td" and self.mode == "cell":
+            self.row.append(" ".join(self.cell.split()))
+            self.mode = None
+        elif tag == "tr" and self.in_english and len(self.row) >= 5:
+            self.rows.append(self.row[:5])
+            self.row = []
+        elif tag == "table" and self.in_english and self.rows:
+            self.done = True
+            self.in_english = False
+
+    def handle_data(self, data):
+        if self.mode == "summary":
+            self.summary += data
+        elif self.mode == "cell":
+            self.cell += data
+
+
+def main():
+    chart, allow_path, out_path = sys.argv[1], sys.argv[2], sys.argv[3]
+    allowed = set()
+    with open(allow_path, encoding="utf-8") as handle:
+        for line in handle:
+            name = line.strip()
+            if NAME.match(name):
+                allowed.add(name)
+    with open(chart, encoding="utf-8", errors="replace") as handle:
+        text = handle.read()
+    parser = EnglishTable()
+    parser.feed(text)
+    parsed = []
+    for cells in parser.rows:
+        name, memory_s, time_s, recall_s, pareto = cells[:5]
+        if name not in allowed or "\u2705" not in pareto:
+            continue
+        try:
+            memory = float(memory_s)
+            elapsed = float(time_s)
+            recall = float(recall_s)
+        except ValueError:
+            continue
+        parsed.append((name, memory, elapsed, recall))
+    if not parsed:
+        return 1
+    best = max(item[3] for item in parsed)
+    band = [item for item in parsed if item[3] >= best - 1.5]
+    band.sort(key=lambda item: (item[2], item[1]))
+    winner = band[0][0]
+    print("Picture search model")
+    print("English test. Recall is how often the right picture ranks near the top.")
+    print("Time is one picture after the model is loaded, measured on a 7800X3D.")
+    print("Memory is the peak for that test. This computer will differ.")
+    print()
+    print(f"  {'#':>2}  {'Model':<38} {'Recall':>7} {'Time':>8} {'Memory':>9}")
+    with open(out_path, "w", encoding="utf-8") as handle:
+        for index, (name, memory, elapsed, recall) in enumerate(parsed, start=1):
+            mark = "  recommended" if name == winner else ""
+            print(f"  {index:2d}  {name:<38} {recall:.1f}% {elapsed:>6.1f} ms {round(memory):>5.0f} MiB{mark}")
+            handle.write(f"{1 if name == winner else 0}\t{index}\t{name}\n")
+    return 0
+
+
+sys.exit(main())
+PY
+}
+
+write_picture_model() {
+    local dir file tmp
+    dir=$(kvision_config_dir)
+    mkdir -p "$dir"
+    file=$dir/picture-model
+    tmp=$file.tmp
+    printf '%s\n' "$1" > "$tmp"
+    mv -f "$tmp" "$file"
+}
+
+model_is_allowed() {
+    local name=$1 allow=$2 allow_ok=$3
+    if [ "$allow_ok" -eq 0 ]; then
+        return 0
+    fi
+    grep -Fxq -- "$name" "$allow"
+}
+
+note_picture_index() {
+    local chosen=$1 indexed=""
+    if indexed=$(read_index_picture_model 2>/dev/null); then
+        true
+    fi
+    if [ "$indexed" = "$chosen" ]; then
+        PICTURE_INDEX_NOTE="Saved pictures are already indexed with this model.
+Open Settings, choose Detection, and under Picture tools press Index saved pictures to describe pictures saved since then."
+    else
+        PICTURE_INDEX_NOTE="AI search needs the saved pictures indexed before it can be used.
+Open Settings, choose Detection, and under Picture tools press Index saved pictures."
+    fi
+}
+
+download_picture_model() {
+    local name=$1
+    if [ "${KVISION_MODEL_DOWNLOAD:-}" = "skip" ]; then
+        return 0
+    fi
+    local py=$IMMICH_VENV/bin/python
+    if [ ! -x "$py" ]; then
+        return 0
+    fi
+    if "$py" - "$name" <<'PY'
+import sys
+from immich_ml.models.clip.textual import OpenClipTextualEncoder
+from immich_ml.models.clip.visual import OpenClipVisualEncoder
+name = sys.argv[1]
+OpenClipVisualEncoder(name).download()
+OpenClipTextualEncoder(name).download()
+PY
+    then
+        echo "The picture model weights are installed."
+        return 0
+    fi
+    PICTURE_MODEL_NOTE="The picture model weights were not downloaded."
+    echo "$PICTURE_MODEL_NOTE"
+    return 0
+}
+
+keep_picture_model() {
+    local name=$1
+    note_picture_index "$name"
+    download_picture_model "$name"
+}
+
+# Asks only when no usable choice is saved and the picture index does not
+# already name one. A saved name is kept, including on --update.
+offer_picture_model() {
+    immich_ready || return 0
+    local allow chart menu allow_ok=0 saved="" indexed=""
+    allow=$(mktemp)
+    chart=$(mktemp)
+    menu=$(mktemp)
+    if picture_model_allowlist > "$allow"; then
+        allow_ok=1
+    fi
+    if saved=$(read_saved_picture_model) && model_is_allowed "$saved" "$allow" "$allow_ok"; then
+        keep_picture_model "$saved"
+        rm -f "$allow" "$chart" "$menu"
+        return 0
+    fi
+    if indexed=$(read_index_picture_model 2>/dev/null) && model_is_allowed "$indexed" "$allow" "$allow_ok"; then
+        write_picture_model "$indexed"
+        echo "Picture search model is already $indexed."
+        keep_picture_model "$indexed"
+        rm -f "$allow" "$chart" "$menu"
+        return 0
+    fi
+    local menu_ok=0
+    if [ "$allow_ok" -eq 1 ] && fetch_picture_chart "$chart" && [ -s "$chart" ]; then
+        if load_picture_model_menu "$chart" "$allow" "$menu"; then
+            menu_ok=1
+        fi
+    fi
+    local chosen="" recommended_n="" recommended_name=""
+    if [ "$menu_ok" -eq 1 ]; then
+        recommended_n=$(awk -F '\t' '$1 == 1 { print $2; exit }' "$menu")
+        recommended_name=$(awk -F '\t' '$1 == 1 { print $3; exit }' "$menu")
+        printf '\nPress Enter for %s.\n' "$recommended_n"
+        local pick=""
+        if [ -n "${KVISION_MODEL_CHOICE:-}" ]; then
+            pick=$KVISION_MODEL_CHOICE
+        elif [ -t 0 ]; then
+            printf 'Choice: '
+            IFS= read -r pick || pick=""
+        fi
+        chosen=$recommended_name
+        local final_n=$recommended_n
+        case "$pick" in
+            '' ) ;;
+            *[!0-9]*)
+                echo "That choice is not in the list. Using $recommended_n."
+                ;;
+            *)
+                pick=$((10#$pick))
+                local found
+                found=$(awk -F '\t' -v n="$pick" '$2 == n { print $3; exit }' "$menu")
+                if [ -n "$found" ]; then
+                    chosen=$found
+                    final_n=$pick
+                else
+                    echo "That choice is not in the list. Using $recommended_n."
+                fi
+                ;;
+        esac
+        echo "Using $final_n."
+    else
+        chosen=$PICTURE_MODEL_FALLBACK
+        if [ "$allow_ok" -eq 1 ] && ! grep -Fxq -- "$chosen" "$allow"; then
+            echo "The picture package cannot load $PICTURE_MODEL_FALLBACK."
+            rm -f "$allow" "$chart" "$menu"
+            return 0
+        fi
+        if [ "$allow_ok" -eq 1 ]; then
+            echo "The published model test could not be read. Using $chosen."
+        else
+            echo "Using $chosen."
+        fi
+    fi
+    write_picture_model "$chosen"
+    keep_picture_model "$chosen"
+    rm -f "$allow" "$chart" "$menu"
+}
+
+# Runs after KVision itself is installed. A missing tool is offered, then
+# installed on a yes. Failure and a no both print the manual steps.
+# A picture model is chosen once the picture service is installed.
+offer_picture_tools() {
+    local need_up=0 need_im=0 why=""
+    if ! upscayl_ready; then
+        need_up=1
+        if upscayl_bin_path >/dev/null; then
+            why="The Upscayl photo model was not found."
+        else
+            why="Upscayl was not found."
+        fi
+    fi
+    if ! immich_ready; then
+        need_im=1
+    fi
+    if [ "$need_up" -eq 0 ] && [ "$need_im" -eq 0 ]; then
+        offer_picture_model
+        return 0
+    fi
+    printf '\n\033[1;33mPicture tools\033[0m\n'
+    printf 'KVision is installed. '
+    if [ "$need_up" -eq 1 ] && [ "$need_im" -eq 1 ]; then
+        printf 'Upscayl and the Immich picture service are not installed, so Enhance and Smart search Find stay off.\n'
+    elif [ "$need_up" -eq 1 ]; then
+        printf 'Upscayl is not installed, so Enhance on a detection picture stays off.\n'
+    else
+        printf 'The Immich picture service is not installed, so Smart search Find stays off.\n'
+    fi
+    if [ "$need_up" -eq 1 ]; then
+        printf '%s\nDetection picture enhancement will not be available.\n' "$why"
+    fi
+    if [ "$need_im" -eq 1 ]; then
+        printf 'The Immich picture service is not running.\n'
+    fi
+    printf 'Cameras are unaffected.\n'
+    if confirm_picture_install; then
+        if [ "$need_up" -eq 1 ]; then
+            say "Installing Upscayl"
+            if ! install_upscayl || ! upscayl_ready; then
+                remember_upscayl "Upscayl did not install. $why"
+            else
+                echo "Upscayl is installed."
+            fi
+        fi
+        if [ "$need_im" -eq 1 ]; then
+            say "Installing the Immich picture service"
+            if ! install_immich || ! immich_ready; then
+                remember_immich "The Immich picture service did not install."
+            else
+                echo "The Immich picture service is running."
+            fi
+        fi
+    else
+        printf 'Left for a manual install.\n'
+        if [ "$need_up" -eq 1 ]; then
+            remember_upscayl "Detection picture enhancement will not be available. $why"
+        fi
+        if [ "$need_im" -eq 1 ]; then
+            remember_immich "The Immich picture service is not running."
+        fi
+    fi
+    if immich_ready; then
+        offer_picture_model
+    fi
 }
 
 finish() {
@@ -411,6 +1226,18 @@ finish() {
         echo
         echo "$UPSCAYL_NOTE"
     fi
+    if [ -n "$IMMICH_NOTE" ]; then
+        echo
+        echo "$IMMICH_NOTE"
+    fi
+    if [ -n "$PICTURE_MODEL_NOTE" ]; then
+        echo
+        printf '%s\n' "$PICTURE_MODEL_NOTE"
+    fi
+    if [ -n "$PICTURE_INDEX_NOTE" ]; then
+        echo
+        printf '%s\n' "$PICTURE_INDEX_NOTE"
+    fi
 }
 
 do_update() {
@@ -434,11 +1261,11 @@ do_update() {
     maybe_restart_installer "$started"
     install_dependencies
     warn_nvidia_decode
-    warn_upscayl
     build
     ensure_ytdlp update
     add_menu_entry
     restart_background_logger
+    offer_picture_tools
     finish
 }
 
@@ -448,6 +1275,7 @@ do_uninstall() {
     remove_owned_ytdlp
     rm -rf "$ROOT/build" "$LOG"
     command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "$(dirname "$DESKTOP_FILE")" 2>/dev/null || true
+    stop_picture_service
     echo "Removed. This folder and your settings (~/.config/KVision) were left alone."
     echo "To remove KVision completely, delete this folder too."
 }
@@ -465,13 +1293,24 @@ for arg in "$@"; do
 done
 
 # A test sets this and stops before packages or the build. A normal run leaves it unset.
+if [ "${KVISION_CHECK:-}" = "picture-model" ]; then
+    offer_picture_model
+    if [ -n "${PICTURE_INDEX_NOTE:-}" ]; then
+        printf '\n%s\n' "$PICTURE_INDEX_NOTE"
+    fi
+    exit 0
+fi
 if [ "${KVISION_CHECK:-}" = "upscayl" ]; then
-    warn_upscayl
+    offer_picture_tools
+    exit 0
+fi
+if [ "${KVISION_CHECK:-}" = "update-tools" ]; then
+    update_picture_tools
     exit 0
 fi
 
 case "$action" in
-    "")          check_system; install_dependencies; warn_nvidia_decode; warn_upscayl; build; ensure_ytdlp install; add_menu_entry; finish ;;
+    "")          check_system; install_dependencies; warn_nvidia_decode; build; ensure_ytdlp install; add_menu_entry; offer_picture_tools; finish ;;
     --update)    do_update ;;
     --uninstall) do_uninstall ;;
     -h|--help)   usage ;;
