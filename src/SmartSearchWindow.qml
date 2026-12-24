@@ -44,6 +44,7 @@ Window {
     property string picking: "start"
     property var monthFetching: ({})
     property int calendarRev: 0
+    property var pictureViewers: []
 
     readonly property var monthAbbr: ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
     readonly property var monthNames: ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
@@ -611,6 +612,99 @@ Window {
         }
         if (!rootWindow.openPlaybackAt(ip, channel, when - 5000))
             note = qsTr("This camera's recorder is not in the saved list");
+    }
+
+    // The path the card shows. A rectangle card uses the temporary crop.
+    function resultPicturePath(row) {
+        if (!row)
+            return "";
+        if (savedSearch) {
+            var saved = row.image || "";
+            if (!saved)
+                return "";
+            if (row.showRectangle)
+                return PictureIndex.rectangleUrl(saved);
+            return "file://" + saved;
+        }
+        var full = row.fullImage || "";
+        var crop = row.image || "";
+        var path = (!cropToTarget && full !== "") ? full : crop;
+        return path ? ("file://" + path) : "";
+    }
+
+    // The window shows the saved file. A rectangle card keeps its crop in the list.
+    function resultOpenPath(row) {
+        if (!row)
+            return "";
+        if (savedSearch) {
+            var saved = row.image || "";
+            return saved ? ("file://" + saved) : "";
+        }
+        var full = row.fullImage || "";
+        var crop = row.image || "";
+        var path = full !== "" ? full : crop;
+        return path ? ("file://" + path) : "";
+    }
+
+    function resultCaption(row) {
+        if (!row)
+            return "";
+        if (row.logNote) {
+            var oldLines = [row.logNote];
+            if (row.timeMs) {
+                var oldWhen = new Date(row.timeMs);
+                oldLines.push(Qt.formatDate(oldWhen, "ddd d MMM yyyy") + "  " + Qt.formatTime(oldWhen, "h:mm:ss AP"));
+            }
+            return oldLines.join("\n");
+        }
+        var kind = row.kind === "human" ? qsTr("Human")
+                 : row.kind === "vehicle" ? qsTr("Vehicle")
+                 : row.kind === "face" ? qsTr("Face")
+                 : row.kind === "other" ? qsTr("Other")
+                 : row.kind === "event" ? qsTr("Event")
+                 : (row.kind || "");
+        var lines = [];
+        if (row.cameraName)
+            lines.push(row.cameraName);
+        var mid = kind;
+        if (row.detail)
+            mid = mid ? (mid + "  ·  " + row.detail) : row.detail;
+        if (mid)
+            lines.push(mid);
+        if (row.timeMs) {
+            var when = new Date(row.timeMs);
+            if (resultsSpanDays || savedSearch)
+                lines.push(Qt.formatDate(when, "ddd d MMM yyyy") + "  " + Qt.formatTime(when, "h:mm:ss AP"));
+            else
+                lines.push(Qt.formatTime(when, "h:mm:ss AP"));
+        }
+        return lines.length ? lines.join("\n") : (row.label || "");
+    }
+
+    // A window created with no parent is not referenced by the scene, and the
+    // garbage collector would remove it while it is open.
+    function openResultPicture(index) {
+        if (index < 0 || index >= results.length)
+            return;
+        var path = resultOpenPath(results[index]);
+        if (!path)
+            return;
+        var title = resultCaption(results[index]).split("\n").join("  ·  ");
+        var w = pictureWindow.createObject(null, {
+            "picturePath": path,
+            "pictureTitle": title !== "" ? title : qsTr("Picture")
+        });
+        if (!w)
+            return;
+        pictureViewers.push(w);
+        w.closed.connect(function() {
+            var at = pictureViewers.indexOf(w);
+            if (at >= 0)
+                pictureViewers.splice(at, 1);
+        });
+        w.show();
+        w.raise();
+        w.requestActivate();
     }
 
     function pageStep() {
@@ -1253,6 +1347,130 @@ Window {
     }
     }
 
+    Menu {
+        id: pictureMenu
+        property int resultIndex: -1
+        MenuItem {
+            text: qsTr("Open picture")
+            onTriggered: smartWindow.openResultPicture(pictureMenu.resultIndex)
+        }
+    }
+
+    Component {
+        id: pictureWindow
+        Window {
+            id: pictureView
+            property string picturePath: ""
+            property string pictureTitle: ""
+            signal closed()
+            width: 960
+            height: 600
+            minimumWidth: 320
+            minimumHeight: 240
+            color: "#0f151b"
+            title: pictureTitle
+            flags: Qt.Window | Qt.WindowStaysOnTopHint
+            onClosing: { pictureView.closed(); pictureView.destroy() }
+
+            // 100% fits the whole picture. The wheel zooms around the pointer, and a double-click
+            // zooms in on that spot and again returns to the whole picture.
+            property real zoom: 1
+            readonly property real maxZoom: 10
+            function clampPan() {
+                var pw = pic.paintedWidth;
+                var ph = pic.paintedHeight;
+                if (pw <= 0 || ph <= 0) {
+                    pic.x = 0;
+                    pic.y = 0;
+                    return;
+                }
+                var ox = (pic.width - pw) / 2;
+                var oy = (pic.height - ph) / 2;
+                pic.x = pw <= view.width ? (view.width - pw) / 2 - ox : Math.min(-ox, Math.max(view.width - pw - ox, pic.x));
+                pic.y = ph <= view.height ? (view.height - ph) / 2 - oy : Math.min(-oy, Math.max(view.height - ph - oy, pic.y));
+            }
+            function zoomAt(factor, mx, my) {
+                var z2 = Math.max(1, Math.min(pictureView.maxZoom, pictureView.zoom * factor));
+                if (z2 === pictureView.zoom)
+                    return;
+                var k = z2 / pictureView.zoom;
+                var nx = mx - (mx - pic.x) * k;
+                var ny = my - (my - pic.y) * k;
+                pictureView.zoom = z2;
+                pic.x = nx;
+                pic.y = ny;
+                pictureView.clampPan();
+            }
+            function resetZoom() {
+                pictureView.zoom = 1;
+                pic.x = 0;
+                pic.y = 0;
+            }
+            Shortcut { sequence: "+"; onActivated: pictureView.zoomAt(1.4, view.width / 2, view.height / 2) }
+            Shortcut { sequence: "="; onActivated: pictureView.zoomAt(1.4, view.width / 2, view.height / 2) }
+            Shortcut { sequence: "-"; onActivated: pictureView.zoomAt(1 / 1.4, view.width / 2, view.height / 2) }
+            Shortcut { sequence: "0"; onActivated: pictureView.resetZoom() }
+
+            Item {
+                id: view
+                anchors.fill: parent
+                anchors.margins: 8
+                clip: true
+
+                Image {
+                    id: pic
+                    x: 0
+                    y: 0
+                    width: view.width * pictureView.zoom
+                    height: view.height * pictureView.zoom
+                    source: pictureView.picturePath
+                    fillMode: Image.PreserveAspectFit
+                    asynchronous: true
+                    cache: false
+                    smooth: true
+                    onWidthChanged: pictureView.clampPan()
+                    onHeightChanged: pictureView.clampPan()
+                    onPaintedWidthChanged: pictureView.clampPan()
+                    onPaintedHeightChanged: pictureView.clampPan()
+                }
+
+                MouseArea {
+                    anchors.fill: parent
+                    acceptedButtons: Qt.LeftButton
+                    hoverEnabled: true
+                    cursorShape: pictureView.zoom > 1 ? (pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor) : Qt.ArrowCursor
+                    property real lastX: 0
+                    property real lastY: 0
+                    onWheel: {
+                        var dy = wheel.angleDelta.y;
+                        if (dy === 0)
+                            dy = wheel.pixelDelta.y;
+                        if (dy === 0)
+                            return;
+                        pictureView.zoomAt(dy > 0 ? 1.25 : 0.8, wheel.x, wheel.y);
+                        wheel.accepted = true;
+                    }
+                    onPressed: { lastX = mouse.x; lastY = mouse.y; }
+                    onPositionChanged: {
+                        if (!pressed || pictureView.zoom <= 1)
+                            return;
+                        pic.x += mouse.x - lastX;
+                        pic.y += mouse.y - lastY;
+                        lastX = mouse.x;
+                        lastY = mouse.y;
+                        pictureView.clampPan();
+                    }
+                    onDoubleClicked: {
+                        if (pictureView.zoom > 1)
+                            pictureView.resetZoom();
+                        else
+                            pictureView.zoomAt(3, mouse.x, mouse.y);
+                    }
+                }
+            }
+        }
+    }
+
     GridView {
         id: grid
         x: pageFlick.x
@@ -1285,20 +1503,7 @@ Window {
             radius: 4
             border.width: chosen ? 2 : 1
             border.color: chosen ? "#ff7a00" : "#2a3540"
-            property string shownPath: {
-                if (smartWindow.savedSearch) {
-                    var saved = modelData.image || ""
-                    if (!saved)
-                        return ""
-                    if (modelData.showRectangle)
-                        return PictureIndex.rectangleUrl(saved)
-                    return "file://" + saved
-                }
-                var full = modelData.fullImage || ""
-                var crop = modelData.image || ""
-                var path = (!smartWindow.cropToTarget && full !== "") ? full : crop
-                return path ? ("file://" + path) : ""
-            }
+            property string shownPath: smartWindow.resultPicturePath(modelData)
 
             Column {
                 anchors.fill: parent
@@ -1321,38 +1526,7 @@ Window {
                     color: "#d5dee6"
                     font.pixelSize: 11
                     horizontalAlignment: Text.AlignHCenter
-                    text: {
-                        if (modelData.logNote) {
-                            var oldLines = [modelData.logNote]
-                            if (modelData.timeMs) {
-                                var oldWhen = new Date(modelData.timeMs)
-                                oldLines.push(Qt.formatDate(oldWhen, "ddd d MMM yyyy") + "  " + Qt.formatTime(oldWhen, "h:mm:ss AP"))
-                            }
-                            return oldLines.join("\n")
-                        }
-                        var kind = modelData.kind === "human" ? qsTr("Human")
-                                 : modelData.kind === "vehicle" ? qsTr("Vehicle")
-                                 : modelData.kind === "face" ? qsTr("Face")
-                                 : modelData.kind === "other" ? qsTr("Other")
-                                 : modelData.kind === "event" ? qsTr("Event")
-                                 : (modelData.kind || "")
-                        var lines = []
-                        if (modelData.cameraName)
-                            lines.push(modelData.cameraName)
-                        var mid = kind
-                        if (modelData.detail)
-                            mid = mid ? (mid + "  ·  " + modelData.detail) : modelData.detail
-                        if (mid)
-                            lines.push(mid)
-                        if (modelData.timeMs) {
-                            var when = new Date(modelData.timeMs)
-                            if (smartWindow.resultsSpanDays || smartWindow.savedSearch)
-                                lines.push(Qt.formatDate(when, "ddd d MMM yyyy") + "  " + Qt.formatTime(when, "h:mm:ss AP"))
-                            else
-                                lines.push(Qt.formatTime(when, "h:mm:ss AP"))
-                        }
-                        return lines.length ? lines.join("\n") : (modelData.label || "")
-                    }
+                    text: smartWindow.resultCaption(modelData)
                 }
             }
 
@@ -1360,14 +1534,25 @@ Window {
                 id: hitArea
                 anchors.fill: parent
                 hoverEnabled: true
+                acceptedButtons: Qt.LeftButton | Qt.RightButton
                 cursorShape: Qt.PointingHandCursor
-                onClicked: smartWindow.selectedIndex = index
-                onDoubleClicked: smartWindow.playHit({
-                    "recorderIp": modelData.recorderIp || "",
-                    "channelId": modelData.channelId || 0,
-                    "timeMs": modelData.timeMs || 0,
-                    "logNote": modelData.logNote || ""
-                })
+                onClicked: {
+                    smartWindow.selectedIndex = index
+                    if (mouse.button === Qt.RightButton && card.shownPath !== "") {
+                        pictureMenu.resultIndex = index
+                        pictureMenu.popup()
+                    }
+                }
+                onDoubleClicked: {
+                    if (mouse.button !== Qt.LeftButton)
+                        return
+                    smartWindow.playHit({
+                        "recorderIp": modelData.recorderIp || "",
+                        "channelId": modelData.channelId || 0,
+                        "timeMs": modelData.timeMs || 0,
+                        "logNote": modelData.logNote || ""
+                    })
+                }
             }
         }
     }

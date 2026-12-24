@@ -19,6 +19,7 @@ All notable changes to this project will be documented in this file.
 * **The installer installs the Python virtual environment.** A computer that has Python but not the python3-venv package can create the picture service. A half-made folder from a failed attempt is replaced.
 
 ### Changed
+* **A search picture opens larger.** Right-click a picture in Smart search or AI search and choose Open picture. A cropped card stays cropped in the list, and the window shows the original picture. The mouse wheel zooms, and a double-click zooms in on that spot. Double-click on the card still plays the recording.
 * **The installer asks which picture model to download.** It reads the published English test, lists the models that are not beaten, and marks the recommended one. Enter downloads that model. The name is saved beside the settings and kept on a later update. At the end it says AI search needs an index, and that Index saved pictures is under Settings, Detection, Picture tools.
 * **A picture card shows the weekday.** The date under the picture includes the short day, such as Wed 23 Dec 2026. The file name is unchanged.
 * **AI search shows the rectangle card.** A result that matched the detection rectangle shows that crop. The saved picture file is not changed.
