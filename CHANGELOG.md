@@ -19,6 +19,7 @@ All notable changes to this project will be documented in this file.
 * **The installer installs the Python virtual environment.** A computer that has Python but not the python3-venv package can create the picture service. A half-made folder from a failed attempt is replaced.
 
 ### Changed
+* **Smart search draws a line under the last camera.** The pictures start below that line.
 * **A manual Goto link opens that section.** The heading sits at the top of the page.
 * **A list follows the wheel and then stops.** Page Up and Page Down move one page of the list under the pointer. The camera-page wheel, the timeline wheel, and picture zoom are unchanged.
 * **AI search says it scans the whole event detection database.** Find still adds pictures saved since the last index. The pictures below are every described picture, best score first. Cameras, days, and tags are not used.

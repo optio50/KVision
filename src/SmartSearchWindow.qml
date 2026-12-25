@@ -1297,6 +1297,19 @@ Window {
                         }
                     }
                 }
+
+                Item {
+                    width: camCol.width
+                    height: smartWindow.groups.length > 0 ? 17 : 0
+                    visible: smartWindow.groups.length > 0
+                    Rectangle {
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.verticalCenter: parent.verticalCenter
+                        height: 1
+                        color: "#445566"
+                    }
+                }
         }
 
         }
