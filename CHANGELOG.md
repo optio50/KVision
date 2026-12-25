@@ -22,6 +22,7 @@ All notable changes to this project will be documented in this file.
 * **Enhance uses Upscayl.** A detection picture has Standard, High fidelity, and Fast. Standard is for everyday photos, High fidelity keeps more detail, and Fast is quicker. Each copy is kept until that window closes. Original and Enhanced switch without running Upscayl again. The camera's file is unchanged. The mouse wheel zooms the picture.
 
 ### Fixed
+* **A detection does not flash an empty picture.** The live picture keeps the last frame until the next one is ready. A redraw while that next frame is copied, including a detection frame on a full-screen camera, no longer shows the empty green frame.
 * **Hold to talk keeps the other person's words whole.** The speaker keeps about six tenths of a second of the voice from the camera. A late packet is not replaced with silence, so a word is not cut out. A real pause still goes quiet.
 * **Hold to talk sends speech.** Speaking while the button is held is sent to the camera. The decision uses the microphone itself, before echo cancellation and before the level boost, so a normal voice is not dropped. The microphone's own noise is still not sent. Echo cancellation stays at a level that leaves the voice in place while the camera is playing.
 * **Hold to talk plays the camera steadily.** The voice from the camera is kept briefly and played as the speakers ask for it, so it does not break into pieces after a few seconds.

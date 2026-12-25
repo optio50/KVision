@@ -16,11 +16,6 @@ extern "C" {
 
 QmlAVHWOutput_VAAPI_GLX::QmlAVHWOutput_VAAPI_GLX()
     : m_glxDisplay(nullptr)
-    , m_glTexture(0)
-    , m_x11Pixmap(0)
-    , m_glXPixmap(0)
-    , m_pixW(0)
-    , m_pixH(0)
     , m_rowW(0)
     , m_rowH(0)
     , m_rowBytes(0)
@@ -34,23 +29,45 @@ QmlAVHWOutput_VAAPI_GLX::QmlAVHWOutput_VAAPI_GLX()
     m_glXReleaseTexImageEXT = reinterpret_cast<PFNGLXRELEASETEXIMAGEEXTPROC>(glXGetProcAddressARB(reinterpret_cast<const GLubyte*>("glXReleaseTexImageEXT")));
 }
 
-void QmlAVHWOutput_VAAPI_GLX::releasePixmap()
+int QmlAVHWOutput_VAAPI_GLX::backSlot() const
 {
-    if (m_glxDisplay && m_glXPixmap && m_glXReleaseTexImageEXT)
-        m_glXReleaseTexImageEXT(m_glxDisplay, m_glXPixmap, GLX_FRONT_EXT);
-    if (m_glxDisplay && m_glXPixmap)
-        glXDestroyPixmap(m_glxDisplay, m_glXPixmap);
-    m_glXPixmap = 0;
-    if (m_glxDisplay && m_x11Pixmap)
-        XFreePixmap(m_glxDisplay, m_x11Pixmap);
-    m_x11Pixmap = 0;
-    m_pixW = 0;
-    m_pixH = 0;
+    for (int i = 0; i < kPictureSlots; ++i) {
+        if (i != m_shown && i != m_before)
+            return i;
+    }
+    return 0;
 }
 
-bool QmlAVHWOutput_VAAPI_GLX::createPixmap(int width, int height)
+void QmlAVHWOutput_VAAPI_GLX::unbindSlot(PictureSlot &slot)
+{
+    if (!slot.bound || !m_glxDisplay || !slot.glx || !m_glXReleaseTexImageEXT)
+        return;
+    glBindTexture(GL_TEXTURE_2D, slot.texture);
+    m_glXReleaseTexImageEXT(m_glxDisplay, slot.glx, GLX_FRONT_EXT);
+    glBindTexture(GL_TEXTURE_2D, 0);
+    slot.bound = false;
+}
+
+void QmlAVHWOutput_VAAPI_GLX::releaseSlotPixmap(PictureSlot &slot)
+{
+    unbindSlot(slot);
+    if (m_glxDisplay && slot.glx)
+        glXDestroyPixmap(m_glxDisplay, slot.glx);
+    slot.glx = 0;
+    if (m_glxDisplay && slot.x11)
+        XFreePixmap(m_glxDisplay, slot.x11);
+    slot.x11 = 0;
+    slot.w = 0;
+    slot.h = 0;
+}
+
+bool QmlAVHWOutput_VAAPI_GLX::createSlotPixmap(PictureSlot &slot, int width, int height)
 {
     if (!m_glxDisplay || width <= 0 || height <= 0)
+        return false;
+    if (!slot.texture)
+        glGenTextures(1, &slot.texture);
+    if (!slot.texture)
         return false;
 
     const int x11Screen = DefaultScreen(m_glxDisplay);
@@ -95,11 +112,23 @@ bool QmlAVHWOutput_VAAPI_GLX::createPixmap(int width, int height)
         return false;
     }
 
-    m_x11Pixmap = pixmap;
-    m_glXPixmap = glxPixmap;
-    m_pixW = width;
-    m_pixH = height;
+    slot.x11 = pixmap;
+    slot.glx = glxPixmap;
+    slot.w = width;
+    slot.h = height;
+    slot.bound = false;
     return true;
+}
+
+bool QmlAVHWOutput_VAAPI_GLX::prepareSlot(PictureSlot &slot, int width, int height)
+{
+    // This slot is not the one on screen. Releasing it leaves the shown picture bound.
+    if (slot.x11 && slot.w == width && slot.h == height && slot.texture) {
+        unbindSlot(slot);
+        return true;
+    }
+    releaseSlotPixmap(slot);
+    return createSlotPixmap(slot, width, height);
 }
 
 namespace {
@@ -345,13 +374,16 @@ bool drawVisiblePlanes(Display *dpy, Pixmap pixmap, GC *gc, const VisiblePlanes 
 
 QmlAVHWOutput_VAAPI_GLX::~QmlAVHWOutput_VAAPI_GLX()
 {
-    // The display belongs to Qt. Release only the pixmap and texture this output created.
-    releasePixmap();
+    // The display belongs to Qt. Release only the pixmaps and textures this output created.
+    for (int i = 0; i < kPictureSlots; ++i) {
+        releaseSlotPixmap(m_slot[i]);
+        if (m_slot[i].texture)
+            glDeleteTextures(1, &m_slot[i].texture);
+        m_slot[i].texture = 0;
+    }
     if (m_glxDisplay && m_gc)
         XFreeGC(m_glxDisplay, m_gc);
     m_gc = nullptr;
-    if (m_glTexture)
-        glDeleteTextures(1, &m_glTexture);
 }
 
 QVariant QmlAVHWOutput_VAAPI_GLX::handle(const AVFramePtr &avFrame)
@@ -374,6 +406,11 @@ QVariant QmlAVHWOutput_VAAPI_GLX::handle(const AVFramePtr &avFrame)
     VADisplay vaDisplay = vaDeviceCtx->display;
     VASurfaceID vaSurface = reinterpret_cast<uintptr_t>(avFrame->data[3]);
 
+    // Asked again for the picture already on screen. Releasing that texture
+    // is what paints the empty green frame.
+    if (m_shown >= 0 && avFrame.get() == m_shownFrame && m_slot[m_shown].bound)
+        return m_slot[m_shown].texture;
+
     if (!m_glxDisplay) {
         Display *glxDisplay = glXGetCurrentDisplay();
         if (!glxDisplay) {
@@ -391,20 +428,16 @@ QVariant QmlAVHWOutput_VAAPI_GLX::handle(const AVFramePtr &avFrame)
             return {};
         }
 
-        glGenTextures(1, &m_glTexture);
         m_glxDisplay = glxDisplay;
     }
 
-    // A main/sub switch changes the picture size. The pixmap has to match the frame.
-    if (!m_x11Pixmap || m_pixW != avFrame->width || m_pixH != avFrame->height) {
-        releasePixmap();
-        if (!createPixmap(avFrame->width, avFrame->height)) {
-            m_handleFailed = true;
-            return {};
-        }
-    } else {
-        glBindTexture(GL_TEXTURE_2D, m_glTexture);
-        m_glXReleaseTexImageEXT(m_glxDisplay, m_glXPixmap, GLX_FRONT_EXT);
+    // The next picture is copied into a slot the window is not drawing.
+    // The one on screen stays bound until this copy is finished.
+    const int idx = backSlot();
+    PictureSlot &slot = m_slot[idx];
+    if (!prepareSlot(slot, avFrame->width, avFrame->height)) {
+        m_handleFailed = true;
+        return {};
     }
 
     // The driver waits inside these calls with its own lock released. A decoder
@@ -432,7 +465,7 @@ QVariant QmlAVHWOutput_VAAPI_GLX::handle(const AVFramePtr &avFrame)
             return;
         }
 
-        const uint status = vaPutSurface(vaDisplay, vaSurface, m_x11Pixmap,
+        const uint status = vaPutSurface(vaDisplay, vaSurface, slot.x11,
                                          0, 0, avFrame->width, avFrame->height,
                                          0, 0, avFrame->width, avFrame->height,
                                          nullptr, 0, VA_FRAME_PICTURE | VA_SRC_BT601);
@@ -450,7 +483,7 @@ QVariant QmlAVHWOutput_VAAPI_GLX::handle(const AVFramePtr &avFrame)
         handed = true;
     });
     if (draw == GraphicsRowDraw::CopyVisible) {
-        if (!copied.ok || !drawVisiblePlanes(m_glxDisplay, m_x11Pixmap, &m_gc, copied)) {
+        if (!copied.ok || !drawVisiblePlanes(m_glxDisplay, slot.x11, &m_gc, copied)) {
             m_rowWider = true;
             m_handleFailed = true;
             return {};
@@ -462,12 +495,13 @@ QVariant QmlAVHWOutput_VAAPI_GLX::handle(const AVFramePtr &avFrame)
 
     XSync(m_glxDisplay, False);
 
-    glBindTexture(GL_TEXTURE_2D, m_glTexture);
-
-    m_glXBindTexImageEXT(m_glxDisplay, m_glXPixmap, GLX_FRONT_EXT, nullptr);
-
+    glBindTexture(GL_TEXTURE_2D, slot.texture);
+    m_glXBindTexImageEXT(m_glxDisplay, slot.glx, GLX_FRONT_EXT, nullptr);
     glBindTexture(GL_TEXTURE_2D, 0);
-
-    return m_glTexture;
+    slot.bound = true;
+    m_before = m_shown;
+    m_shown = idx;
+    m_shownFrame = avFrame.get();
+    return slot.texture;
 }
 #endif

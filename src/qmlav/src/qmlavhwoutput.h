@@ -53,15 +53,30 @@ public:
     int graphicsPictureHeight() const override { return m_rowH; }
 
 private:
-    void releasePixmap();
-    bool createPixmap(int width, int height);
+    // One picture the window may still be drawing, and the one before it.
+    // The copy goes into a third, so the texture on screen is never released
+    // while the next frame is prepared.
+    static const int kPictureSlots = 3;
+    struct PictureSlot {
+        GLuint texture = 0;
+        Pixmap x11 = 0;
+        GLXPixmap glx = 0;
+        int w = 0;
+        int h = 0;
+        bool bound = false;
+    };
+
+    int backSlot() const;
+    void unbindSlot(PictureSlot &slot);
+    void releaseSlotPixmap(PictureSlot &slot);
+    bool createSlotPixmap(PictureSlot &slot, int width, int height);
+    bool prepareSlot(PictureSlot &slot, int width, int height);
 
     Display *m_glxDisplay;
-    GLuint m_glTexture;    // Resulting GL texture
-    Pixmap m_x11Pixmap;    // Target X11 pixmap for vaPutSurface()
-    GLXPixmap m_glXPixmap; // Associated GLX pixmap for glXBindTexImageEXT()
-    int m_pixW;
-    int m_pixH;
+    PictureSlot m_slot[kPictureSlots];
+    int m_shown = -1;
+    int m_before = -1;
+    const AVFrame *m_shownFrame = nullptr;
     int m_rowW;
     int m_rowH;
     int m_rowBytes;
