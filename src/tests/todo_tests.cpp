@@ -23,6 +23,7 @@
 #include "picturerules.h"
 #include "playbackstorage.h"
 #include "eventlog.h"
+#include "recorddays.h"
 #include "scrollstep.h"
 
 #include <gtest/gtest.h>
@@ -1662,9 +1663,148 @@ TEST(ScrollStep, ManualGotoUsesTheHeading)
               QStringLiteral("table-of-contents"));
 }
 
+TEST(RecordDays, MonthSummaryNamesTheRecordedDays)
+{
+    bool recognized = false;
+    const QByteArray body =
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
+        "<trackDailyDistribution>"
+        "<dayList>"
+        "<day><id>1</id><dayOfMonth>1</dayOfMonth><record>true</record></day>"
+        "<day><id>2</id><dayOfMonth>2</dayOfMonth><record>false</record></day>"
+        "<day><id>15</id><record>1</record></day>"
+        "</dayList>"
+        "</trackDailyDistribution>";
+    EXPECT_EQ(recordDaysFromDistribution(body, &recognized), QVector<int>({1, 15}));
+    EXPECT_TRUE(recognized);
+
+    recognized = false;
+    const QByteArray empty =
+        "<trackDailyDistribution><dayList></dayList></trackDailyDistribution>";
+    EXPECT_TRUE(recordDaysFromDistribution(empty, &recognized).isEmpty());
+    EXPECT_TRUE(recognized);
+
+    recognized = true;
+    EXPECT_TRUE(recordDaysFromDistribution("not a calendar", &recognized).isEmpty());
+    EXPECT_FALSE(recognized);
+}
+
+TEST(ClipRank, SavedSearchScoresOnlyTheChosenDays)
+{
+    EXPECT_EQ(rankSavedPictures(nullptr, {}, 0, 0).status, SavedRankStatus::NoneDescribed);
+
+    QTemporaryDir dir;
+    ASSERT_TRUE(dir.isValid());
+    const QString config = dir.filePath(QStringLiteral("KVision.conf"));
+    ASSERT_TRUE(QDir().mkpath(dir.filePath(QStringLiteral("logs/pictures"))));
+    QDateTime when = QLocale::c().toDateTime(QStringLiteral("10 Nov 2026 08:52:24"), QStringLiteral("dd MMM yyyy HH:mm:ss"));
+    when.setTimeSpec(Qt::LocalTime);
+    ASSERT_TRUE(when.isValid());
+    const qint64 whenMs = when.toMSecsSinceEpoch();
+    QFile log(dir.filePath(QStringLiteral("logs/Detection.log")));
+    ASSERT_TRUE(log.open(QIODevice::WriteOnly));
+    log.write(QStringLiteral("10 Nov 2026 08:52:24, Human detected, Motion, Gate, 10.0.0.17, recorder 10.0.0.2 ch 17, via NVR\n").toUtf8());
+    log.close();
+    const QString name = QFileInfo(savedPicturePath(dir.path(), QStringLiteral("10.0.0.17"), when.toSecsSinceEpoch(), 0,
+                                                    QStringLiteral("Motion"))).fileName();
+    QFile pic(dir.filePath(QStringLiteral("logs/pictures/") + name));
+    ASSERT_TRUE(pic.open(QIODevice::WriteOnly));
+    pic.write("jpeg");
+    pic.close();
+
+    PictureIndex index;
+    index.setConfigFile(config);
+    ASSERT_TRUE(index.remember(QStringLiteral("file:") + name, QVector<float>{1.f, 0.f}));
+    const QVector<float> text{1.f, 0.f};
+    const SavedRankResult all = rankSavedPictures(&index, text, 0, 0);
+    EXPECT_EQ(all.status, SavedRankStatus::Ready);
+    ASSERT_EQ(all.hits.size(), 1);
+    EXPECT_EQ(all.hits.at(0).toMap().value(QStringLiteral("indexKey")).toString(), QStringLiteral("file:") + name);
+
+    const SavedRankResult inside = rankSavedPictures(&index, text, whenMs, whenMs + 1);
+    EXPECT_EQ(inside.status, SavedRankStatus::Ready);
+    EXPECT_EQ(inside.hits.size(), 1);
+    EXPECT_EQ(rankSavedPictures(&index, text, whenMs + 1, 0).status, SavedRankStatus::NoneInDays);
+    EXPECT_EQ(rankSavedPictures(&index, text, 0, whenMs).status, SavedRankStatus::NoneInDays);
+    EXPECT_EQ(rankSavedPictures(&index, QVector<float>{1.f, 0.f, 0.f}, 0, 0).status, SavedRankStatus::NoneScored);
+}
+
+TEST(ClipRank, PastDaysDoNotIndexNewPictures)
+{
+    const qint64 day = 86400000LL;
+    const qint64 today = 1000000000000LL;
+    const qint64 tomorrow = today + day;
+    const qint64 yesterday = today - day;
+    EXPECT_TRUE(savedSearchIndexesNewPictures(0, 0, today, tomorrow));
+    EXPECT_TRUE(savedSearchIndexesNewPictures(today, tomorrow, today, tomorrow));
+    EXPECT_TRUE(savedSearchIndexesNewPictures(today, 0, today, tomorrow));
+    EXPECT_TRUE(savedSearchIndexesNewPictures(0, tomorrow, today, tomorrow));
+    EXPECT_TRUE(savedSearchIndexesNewPictures(yesterday, 0, today, tomorrow));
+    EXPECT_TRUE(savedSearchIndexesNewPictures(yesterday, tomorrow, today, tomorrow));
+    EXPECT_FALSE(savedSearchIndexesNewPictures(yesterday, today, today, tomorrow));
+    EXPECT_FALSE(savedSearchIndexesNewPictures(0, today, today, tomorrow));
+    EXPECT_FALSE(savedSearchIndexesNewPictures(yesterday - day, yesterday, today, tomorrow));
+    EXPECT_FALSE(savedSearchIndexesNewPictures(tomorrow, tomorrow + day, today, tomorrow));
+    EXPECT_TRUE(savedSearchIndexesNewPictures(yesterday, today, 0, tomorrow));
+    EXPECT_TRUE(savedSearchIndexesNewPictures(yesterday, today, today, today));
+}
+
+TEST(ClipRank, SavedSearchKeepsTheChosenDays)
+{
+    EXPECT_TRUE(savedHitInRange(0, 0, 0));
+    EXPECT_TRUE(savedHitInRange(50, 0, 0));
+    EXPECT_FALSE(savedHitInRange(0, 10, 0));
+    EXPECT_FALSE(savedHitInRange(0, 0, 10));
+    EXPECT_TRUE(savedHitInRange(10, 10, 20));
+    EXPECT_TRUE(savedHitInRange(19, 10, 20));
+    EXPECT_FALSE(savedHitInRange(20, 10, 20));
+    EXPECT_FALSE(savedHitInRange(9, 10, 20));
+    EXPECT_TRUE(savedHitInRange(50, 10, 0));
+    EXPECT_FALSE(savedHitInRange(9, 10, 0));
+    EXPECT_TRUE(savedHitInRange(19, 0, 20));
+    EXPECT_FALSE(savedHitInRange(20, 0, 20));
+}
+
+TEST(PictureIndex, SavedPictureDaysFollowThePictureTime)
+{
+    QTemporaryDir dir;
+    ASSERT_TRUE(dir.isValid());
+    const QString config = dir.filePath(QStringLiteral("KVision.conf"));
+    const QString pictures = dir.filePath(QStringLiteral("logs/pictures"));
+    ASSERT_TRUE(QDir().mkpath(pictures));
+    QDateTime when = QLocale::c().toDateTime(QStringLiteral("10 Nov 2026 08:52:24"), QStringLiteral("dd MMM yyyy HH:mm:ss"));
+    when.setTimeSpec(Qt::LocalTime);
+    ASSERT_TRUE(when.isValid());
+    const QDateTime next = when.addDays(1);
+    QFile log(dir.filePath(QStringLiteral("logs/Detection.log")));
+    ASSERT_TRUE(log.open(QIODevice::WriteOnly));
+    log.write(QStringLiteral("10 Nov 2026 08:52:24, Human detected, Motion, Gate, 10.0.0.17, recorder 10.0.0.2 ch 17, via NVR\n").toUtf8());
+    log.close();
+    const QString named = QFileInfo(savedPicturePath(dir.path(), QStringLiteral("10.0.0.17"), when.toSecsSinceEpoch(), 0,
+                                                     QStringLiteral("Motion"))).fileName();
+    const QString later = QStringLiteral("10.0.0.17_") + QString::number(next.toSecsSinceEpoch()) + QStringLiteral("-motion.jpg");
+    for (const QString &name : {named, later, QStringLiteral("nope.jpg"), QStringLiteral("fresh.jpg")}) {
+        QFile pic(pictures + QLatin1Char('/') + name);
+        ASSERT_TRUE(pic.open(QIODevice::WriteOnly));
+        pic.write("jpeg");
+        pic.close();
+    }
+    PictureIndex index;
+    index.setConfigFile(config);
+    ASSERT_TRUE(index.remember(QStringLiteral("file:") + named, QVector<float>{0.2f, 0.3f}));
+    ASSERT_TRUE(index.remember(QStringLiteral("file:") + named + QStringLiteral("#crop"), QVector<float>{0.9f, 0.1f}));
+    ASSERT_TRUE(index.remember(QStringLiteral("file:") + later, QVector<float>{0.1f, 0.4f}));
+    ASSERT_TRUE(index.remember(QStringLiteral("file:nope.jpg"), QVector<float>{0.2f, 0.2f}));
+    const QString first = when.date().toString(QStringLiteral("yyyy-MM-dd"));
+    const QString second = next.date().toString(QStringLiteral("yyyy-MM-dd"));
+    EXPECT_EQ(index.savedPictureDays(), QStringList({first, second}));
+}
+
 TEST(PictureIndex, FindNamesPicturesTheNightIndexHasNotDescribed)
 {
-    EXPECT_EQ(savedFindCatchUpNote(0, 0),
+    EXPECT_TRUE(savedFindCatchUpNote(0, 0).isEmpty());
+    EXPECT_TRUE(savedFindCatchUpNote(12, 12).isEmpty());
+    EXPECT_EQ(savedFindCatchUpNote(0, 12),
               QStringLiteral("Checking for new pictures and adding them to the database."));
     EXPECT_EQ(savedFindCatchUpNote(2, 12),
               QStringLiteral("Adding picture 2 of 12 to the database."));
@@ -1673,6 +1813,7 @@ TEST(PictureIndex, FindNamesPicturesTheNightIndexHasNotDescribed)
               QStringLiteral("More than 300 new pictures. 301 to add to the database."));
     EXPECT_EQ(savedFindCatchUpNote(4, 840),
               QStringLiteral("More than 300 new pictures. Adding picture 4 of 840 to the database."));
+    EXPECT_TRUE(savedFindCatchUpNote(840, 840).isEmpty());
 
     QTemporaryDir dir;
     ASSERT_TRUE(dir.isValid());

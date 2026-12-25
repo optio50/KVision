@@ -19,9 +19,15 @@ All notable changes to this project will be documented in this file.
 * **The installer installs the Python virtual environment.** A computer that has Python but not the python3-venv package can create the picture service. A half-made folder from a failed attempt is replaced.
 
 ### Changed
+* **AI search skips new pictures on earlier days.** Find indexes new pictures when the chosen days include today. A search of earlier days uses the descriptions already saved.
 * **Smart search draws a line under the last camera.** The pictures start below that line.
+* **The search calendar opens right away.** AI search marks a day from the saved picture file name and does not read the detection log. Smart search asks the recorder for the month summary. The older clip-by-clip lookup is used only when that summary is missing.
+* **The new-picture line leaves when that check finishes.** It does not stay up while the described pictures are put in order. It still leaves when there are no new pictures.
+* **AI search can use a start and end day.** Each says All until a day is chosen. All searches every day. A chosen day is included, and one side can stay All. Pictures outside those days are still added to the database. The highest ranking pictures in the chosen days come first. Smart search still uses its own days.
+* **AI search says highest ranking pictures first.** After Find, that line still says cameras, days, and tags were not used, and that a double-click plays from that time.
 * **A manual Goto link opens that section.** The heading sits at the top of the page.
 * **A list follows the wheel and then stops.** Page Up and Page Down move one page of the list under the pointer. The camera-page wheel, the timeline wheel, and picture zoom are unchanged.
+* **AI search drops the new-picture line when that check is done.** Find still says it is checking for new pictures while it adds them. The line goes away when the last one is added, and it goes away when there are no new pictures. The search of pictures already described continues.
 * **AI search says it scans the whole event detection database.** Find still adds pictures saved since the last index. The pictures below are every described picture, best score first. Cameras, days, and tags are not used.
 * **A search picture can be saved.** Right-click a picture in Smart search or AI search and choose Save picture. The copy is the same file Open picture shows, and it goes in the snapshot folder. A cropped card stays cropped.
 * **A search picture opens larger.** Right-click a picture in Smart search or AI search and choose Open picture. A cropped card stays cropped in the list, and the window shows the original picture. The mouse wheel zooms, and a double-click zooms in on that spot. Double-click on the card still plays the recording.

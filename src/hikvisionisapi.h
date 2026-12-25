@@ -15,6 +15,7 @@
 #include <functional>
 #include "hcnetsdk_compat.h"
 #include "playbackstorage.h"
+#include "recorddays.h"
 
 struct PlaybackSegment {
     QDateTime startTime;
@@ -83,6 +84,8 @@ private slots:
 
 private:
     void doSearchRequest(const QString &sessionId);
+    // One small request for the days that have a recording. The clip search is the fallback.
+    void askDailyDistribution(const QString &sessionId);
     void startSdkSearch(const QString &sessionId);
     void searchEventsNow(const QVariantMap &recorderInfo, int channelId, const QDateTime &start, const QDateTime &end);
     void askStorage(const QVariantMap &info, const std::function<void(PlaybackStorage)> &done);

@@ -858,6 +858,36 @@ QVariantList PictureIndex::savedPictureHits() const
     return hits;
 }
 
+QStringList PictureIndex::savedPictureDays() const
+{
+    QStringList keys;
+    {
+        QMutexLocker lock(&m_store->mu);
+        keys = m_store->rows.keys();
+    }
+    const QStringList names = QDir(m_configDir + QStringLiteral("/logs/pictures"))
+                                  .entryList({QStringLiteral("*.jpg"), QStringLiteral("*.JPG")}, QDir::Files);
+    QSet<QString> present;
+    present.reserve(names.size());
+    for (const QString &name : names)
+        present.insert(name);
+    QSet<QString> days;
+    for (const QString &key : indexedSavedPictureKeys(keys)) {
+        const QString name = key.mid(5);
+        if (!present.contains(name))
+            continue;
+        const qint64 timeMs = savedPictureFileMs(name);
+        if (timeMs <= 0)
+            continue;
+        const QDate date = QDateTime::fromMSecsSinceEpoch(timeMs).date();
+        if (date.isValid())
+            days.insert(date.toString(QStringLiteral("yyyy-MM-dd")));
+    }
+    QStringList list = days.values();
+    list.sort();
+    return list;
+}
+
 bool PictureIndex::save()
 {
     QHash<QString, QVector<float>> copy;

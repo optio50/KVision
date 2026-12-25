@@ -146,6 +146,10 @@ public:
     // camera that took it, when another line for that camera or the asked-picture
     // log does. The camera that asked is not used. File names are not changed.
     QVariantList savedPictureHits() const;
+    // Local dates, yyyy-MM-dd, of saved pictures that have a description.
+    // The day comes from the file name. The detection log is not read.
+    // A picture and its rectangle share one day. A file with no time is left out.
+    Q_INVOKABLE QStringList savedPictureDays() const;
     // Saved pictures whose whole file has no description yet. Crops are not listed.
     QStringList undescribedPicturePaths() const;
 

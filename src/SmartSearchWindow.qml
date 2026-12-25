@@ -42,9 +42,19 @@ Window {
     property var rangeStart: null
     property var rangeEnd: null
     property string picking: "start"
+    property bool pickingSaved: false
     property var monthFetching: ({})
     property int calendarRev: 0
     property var pictureViewers: []
+    property bool aiStartSet: false
+    property bool aiEndSet: false
+    property date aiStartDay: new Date()
+    property date aiEndDay: new Date()
+    property var aiPictureDays: ({})
+    property bool searchedStartSet: false
+    property bool searchedEndSet: false
+    property date searchedStartDay: new Date()
+    property date searchedEndDay: new Date()
 
     readonly property var monthAbbr: ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
     readonly property var monthNames: ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
@@ -321,6 +331,49 @@ Window {
         placeFindRow();
     }
 
+    function clearAiDays() {
+        aiStartSet = false;
+        aiEndSet = false;
+    }
+
+    function aiDayKey(year, month0, day) {
+        var month = month0 + 1;
+        var monthText = month < 10 ? "0" + month : "" + month;
+        var dayText = day < 10 ? "0" + day : "" + day;
+        return year + "-" + monthText + "-" + dayText;
+    }
+
+    function refreshAiDays() {
+        var list = PictureIndex.savedPictureDays();
+        var map = {};
+        var i;
+        for (i = 0; i < list.length; ++i)
+            map[list[i]] = true;
+        aiPictureDays = map;
+        calendarRev = calendarRev + 1;
+    }
+
+    function savedResultNote() {
+        var days = qsTr("Cameras, days, and tags were not used.");
+        var span = "";
+        if (searchedStartSet || searchedEndSet) {
+            days = qsTr("Cameras and tags were not used.");
+            if (searchedStartSet && searchedEndSet) {
+                span = sameDay(searchedStartDay, searchedEndDay)
+                        ? formatDay(searchedStartDay)
+                        : formatDay(searchedStartDay) + qsTr(" to ") + formatDay(searchedEndDay);
+            } else if (searchedStartSet) {
+                span = qsTr("from ") + formatDay(searchedStartDay);
+            } else {
+                span = qsTr("through ") + formatDay(searchedEndDay);
+            }
+        }
+        var lead = span.length
+                ? qsTr("Highest ranking pictures first, %1.").arg(span)
+                : qsTr("Highest ranking pictures first.");
+        return lead + " " + days + " " + qsTr("Double-click to play from that time.");
+    }
+
     function searchSaved() {
         var words = rankField.text.trim();
         if (!words || ranking)
@@ -332,8 +385,23 @@ Window {
         selectedIndex = -1;
         pinPictures = false;
         pageFlick.contentY = 0;
-        note = qsTr("Checking for new pictures and adding them to the database.");
-        ClipRank.rankSaved(words, rankToken);
+        searchedStartSet = aiStartSet;
+        searchedEndSet = aiEndSet;
+        searchedStartDay = aiStartDay;
+        searchedEndDay = aiEndDay;
+        var startMs = 0;
+        var endMs = 0;
+        if (aiStartSet)
+            startMs = new Date(aiStartDay.getFullYear(), aiStartDay.getMonth(), aiStartDay.getDate()).getTime();
+        if (aiEndSet) {
+            var next = new Date(aiEndDay.getFullYear(), aiEndDay.getMonth(), aiEndDay.getDate());
+            next.setDate(next.getDate() + 1);
+            endMs = next.getTime();
+        }
+        note = ClipRank.indexesNewPictures(startMs, endMs)
+                ? qsTr("Checking for new pictures and adding them to the database.")
+                : qsTr("Searching saved pictures.");
+        ClipRank.rankSaved(words, rankToken, startMs, endMs);
     }
 
     function rankPictures() {
@@ -511,6 +579,8 @@ Window {
     function dayHasData(year, month0, day) {
         if (day <= 0)
             return false;
+        if (pickingSaved)
+            return aiPictureDays[aiDayKey(year, month0, day)] === true;
         var probes = probeList();
         for (var i = 0; i < probes.length; ++i) {
             if (listHasDay(cacheList(probes[i].ip, probes[i].channelId, year, month0), day))
@@ -551,6 +621,20 @@ Window {
     }
 
     function openCalendar(which) {
+        pickingSaved = savedSearch;
+        if (pickingSaved) {
+            picking = which;
+            var startShown = aiStartSet ? aiStartDay : today();
+            var endShown = aiEndSet ? aiEndDay : today();
+            calendarPopup.startYear = startShown.getFullYear();
+            calendarPopup.startMonth = startShown.getMonth();
+            calendarPopup.endYear = endShown.getFullYear();
+            calendarPopup.endMonth = endShown.getMonth();
+            calendarPopup.updateDaysModel();
+            calendarPopup.open();
+            Qt.callLater(refreshAiDays);
+            return;
+        }
         reloadGroups();
         picking = which;
         calendarPopup.startYear = startDay.getFullYear();
@@ -567,10 +651,51 @@ Window {
         if (!dayHasData(year, month0, day))
             return;
         var d = new Date(year, month0, day);
+        if (pickingSaved) {
+            if (which === "end") {
+                aiEndDay = d;
+                aiEndSet = true;
+            } else {
+                aiStartDay = d;
+                aiStartSet = true;
+            }
+            if (aiStartSet && aiEndSet && aiEndDay.getTime() < aiStartDay.getTime()) {
+                var swapDay = aiStartDay;
+                aiStartDay = aiEndDay;
+                aiEndDay = swapDay;
+            }
+            return;
+        }
         if (which === "end")
             endDay = d;
         else
             startDay = d;
+    }
+
+    function calendarDayChosen(which, year, month0, day) {
+        if (day <= 0)
+            return false;
+        var chosen = which === "end" ? endDay : startDay;
+        if (pickingSaved) {
+            if (which === "end") {
+                if (!aiEndSet)
+                    return false;
+                chosen = aiEndDay;
+            } else {
+                if (!aiStartSet)
+                    return false;
+                chosen = aiStartDay;
+            }
+        }
+        return chosen.getFullYear() === year && chosen.getMonth() === month0 && chosen.getDate() === day;
+    }
+
+    function calendarRangeLabel() {
+        if (!pickingSaved)
+            return formatDay(startDay) + "  –  " + formatDay(endDay);
+        var startLabel = aiStartSet ? formatDay(aiStartDay) : qsTr("All");
+        var endLabel = aiEndSet ? formatDay(aiEndDay) : qsTr("All");
+        return startLabel + "  –  " + endLabel;
     }
 
     function orderDays() {
@@ -981,6 +1106,90 @@ Window {
             }
         }
 
+        RowLayout {
+            visible: smartWindow.savedSearch
+            Layout.fillWidth: true
+            spacing: 8
+
+            Text { text: qsTr("Start"); color: "#8898a6"; font.pixelSize: 12 }
+            Button {
+                text: smartWindow.aiStartSet ? smartWindow.formatDay(smartWindow.aiStartDay) : qsTr("All")
+                implicitHeight: 30
+                onClicked: smartWindow.openCalendar("start")
+                contentItem: Text {
+                    text: parent.text
+                    color: "white"
+                    font.pixelSize: 12
+                    leftPadding: 8
+                    rightPadding: 8
+                    verticalAlignment: Text.AlignVCenter
+                }
+                background: Rectangle {
+                    radius: 4
+                    color: parent.down ? "#121214" : (parent.hovered ? "#24313d" : "#1c242c")
+                    border.color: parent.hovered ? "#00f5d4" : "#2a3540"
+                    border.width: 1
+                }
+                ToolTip.delay: 400
+                ToolTip.visible: hovered
+                ToolTip.text: qsTr("Choose the first day")
+            }
+
+            Item { Layout.preferredWidth: 12 }
+
+            Text { text: qsTr("End"); color: "#8898a6"; font.pixelSize: 12 }
+            Button {
+                text: smartWindow.aiEndSet ? smartWindow.formatDay(smartWindow.aiEndDay) : qsTr("All")
+                implicitHeight: 30
+                onClicked: smartWindow.openCalendar("end")
+                contentItem: Text {
+                    text: parent.text
+                    color: "white"
+                    font.pixelSize: 12
+                    leftPadding: 8
+                    rightPadding: 8
+                    verticalAlignment: Text.AlignVCenter
+                }
+                background: Rectangle {
+                    radius: 4
+                    color: parent.down ? "#121214" : (parent.hovered ? "#24313d" : "#1c242c")
+                    border.color: parent.hovered ? "#00f5d4" : "#2a3540"
+                    border.width: 1
+                }
+                ToolTip.delay: 400
+                ToolTip.visible: hovered
+                ToolTip.text: qsTr("Choose the last day")
+            }
+
+            Button {
+                text: qsTr("All days")
+                enabled: smartWindow.aiStartSet || smartWindow.aiEndSet
+                implicitHeight: 30
+                onClicked: smartWindow.clearAiDays()
+                contentItem: Text {
+                    text: parent.text
+                    color: parent.enabled ? "white" : "#6a7884"
+                    font.pixelSize: 12
+                    leftPadding: 8
+                    rightPadding: 8
+                    horizontalAlignment: Text.AlignHCenter
+                    verticalAlignment: Text.AlignVCenter
+                }
+                background: Rectangle {
+                    radius: 4
+                    color: parent.down ? "#121214" : (parent.hovered ? "#24313d" : "#1c242c")
+                    border.color: parent.enabled ? "#ff7a00" : "#2a3540"
+                    border.width: 1
+                    opacity: parent.enabled ? 1 : 0.7
+                }
+                ToolTip.delay: 400
+                ToolTip.visible: hovered
+                ToolTip.text: qsTr("Search every day")
+            }
+
+            Item { Layout.fillWidth: true }
+        }
+
         Item {
             id: aiFindSlot
             visible: smartWindow.savedSearch
@@ -994,7 +1203,7 @@ Window {
             color: "#8898a6"
             font.pixelSize: 12
             wrapMode: Text.WordWrap
-            text: qsTr("Find checks for pictures saved since the last index, adds those to the database, then searches. Every picture in the event detection database is scanned and displayed below, ranked by best score. Cameras, days, and tags are not used.")
+            text: qsTr("Find checks for pictures saved since the last index when the chosen days include today, then searches. A search of earlier days uses the descriptions already saved. Start and End choose the days. All searches every day. Cameras and tags are not used. The highest ranking pictures come first.")
         }
 
         ColumnLayout {
@@ -1660,7 +1869,9 @@ Window {
             if (token !== smartWindow.rankToken || !smartWindow.ranking)
                 return;
             if (smartWindow.savedSearch) {
-                smartWindow.note = ClipRank.catchUpNote(done, total);
+                smartWindow.note = (total <= 0 || done >= total)
+                        ? ""
+                        : ClipRank.catchUpNote(done, total);
                 return;
             }
             smartWindow.note = qsTr("Looking at picture %1 of %2.").arg(done).arg(total);
@@ -1684,6 +1895,10 @@ Window {
         onSavedFinished: {
             if (token !== smartWindow.rankToken)
                 return;
+            smartWindow.ranking = false;
+            smartWindow.note = hits.length
+                    ? smartWindow.savedResultNote()
+                    : qsTr("No saved pictures have a description yet.");
             var list = [];
             for (var i = 0; i < hits.length; ++i) {
                 var src = hits[i];
@@ -1703,12 +1918,8 @@ Window {
             }
             smartWindow.results = list;
             smartWindow.selectedIndex = -1;
-            smartWindow.ranking = false;
             smartWindow.resultsSpanDays = true;
             smartWindow.showFirstPicture();
-            smartWindow.note = hits.length
-                    ? qsTr("Closest saved pictures first. Cameras, days, and tags were not used. Double-click to play from that time.")
-                    : qsTr("No saved pictures have a description yet.");
         }
         onFailed: {
             if (token !== smartWindow.rankToken)
@@ -1739,7 +1950,10 @@ Window {
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
         width: 640
         height: 500
-        onClosed: smartWindow.orderDays()
+        onClosed: {
+            if (!smartWindow.pickingSaved)
+                smartWindow.orderDays()
+        }
         x: Math.round((smartWindow.width - width) / 2)
         y: Math.round((smartWindow.height - height) / 2)
         padding: 0
@@ -1788,7 +2002,8 @@ Window {
                 startYear = year;
             }
             updateDaysModel();
-            smartWindow.fetchMonth(year, month);
+            if (!smartWindow.pickingSaved)
+                smartWindow.fetchMonth(year, month);
         }
 
         background: Rectangle {
@@ -1870,10 +2085,7 @@ Window {
                                 radius: 4
                                 property int rev: smartWindow.calendarRev
                                 property bool has: rev >= 0 && smartWindow.dayHasData(calendarPopup.startYear, calendarPopup.startMonth, modelData)
-                                property bool chosen: modelData > 0
-                                        && smartWindow.startDay.getFullYear() === calendarPopup.startYear
-                                        && smartWindow.startDay.getMonth() === calendarPopup.startMonth
-                                        && smartWindow.startDay.getDate() === modelData
+                                property bool chosen: smartWindow.calendarDayChosen("start", calendarPopup.startYear, calendarPopup.startMonth, modelData)
                                 color: chosen ? "#33ffffff" : "transparent"
                                 border.width: 1
                                 border.color: has ? "#00f5d4" : "transparent"
@@ -1962,10 +2174,7 @@ Window {
                                 radius: 4
                                 property int rev: smartWindow.calendarRev
                                 property bool has: rev >= 0 && smartWindow.dayHasData(calendarPopup.endYear, calendarPopup.endMonth, modelData)
-                                property bool chosen: modelData > 0
-                                        && smartWindow.endDay.getFullYear() === calendarPopup.endYear
-                                        && smartWindow.endDay.getMonth() === calendarPopup.endMonth
-                                        && smartWindow.endDay.getDate() === modelData
+                                property bool chosen: smartWindow.calendarDayChosen("end", calendarPopup.endYear, calendarPopup.endMonth, modelData)
                                 color: chosen ? "#33ffffff" : "transparent"
                                 border.width: 1
                                 border.color: has ? "#00f5d4" : "transparent"
@@ -1999,16 +2208,18 @@ Window {
                         color: "white"
                         font.pixelSize: 13
                         font.bold: true
-                        text: smartWindow.formatDay(smartWindow.startDay) + "  –  " + smartWindow.formatDay(smartWindow.endDay)
+                        text: smartWindow.calendarRangeLabel()
                     }
                     Text {
                         Layout.fillWidth: true
                         color: "#8898a6"
                         font.pixelSize: 11
                         wrapMode: Text.WordWrap
-                        text: Object.keys(smartWindow.monthFetching).length > 0
-                              ? qsTr("Looking up recorded days…")
-                              : qsTr("Done keeps these days. Search uses them.")
+                        text: smartWindow.pickingSaved
+                              ? qsTr("A bright day has a saved picture. Done keeps these days.")
+                              : (Object.keys(smartWindow.monthFetching).length > 0
+                                 ? qsTr("Looking up recorded days…")
+                                 : qsTr("Done keeps these days. Search uses them."))
                     }
                 }
 

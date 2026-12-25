@@ -2,6 +2,8 @@
 
 #include "pictureindex.h"
 
+#include <QDate>
+#include <QDateTime>
 #include <QFile>
 #include <QFileInfo>
 #include <QHttpMultiPart>
@@ -9,15 +11,21 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QJsonValue>
+#include <QMetaObject>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QNetworkRequest>
+#include <QPointer>
+#include <QTime>
+#include <QTimer>
 #include <QUrl>
 #include <QtMath>
 
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <memory>
+#include <thread>
 
 namespace {
 
@@ -54,6 +62,8 @@ QVector<float> numbersFromValue(const QJsonValue &value, bool *ok)
 
 QString savedFindCatchUpNote(int done, int total)
 {
+    if (total <= 0 || done >= total)
+        return QString();
     if (total > 300) {
         if (done > 0)
             return QStringLiteral("More than 300 new pictures. Adding picture %1 of %2 to the database.").arg(done).arg(total);
@@ -199,9 +209,19 @@ QString ClipRank::catchUpNote(int done, int total) const
     return savedFindCatchUpNote(done, total);
 }
 
-void ClipRank::rankSaved(const QString &query, int token)
+bool ClipRank::indexesNewPictures(qint64 startMs, qint64 endMs) const
+{
+    const QDateTime midnight(QDate::currentDate(), QTime(0, 0), Qt::LocalTime);
+    return savedSearchIndexesNewPictures(startMs, endMs,
+                                         midnight.toMSecsSinceEpoch(),
+                                         midnight.addDays(1).toMSecsSinceEpoch());
+}
+
+void ClipRank::rankSaved(const QString &query, int token, qint64 startMs, qint64 endMs)
 {
     cancel();
+    m_rangeStartMs = startMs;
+    m_rangeEndMs = endMs;
     m_savedSearch = true;
     m_catchUp = false;
     const QString words = query.trimmed();
@@ -387,13 +407,16 @@ void ClipRank::startNextImage()
 void ClipRank::startSavedCatchUp()
 {
     m_catchUp = false;
-    if (!m_pictures || m_pictures->running() || m_pictures->updating()) {
-        finishSaved();
+    // New pictures are from today. A search of earlier days already has its
+    // descriptions from the 3:00 index.
+    if (!m_pictures || m_pictures->running() || m_pictures->updating()
+        || !indexesNewPictures(m_rangeStartMs, m_rangeEndMs)) {
+        finishSavedLater();
         return;
     }
     const QStringList paths = m_pictures->undescribedPicturePaths();
     if (paths.isEmpty()) {
-        finishSaved();
+        finishSavedLater();
         return;
     }
     m_catchUp = true;
@@ -417,7 +440,7 @@ void ClipRank::finishJob()
         m_scores.clear();
         if (m_pictures)
             m_pictures->save();
-        finishSaved();
+        finishSavedLater();
         return;
     }
     bool any = false;
@@ -445,35 +468,37 @@ void ClipRank::finishJob()
     emit finished(token, list);
 }
 
-void ClipRank::finishSaved()
+SavedRankResult rankSavedPictures(PictureIndex *pictures, const QVector<float> &text,
+                                  qint64 startMs, qint64 endMs)
 {
-    if (!m_pictures) {
-        failJob(tr("No saved pictures have a description yet."));
-        return;
-    }
-    const QVariantList hits = m_pictures->savedPictureHits();
-    if (hits.isEmpty()) {
-        failJob(tr("No saved pictures have a description yet."));
-        return;
-    }
+    SavedRankResult result;
+    if (!pictures)
+        return result;
+    const QVariantList hits = pictures->savedPictureHits();
+    if (hits.isEmpty())
+        return result;
     QVector<ClipScore> scores;
     QVariantList cards;
+    int inRange = 0;
     for (int i = 0; i < hits.size(); ++i) {
         const QVariantMap hit = hits.at(i).toMap();
+        if (!savedHitInRange(hit.value(QStringLiteral("timeMs")).toLongLong(), startMs, endMs))
+            continue;
+        ++inRange;
         const QString key = hit.value(QStringLiteral("indexKey")).toString();
         QVector<float> vector;
         bool wholeOk = false;
         double wholeScore = 0;
-        if (m_pictures->vectorFor(key, &vector)) {
-            wholeScore = clipCosine(m_text, vector);
+        if (pictures->vectorFor(key, &vector)) {
+            wholeScore = clipCosine(text, vector);
             wholeOk = !std::isnan(wholeScore);
         }
         bool cropOk = false;
         double cropScore = 0;
         if (!key.isEmpty()) {
             QVector<float> cropVector;
-            if (m_pictures->vectorFor(key + QStringLiteral("#crop"), &cropVector)) {
-                cropScore = clipCosine(m_text, cropVector);
+            if (pictures->vectorFor(key + QStringLiteral("#crop"), &cropVector)) {
+                cropScore = clipCosine(text, cropVector);
                 cropOk = !std::isnan(cropScore);
             }
         }
@@ -490,20 +515,72 @@ void ClipRank::finishSaved()
         }
     }
     if (scores.isEmpty()) {
-        failJob(tr("The picture service did not describe these pictures."));
-        return;
+        const bool limited = startMs > 0 || endMs > 0;
+        result.status = inRange == 0 && limited ? SavedRankStatus::NoneInDays
+                                                : SavedRankStatus::NoneScored;
+        return result;
     }
     const QVector<int> order = orderByScore(scores);
-    QVariantList ranked;
-    ranked.reserve(order.size());
+    result.status = SavedRankStatus::Ready;
+    result.hits.reserve(order.size());
     for (int index : order) {
         if (!scores.at(index).ok)
             break;
-        ranked.append(cards.at(index));
+        result.hits.append(cards.at(index));
     }
+    if (result.hits.isEmpty())
+        result.status = SavedRankStatus::NoneScored;
+    return result;
+}
+
+void ClipRank::finishSavedLater()
+{
+    // (0, 0) means no new pictures are left to add. Ordering the pictures
+    // already described happens off this thread, so the window can drop that
+    // line before the cards are ready.
+    emit progress(m_token, 0, 0);
+    const int generation = m_generation;
     const int token = m_token;
+    const qint64 startMs = m_rangeStartMs;
+    const qint64 endMs = m_rangeEndMs;
+    PictureIndex *pictures = m_pictures;
+    auto text = std::make_shared<QVector<float>>(m_text);
+    text->detach();
     m_text.clear();
-    m_scores.clear();
+    QPointer<ClipRank> self(this);
+    std::thread([self, generation, token, text, startMs, endMs, pictures]() {
+        const SavedRankResult result = rankSavedPictures(pictures, *text, startMs, endMs);
+        if (!self)
+            return;
+        QMetaObject::invokeMethod(self.data(), [self, generation, token, result]() {
+            if (!self || self->m_generation != generation)
+                return;
+            self->applySavedRank(token, result);
+        }, Qt::QueuedConnection);
+    }).detach();
+}
+
+void ClipRank::applySavedRank(int token, const SavedRankResult &result)
+{
     m_savedSearch = false;
-    emit savedFinished(token, ranked);
+    m_scores.clear();
+    if (result.status != SavedRankStatus::Ready) {
+        failJob(savedRankReason(result.status));
+        return;
+    }
+    emit savedFinished(token, result.hits);
+}
+
+QString ClipRank::savedRankReason(SavedRankStatus status) const
+{
+    switch (status) {
+    case SavedRankStatus::NoneInDays:
+        return tr("No saved pictures in those days.");
+    case SavedRankStatus::NoneScored:
+        return tr("The picture service did not describe these pictures.");
+    case SavedRankStatus::NoneDescribed:
+    case SavedRankStatus::Ready:
+        break;
+    }
+    return tr("No saved pictures have a description yet.");
 }

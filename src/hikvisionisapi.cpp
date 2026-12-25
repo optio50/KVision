@@ -1,6 +1,7 @@
 #include "hikvisionisapi.h"
 #include <QNetworkRequest>
 #include <QUrl>
+#include <QUrlQuery>
 #include <QXmlStreamReader>
 #include <QDebug>
 #include <QThread>
@@ -238,7 +239,90 @@ void HikvisionISAPI::searchMonthAvailability(const QVariantMap &recorderInfo, in
     session.currentPosition = 0;
     m_sessions[sessionId] = session;
 
-    doSearchRequest(sessionId);
+    askDailyDistribution(sessionId);
+}
+
+void HikvisionISAPI::askDailyDistribution(const QString &sessionId)
+{
+    if (!m_sessions.contains(sessionId))
+        return;
+    const HikvisionSearchSession session = m_sessions[sessionId];
+    const QString ip = session.recorderInfo.value(QStringLiteral("ip")).toString();
+    int port = session.recorderInfo.value(QStringLiteral("httpPort")).toInt();
+    if (port <= 0)
+        port = 80;
+    const QString user = session.recorderInfo.value(QStringLiteral("username")).toString();
+    const QString pass = session.recorderInfo.value(QStringLiteral("password")).toString();
+    if (LoginGuard::instance().isRefused(ip, user, pass)) {
+        emit searchFailed(ip, session.channelId, session.startTime, tr("Login refused"));
+        m_sessions.remove(sessionId);
+        return;
+    }
+    const int trackId = session.channelId * 100 + 1;
+    QUrl url(QStringLiteral("http://%1:%2/ISAPI/ContentMgmt/record/tracks/%3/dailyDistribution")
+                 .arg(ip).arg(port).arg(trackId));
+    QUrlQuery query;
+    query.addQueryItem(QStringLiteral("year"), QString::number(session.year));
+    query.addQueryItem(QStringLiteral("month"), QString::number(session.month));
+    url.setQuery(query);
+
+    QNetworkRequest request(url);
+    QNetworkReply *reply = m_netManager->get(request);
+    reply->setProperty("sessionId", sessionId);
+    reply->setProperty("username", user);
+    reply->setProperty("password", pass);
+    reply->setProperty("authTried", false);
+    reply->setProperty("authRefused", false);
+    m_activeReplies[sessionId] = reply;
+
+    QPointer<QNetworkReply> watched(reply);
+    QPointer<HikvisionISAPI> self(this);
+    connect(reply, &QNetworkReply::finished, this, [self, watched]() {
+        if (!self || !watched)
+            return;
+        const QString id = watched->property("sessionId").toString();
+        if (self->m_activeReplies.value(id) == watched.data())
+            self->m_activeReplies.remove(id);
+        watched->deleteLater();
+        if (!self->m_sessions.contains(id))
+            return;
+        const HikvisionSearchSession kept = self->m_sessions.value(id);
+        const QString recorderIp = kept.recorderInfo.value(QStringLiteral("ip")).toString();
+        const int httpStatus = watched->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        const bool authRefused = watched->property("authRefused").toBool()
+            || watched->error() == QNetworkReply::AuthenticationRequiredError
+            || httpStatus == 401;
+        if (authRefused) {
+            const QString replyUser = watched->property("username").toString();
+            const QString replyPass = watched->property("password").toString();
+            if (!LoginGuard::instance().isRefused(recorderIp, replyUser, replyPass))
+                LoginGuard::instance().refuse(recorderIp, replyUser, replyPass);
+            emit self->searchFailed(recorderIp, kept.channelId, kept.startTime, self->tr("Login refused"));
+            self->m_sessions.remove(id);
+            return;
+        }
+        bool recognized = false;
+        const QVector<int> days = watched->error() == QNetworkReply::NoError
+            ? recordDaysFromDistribution(watched->readAll(), &recognized)
+            : QVector<int>();
+        if (!recognized) {
+            self->doSearchRequest(id);
+            return;
+        }
+        QVariantList daysList;
+        daysList.reserve(days.size());
+        for (int day : days)
+            daysList.append(day);
+        emit self->monthAvailabilityFinished(recorderIp, kept.channelId, kept.year, kept.month, daysList, true);
+        self->m_sessions.remove(id);
+    });
+    QTimer::singleShot(3000, this, [self, sessionId, watched]() {
+        if (!self || !watched || !self->m_sessions.contains(sessionId))
+            return;
+        if (self->m_activeReplies.value(sessionId) != watched.data())
+            return;
+        watched->abort();
+    });
 }
 
 void HikvisionISAPI::doSearchRequest(const QString &sessionId)
