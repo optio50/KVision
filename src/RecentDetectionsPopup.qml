@@ -14,6 +14,7 @@ Popup {
     property real maxPanelHeight: 520
     property var entries: []
     property bool loading: false
+    property bool logEmpty: true
     property bool countMenuOpen: false
     property string selectedKey: ""
     property var enhancedFiles: ({})
@@ -21,11 +22,23 @@ Popup {
     property int enhanceEpoch: 0
     readonly property var countChoices: [10, 20, 25, 50, 100, 200]
     readonly property int leadInSeconds: 10
+    // List thumbnails, a step past the doubled 168 by 96. Columns fit the text in this font.
+    readonly property int thumbWidth: 200
+    readonly property int thumbHeight: 112
+    readonly property int thumbColumn: 204
+    readonly property int timeColumn: 148
+    readonly property int targetColumn: 64
+    readonly property int typeColumn: 104
+    readonly property int cameraColumn: 248
+    readonly property int playColumn: 28
+    readonly property int rowGap: 6
+    readonly property int rowLeft: 8
+    readonly property int rowRight: 18
 
     signal shownCountEdited(int count)
 
     padding: 10
-    width: 600
+    width: rowLeft + thumbColumn + timeColumn + targetColumn + typeColumn + cameraColumn + playColumn + rowGap * 5 + rowRight + padding * 2
     height: Math.min(560, panel.maxPanelHeight)
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
     modal: true
@@ -231,6 +244,51 @@ Popup {
             panel.beginLoad();
     }
 
+    // ip -> how many cameras that recorder lists. Null when the saved list cannot be read.
+    function recorderCounts() {
+        if (!panel.host || !panel.host.hikvisionRecordersJson)
+            return null;
+        var list;
+        try { list = JSON.parse(panel.host.hikvisionRecordersJson); } catch (e) { return null; }
+        if (!Array.isArray(list))
+            return null;
+        var map = {};
+        for (var i = 0; i < list.length; ++i) {
+            var ip = String(list[i].ip || "").trim().split(":")[0];
+            if (ip === "")
+                continue;
+            var cams = list[i].cameras;
+            map[ip] = (cams && cams.length) ? cams.length : 0;
+        }
+        return map;
+    }
+
+    function jsonList(text) {
+        try {
+            var l = JSON.parse(text || "[]");
+            return Array.isArray(l) ? l : null;
+        } catch (e) {
+            return null;
+        }
+    }
+
+    // The Detection frame tick. A camera with its own connection (one or two channels) is on unless its
+    // address is in the off list. A recorder with more channels is on only for recorderIp#channel.
+    // A row that cannot be matched stays in the list.
+    function frameOn(entry, counts, off, nvrOn) {
+        if (!entry || !counts || !off || !nvrOn)
+            return true;
+        var rec = String(entry.recorderIp || "").trim().split(":")[0];
+        var ch = parseInt(entry.channel, 10) || 0;
+        var ip = String(entry.ip || "").trim().split(":")[0];
+        if (rec !== "" && ch > 0 && counts[rec] !== undefined && counts[rec] > 2)
+            return nvrOn.indexOf(rec + "#" + ch) >= 0;
+        var device = (rec !== "" && counts[rec] !== undefined) ? rec : ip;
+        if (device === "")
+            return true;
+        return off.indexOf(device) < 0;
+    }
+
     function load() {
         var n = panel.shownCount;
         var allowed = false;
@@ -240,8 +298,37 @@ Popup {
         }
         if (!allowed)
             n = 20;
-        var r = HikvisionEvents.readDetections(0, n, Context.configDirPath(), "", 0, 0, "", "", "", "");
-        panel.entries = (r && r.entries) ? r.entries : [];
+        var counts = panel.recorderCounts();
+        var off = (typeof generalSettings === "undefined") ? null : panel.jsonList(generalSettings.targetOffCameras);
+        var nvrOn = (typeof generalSettings === "undefined") ? null : panel.jsonList(generalSettings.targetNvrOnCameras);
+        var kept = [];
+        var skip = 0;
+        var more = true;
+        var saw = false;
+        var guard = 0;
+        // Read ahead so a camera with the frame off does not take a Show slot.
+        var page = Math.max(n * 10, 200);
+        if (page > 4000)
+            page = 4000;
+        while (kept.length < n && more && guard < 2) {
+            var r = HikvisionEvents.readDetections(skip, page, Context.configDirPath(), "", 0, 0, "", "", "", "");
+            var batch = (r && r.entries) ? r.entries : [];
+            more = !!(r && r.more);
+            if (batch.length === 0)
+                break;
+            saw = true;
+            for (var i = 0; i < batch.length; ++i) {
+                if (!panel.frameOn(batch[i], counts, off, nvrOn))
+                    continue;
+                kept.push(batch[i]);
+                if (kept.length >= n)
+                    break;
+            }
+            skip += batch.length;
+            guard = guard + 1;
+        }
+        panel.logEmpty = !saw;
+        panel.entries = kept;
         panel.loading = false;
         Qt.callLater(panel.restoreSelection);
     }
@@ -259,6 +346,12 @@ Popup {
         onTriggered: panel.load()
     }
 
+    Connections {
+        target: (typeof generalSettings !== "undefined") ? generalSettings : null
+        onTargetOffCamerasChanged: if (panel.opened) panel.beginLoad()
+        onTargetNvrOnCamerasChanged: if (panel.opened) panel.beginLoad()
+    }
+
     Window {
         id: preview
         // Pictures oldest first. Right goes to the next newest, Left to an older one.
@@ -273,6 +366,16 @@ Popup {
         property string chosenModel: "upscayl-standard-4x"
         property string modelOnScreen: ""
         property int jobEpoch: 0
+        property bool pendingView: false
+        property bool viewResult: false
+        property string viewPath: ""
+        property string comparePath: ""
+        property string compareModel: ""
+        property bool compareZoomed: false
+        property bool framingPending: false
+        property real savedZoom: 1
+        property real savedX: 0
+        property real savedY: 0
         width: 720
         height: 480
         minimumWidth: 320
@@ -295,11 +398,8 @@ Popup {
         function clampPan() {
             var pw = picture.paintedWidth;
             var ph = picture.paintedHeight;
-            if (pw <= 0 || ph <= 0) {
-                picture.x = 0;
-                picture.y = 0;
+            if (pw <= 0 || ph <= 0)
                 return;
-            }
             var ox = (picture.width - pw) / 2;
             var oy = (picture.height - ph) / 2;
             picture.x = pw <= view.width ? (view.width - pw) / 2 - ox : Math.min(-ox, Math.max(view.width - pw - ox, picture.x));
@@ -354,23 +454,84 @@ Popup {
         }
 
         function showCopy(model, path) {
+            preview.framingPending = false;
+            preview.viewResult = false;
             preview.chosenModel = model;
             preview.modelOnScreen = model;
             preview.enhancedPath = "";
             preview.enhancedPath = path;
         }
 
-        function showOriginal() {
-            preview.enhancedPath = "";
-            preview.modelOnScreen = "";
+        function noteFraming() {
+            preview.savedZoom = preview.zoom;
+            preview.savedX = picture.x;
+            preview.savedY = picture.y;
         }
 
-        function toggleView() {
-            if (preview.enhancedPath !== "") {
-                preview.showOriginal();
+        function applyFraming() {
+            preview.zoom = preview.savedZoom > 0 ? preview.savedZoom : 1;
+            picture.x = preview.savedX;
+            picture.y = preview.savedY;
+            if (picture.paintedWidth > 0 && picture.paintedHeight > 0)
+                preview.clampPan();
+        }
+
+        function showOriginal() {
+            preview.viewResult = false;
+            preview.modelOnScreen = "";
+            preview.framingPending = true;
+            preview.enhancedPath = "";
+            preview.applyFraming();
+        }
+
+        // The part of the picture that is inside the window, as fractions of the picture,
+        // plus the size of that part on screen.
+        function windowView() {
+            var left = picture.x + picture.offX;
+            var top = picture.y + picture.offY;
+            var right = left + picture.shownW;
+            var bottom = top + picture.shownH;
+            var x0 = Math.max(0, left);
+            var y0 = Math.max(0, top);
+            var x1 = Math.min(view.width, right);
+            var y1 = Math.min(view.height, bottom);
+            if (picture.shownW < 1 || picture.shownH < 1 || x1 - x0 < 2 || y1 - y0 < 2)
+                return null;
+            return {
+                "x": (x0 - left) / picture.shownW,
+                "y": (y0 - top) / picture.shownH,
+                "w": (x1 - x0) / picture.shownW,
+                "h": (y1 - y0) / picture.shownH,
+                "pw": Math.round(x1 - x0),
+                "ph": Math.round(y1 - y0)
+            };
+        }
+
+        function showView(path, model) {
+            preview.framingPending = false;
+            preview.viewResult = true;
+            preview.chosenModel = model;
+            preview.modelOnScreen = model;
+            preview.enhancedPath = "";
+            preview.enhancedPath = path;
+            preview.zoom = 1;
+            picture.x = 0;
+            picture.y = 0;
+        }
+
+        function rememberCompare(path, model, zoomed) {
+            preview.comparePath = path || "";
+            preview.compareModel = model || "";
+            preview.compareZoomed = zoomed === true;
+        }
+
+        function showEnhanced() {
+            if (preview.comparePath === "")
                 return;
-            }
-            preview.enhance(preview.chosenModel);
+            if (preview.compareZoomed)
+                preview.showView(preview.comparePath, preview.compareModel);
+            else
+                preview.showCopy(preview.compareModel, preview.comparePath);
         }
 
         function enhance(model) {
@@ -378,10 +539,16 @@ Popup {
                 return;
             if (!model)
                 model = preview.chosenModel;
+            preview.noteFraming();
+            if (preview.zoom > 1) {
+                preview.enhanceZoomed(model);
+                return;
+            }
             var it = preview.items[preview.shown];
             var hit = preview.cachedCopy(model);
             if (hit !== "") {
                 preview.enhanceNote = "";
+                preview.rememberCompare(hit, model, false);
                 preview.showCopy(model, hit);
                 return;
             }
@@ -402,6 +569,7 @@ Popup {
                 base = "picture";
             preview.enhanceNote = "";
             preview.enhancing = true;
+            preview.pendingView = false;
             preview.enhanceToken = preview.enhanceToken + 1;
             preview.pendingSrc = it.path;
             preview.pendingModel = model;
@@ -410,6 +578,47 @@ Popup {
             preview.pendingDest = dir + "/" + base + "_" + preview.modelTag(model) + "_enhanced.jpg";
             panel.noteEnhanceJob(it.path, preview.pendingDest);
             PictureEnhance.start(it.path, 0, 0, 1, 1, preview.pendingDest, preview.enhanceToken, model);
+        }
+
+        function enhanceZoomed(model) {
+            if (!preview.hasPicture() || preview.enhancing)
+                return;
+            var it = preview.items[preview.shown];
+            var src = preview.enhancedPath !== "" ? preview.enhancedPath : it.path;
+            if (!src)
+                return;
+            var box = preview.windowView();
+            if (!box) {
+                preview.enhanceNote = qsTr("The picture could not be enhanced");
+                return;
+            }
+            if (!model)
+                model = preview.chosenModel || "upscayl-standard-4x";
+            var dir = Context.configDirPath() + "/logs/enhanced";
+            if (!Context.mkpath(dir)) {
+                preview.enhanceNote = qsTr("The picture could not be enhanced");
+                if (panel.host)
+                    panel.host.showNotice(preview.enhanceNote, "#ff9f43", 5000);
+                return;
+            }
+            var base = String(it.path);
+            var slash = Math.max(base.lastIndexOf("/"), base.lastIndexOf("\\"));
+            base = base.substring(slash + 1).replace(/\.[^.]+$/, "");
+            base = base.replace(/[^A-Za-z0-9._-]/g, "_");
+            if (base === "")
+                base = "picture";
+            preview.enhanceNote = "";
+            preview.enhancing = true;
+            preview.pendingView = true;
+            preview.enhanceToken = preview.enhanceToken + 1;
+            preview.pendingSrc = src;
+            preview.pendingModel = model;
+            preview.chosenModel = model;
+            preview.jobEpoch = panel.enhanceEpoch;
+            preview.pendingDest = dir + "/" + base + "_view_" + preview.enhanceToken + "_enhanced.jpg";
+            panel.noteEnhanceJob(src, preview.pendingDest);
+            PictureEnhance.startView(src, box.x, box.y, box.w, box.h, box.pw, box.ph,
+                                     preview.pendingDest, preview.enhanceToken, model);
         }
 
         function enhanceFinished(token, path) {
@@ -421,16 +630,36 @@ Popup {
                 PictureEnhance.discard(path);
                 return;
             }
+            if (preview.pendingView) {
+                preview.pendingView = false;
+                var current = preview.enhancedPath !== "" ? preview.enhancedPath
+                        : (preview.items.length > preview.shown ? preview.items[preview.shown].path : "");
+                if (current !== preview.pendingSrc) {
+                    PictureEnhance.discard(path);
+                    return;
+                }
+                var oldView = preview.viewPath;
+                preview.rememberCompare(path, preview.pendingModel, true);
+                preview.showView(path, preview.pendingModel);
+                preview.viewPath = path;
+                if (oldView && oldView !== path)
+                    PictureEnhance.discard(oldView);
+                panel.rememberEnhanced(preview.pendingSrc + "\nview", path);
+                return;
+            }
             panel.rememberEnhanced(preview.copyKey(preview.pendingSrc, preview.pendingModel), path);
             var it = preview.items.length > preview.shown ? preview.items[preview.shown] : null;
-            if (it && it.path === preview.pendingSrc)
+            if (it && it.path === preview.pendingSrc) {
+                preview.rememberCompare(path, preview.pendingModel, false);
                 preview.showCopy(preview.pendingModel, path);
+            }
         }
 
         function enhanceFailed(token, reason) {
             if (!preview.enhancing || token !== preview.enhanceToken)
                 return;
             preview.enhancing = false;
+            preview.pendingView = false;
             panel.forgetEnhanceJob(preview.pendingDest);
             var text = qsTr("The picture could not be enhanced");
             if (reason === "Upscayl is not installed.")
@@ -450,6 +679,12 @@ Popup {
             preview.enhancedPath = "";
             preview.modelOnScreen = "";
             preview.enhanceNote = "";
+            preview.viewResult = false;
+            preview.pendingView = false;
+            preview.comparePath = "";
+            preview.compareModel = "";
+            preview.compareZoomed = false;
+            preview.framingPending = false;
             preview.resetZoom();
             var it = preview.items.length > preview.shown ? preview.items[preview.shown] : null;
             if (it)
@@ -551,22 +786,48 @@ Popup {
                 ToolTip.text: qsTr("Quicker, a little softer")
             }
             Button {
-                text: preview.enhancedPath !== "" ? qsTr("Original") : qsTr("Enhanced")
+                text: qsTr("Original")
                 font.pixelSize: 12
                 padding: 6
-                highlighted: preview.enhancedPath !== ""
-                enabled: preview.hasPicture() && (preview.enhancedPath !== "" || preview.cachedCopy(preview.chosenModel) !== "" || !preview.enhancing)
-                onClicked: preview.toggleView()
+                visible: preview.comparePath !== ""
+                highlighted: preview.enhancedPath === ""
+                onClicked: preview.showOriginal()
                 ToolTip.visible: hovered
                 ToolTip.delay: 400
-                ToolTip.text: preview.enhancedPath !== "" ? qsTr("Show the camera's picture")
-                                                          : qsTr("Show the enhanced picture")
+                ToolTip.text: qsTr("Show the camera's picture")
             }
+            Button {
+                text: qsTr("Enhanced")
+                font.pixelSize: 12
+                padding: 6
+                visible: preview.comparePath !== ""
+                highlighted: preview.enhancedPath !== ""
+                onClicked: preview.showEnhanced()
+                ToolTip.visible: hovered
+                ToolTip.delay: 400
+                ToolTip.text: qsTr("Show the enhanced picture")
+            }
+        }
+
+        Text {
+            id: enhanceHint
+            anchors.top: enhanceRow.bottom
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.leftMargin: 8
+            anchors.rightMargin: 8
+            height: 18
+            text: qsTr("Zoom to the item of interest before enhancing. That is faster.")
+            color: "#8aa0b4"
+            font.pixelSize: 12
+            verticalAlignment: Text.AlignVCenter
+            elide: Text.ElideRight
         }
 
         Item {
             id: view
-            anchors.top: enhanceRow.bottom
+            anchors.top: enhanceHint.bottom
+            anchors.topMargin: 6
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.bottom: parent.bottom
@@ -591,6 +852,17 @@ Popup {
                 onHeightChanged: preview.clampPan()
                 onPaintedWidthChanged: preview.clampPan()
                 onPaintedHeightChanged: preview.clampPan()
+                onStatusChanged: {
+                    if (picture.status === Image.Ready && preview.framingPending && preview.enhancedPath === "") {
+                        preview.framingPending = false;
+                        preview.applyFraming();
+                    }
+                }
+
+                readonly property real shownW: paintedWidth
+                readonly property real shownH: paintedHeight
+                readonly property real offX: (width - paintedWidth) / 2
+                readonly property real offY: (height - paintedHeight) / 2
             }
 
             MouseArea {
@@ -633,7 +905,7 @@ Popup {
             Text {
                 anchors.centerIn: parent
                 visible: preview.enhancing && preview.hasPicture()
-                         && preview.items[preview.shown].path === preview.pendingSrc
+                         && ((preview.enhancedPath !== "" ? preview.enhancedPath : preview.items[preview.shown].path) === preview.pendingSrc)
                 text: qsTr("Enhancing…")
                 color: "#00f5d4"
                 font.pixelSize: 16
@@ -674,8 +946,13 @@ Popup {
             }
             MenuItem {
                 text: qsTr("Original")
-                visible: preview.enhancedPath !== ""
+                visible: preview.comparePath !== ""
                 onTriggered: preview.showOriginal()
+            }
+            MenuItem {
+                text: qsTr("Enhanced")
+                visible: preview.comparePath !== ""
+                onTriggered: preview.showEnhanced()
             }
         }
 
@@ -782,6 +1059,14 @@ Popup {
             }
         }
 
+        Text {
+            Layout.fillWidth: true
+            text: qsTr("Cameras with the detection frame turned off are not listed.")
+            color: "#8aa0b4"
+            font.pixelSize: 12
+            wrapMode: Text.WordWrap
+        }
+
         Rectangle {
             Layout.fillWidth: true
             Layout.preferredHeight: 22
@@ -790,13 +1075,15 @@ Popup {
 
             Row {
                 anchors.fill: parent
-                anchors.leftMargin: 8
-                spacing: 6
-                Text { width: 88; height: parent.height; text: qsTr("Picture"); color: "#00f5d4"; font.bold: true; font.pixelSize: 11; verticalAlignment: Text.AlignVCenter }
-                Text { width: 156; height: parent.height; text: qsTr("Time"); color: "#00f5d4"; font.bold: true; font.pixelSize: 12; verticalAlignment: Text.AlignVCenter }
-                Text { width: 70; height: parent.height; text: qsTr("Target"); color: "#00f5d4"; font.bold: true; font.pixelSize: 12; verticalAlignment: Text.AlignVCenter }
-                Text { width: 108; height: parent.height; text: qsTr("Type"); color: "#00f5d4"; font.bold: true; font.pixelSize: 12; verticalAlignment: Text.AlignVCenter }
-                Text { width: parent.width - 88 - 156 - 70 - 108 - 36 - 30; height: parent.height; text: qsTr("Camera"); color: "#00f5d4"; font.bold: true; font.pixelSize: 12; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight }
+                anchors.leftMargin: panel.rowLeft
+                anchors.rightMargin: panel.rowRight
+                spacing: panel.rowGap
+                Text { width: panel.thumbColumn; height: parent.height; text: qsTr("Picture"); color: "#00f5d4"; font.bold: true; font.pixelSize: 11; verticalAlignment: Text.AlignVCenter }
+                Text { width: panel.timeColumn; height: parent.height; text: qsTr("Time"); color: "#00f5d4"; font.bold: true; font.pixelSize: 12; verticalAlignment: Text.AlignVCenter }
+                Text { width: panel.targetColumn; height: parent.height; text: qsTr("Target"); color: "#00f5d4"; font.bold: true; font.pixelSize: 12; verticalAlignment: Text.AlignVCenter }
+                Text { width: panel.typeColumn; height: parent.height; text: qsTr("Type"); color: "#00f5d4"; font.bold: true; font.pixelSize: 12; verticalAlignment: Text.AlignVCenter }
+                Text { width: panel.cameraColumn; height: parent.height; text: qsTr("Camera"); color: "#00f5d4"; font.bold: true; font.pixelSize: 12; verticalAlignment: Text.AlignVCenter }
+                Item { width: panel.playColumn; height: parent.height }
             }
         }
 
@@ -813,7 +1100,7 @@ Popup {
             delegate: Rectangle {
                 id: row
                 width: list.width
-                height: 62
+                height: panel.thumbHeight + 14
                 color: index === list.currentIndex ? "#14332e"
                        : (rowArea.containsMouse ? "#22303a" : (index % 2 === 0 ? "#141b22" : "transparent"))
                 border.width: index === list.currentIndex ? 1 : 0
@@ -838,24 +1125,24 @@ Popup {
 
                 Row {
                     anchors.fill: parent
-                    anchors.leftMargin: 8
-                    anchors.rightMargin: 4
-                    spacing: 6
+                    anchors.leftMargin: panel.rowLeft
+                    anchors.rightMargin: panel.rowRight
+                    spacing: panel.rowGap
 
                     Item {
-                        width: 88
+                        width: panel.thumbColumn
                         height: parent.height
                         Image {
                             anchors.centerIn: parent
-                            width: 84
-                            height: 48
+                            width: panel.thumbWidth
+                            height: panel.thumbHeight
                             visible: modelData.picture !== ""
                             fillMode: Image.PreserveAspectFit
                             asynchronous: true
                             cache: false
                             source: modelData.picture !== "" ? ("file://" + modelData.picture) : ""
-                            sourceSize.width: 168
-                            sourceSize.height: 96
+                            sourceSize.width: panel.thumbWidth * 2
+                            sourceSize.height: panel.thumbHeight * 2
                             MouseArea {
                                 anchors.fill: parent
                                 hoverEnabled: true
@@ -871,8 +1158,8 @@ Popup {
                         }
                         Rectangle {
                             anchors.centerIn: parent
-                            width: 84
-                            height: 48
+                            width: panel.thumbWidth
+                            height: panel.thumbHeight
                             visible: modelData.picture === ""
                             color: "#1c242c"
                             radius: 3
@@ -886,7 +1173,7 @@ Popup {
                     }
 
                     Text {
-                        width: 156
+                        width: panel.timeColumn
                         height: parent.height
                         text: modelData.time || ""
                         color: "#eeeeee"
@@ -895,7 +1182,7 @@ Popup {
                         elide: Text.ElideRight
                     }
                     Text {
-                        width: 70
+                        width: panel.targetColumn
                         height: parent.height
                         text: modelData.target || ""
                         color: panel.targetColor(modelData.target)
@@ -905,7 +1192,7 @@ Popup {
                         elide: Text.ElideRight
                     }
                     Text {
-                        width: 108
+                        width: panel.typeColumn
                         height: parent.height
                         text: modelData.kind !== "" ? modelData.kind : "\u2013"
                         color: modelData.kind !== "" ? "#eeeeee" : "#667788"
@@ -914,7 +1201,7 @@ Popup {
                         elide: Text.ElideRight
                     }
                     Text {
-                        width: parent.width - 88 - 156 - 70 - 108 - 28 - 30
+                        width: panel.cameraColumn
                         height: parent.height
                         text: modelData.camera || ""
                         color: "#eeeeee"
@@ -923,7 +1210,7 @@ Popup {
                         elide: Text.ElideRight
                     }
                     Item {
-                        width: 28
+                        width: panel.playColumn
                         height: parent.height
                         Text {
                             anchors.centerIn: parent
@@ -939,9 +1226,13 @@ Popup {
             Text {
                 anchors.centerIn: parent
                 visible: !panel.loading && panel.entries.length === 0
-                text: qsTr("No detections logged yet")
+                text: panel.logEmpty ? qsTr("No detections logged yet")
+                                      : qsTr("No detections from cameras with the detection frame on")
                 color: "#8899aa"
                 font.pixelSize: 13
+                width: parent.width - 24
+                horizontalAlignment: Text.AlignHCenter
+                wrapMode: Text.WordWrap
             }
 
             Text {

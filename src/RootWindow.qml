@@ -1828,7 +1828,7 @@ ApplicationWindow {
             return;
         }
         var corner = recentDetectionsButton.mapToItem(rootWindow.contentItem, 0, recentDetectionsButton.height + 6);
-        recentDetectionsPopup.x = Math.max(8, corner.x);
+        recentDetectionsPopup.x = Math.max(8, Math.min(corner.x, rootWindow.width - recentDetectionsPopup.width - 8));
         recentDetectionsPopup.y = Math.max(8, corner.y);
         recentDetectionsPopup.maxPanelHeight = Math.max(240, rootWindow.height - recentDetectionsPopup.y - 12);
         recentDetectionsPopup.open();

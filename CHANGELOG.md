@@ -20,6 +20,9 @@ All notable changes to this project will be documented in this file.
 
 ### Changed
 * **AI search has Update Index.** The button describes saved pictures that are not in the index yet. It does not ask a recorder. It waits while an index or a tool update is already running.
+* **Recent detections leaves out a camera whose detection frame is off.** That list does not show it. Detection events still does. The window says so.
+* **Recent detections enhances the zoomed view.** Standard, High fidelity, and Fast on that picture enhance the whole picture at 100%. When the picture is zoomed, they enhance only the part in the window and keep that size. Original and Enhanced switch between the two and do not run the enhancement again. Original returns to the zoom and position from the click.
+* **Recent detections pictures are larger.** Each picture in that list is larger. The row is wide enough for the time, the target, the type, and the camera name.
 * **AI search skips new pictures on earlier days.** Find indexes new pictures when the chosen days include today. A search of earlier days uses the descriptions already saved.
 * **The detection picture says to zoom before enhancing.** Zooming to the item of interest first makes the enhancement faster.
 * **The detection snapshot asks which picture to save.** Camera picture is the file the camera took. On screen is the view in the window. Enhanced picture is the last enhancement, and that choice appears after one has been made.
