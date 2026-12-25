@@ -21,40 +21,63 @@ Item {
         }
     }
 
+    property var sections: []
+
     function loadInstructions() {
         var content = Context.readLocalFile("qrc:/INSTRUCTIONS.md");
-        if (content) {
-            rawMarkdownText = content;
-            instructionsText.text = markdownToHtml(content);
-        } else {
-            instructionsText.text = "<p style='color: #ff4d4d;'>" + qsTr("The manual could not be loaded.") + "</p>";
-        }
+        rawMarkdownText = content || "";
+        if (content)
+            sections = manualSections(content);
+        else
+            sections = [{ slug: "", html: "<p style='color: #ff4d4d;'>" + qsTr("The manual could not be loaded.") + "</p>" }];
     }
 
-    function findHeaderIndex(anchor) {
-        if (!rawMarkdownText) return -1;
-        
-        // Convert anchor to lowercase and remove hyphens/spaces
-        var cleanAnchor = anchor.toLowerCase().replace(/[^a-z0-9ąéćęłńóśźż]/gi, "");
-        if (!cleanAnchor) return -1;
-        
-        // Split raw markdown into lines to find the matching header line
-        var lines = rawMarkdownText.split("\n");
-        var charCount = 0;
-        for (var i = 0; i < lines.length; i++) {
-            var line = lines[i];
-            if (line.startsWith("#")) {
-                var cleanHeader = line.toLowerCase().replace(/[^a-z0-9ąéćęłńóśźż]/gi, "");
-                // Match if either contains the other
-                if (cleanHeader.indexOf(cleanAnchor) !== -1 || cleanAnchor.indexOf(cleanHeader) !== -1) {
-                    return charCount;
-                }
+    // A "##" line starts a section. "###" stays inside that section.
+    function isSectionHeading(line) {
+        return line.indexOf("## ") === 0 && line.charAt(2) === " ";
+    }
+
+    function manualSections(md) {
+        var lines = md.replace(/\r\n/g, "\n").split("\n");
+        var out = [];
+        var slug = "";
+        var buf = [];
+        var push = function() {
+            if (buf.length === 0)
+                return;
+            out.push({ slug: slug, html: markdownToHtml(buf.join("\n")) });
+        };
+        for (var i = 0; i < lines.length; ++i) {
+            if (isSectionHeading(lines[i])) {
+                push();
+                slug = ScrollInput.manualAnchor(lines[i].substring(3));
+                buf = [lines[i]];
+            } else {
+                buf.push(lines[i]);
             }
-            charCount += line.length + 1; // +1 for the newline
         }
-        
-        // Fallback to simple direct text search
-        return rawMarkdownText.indexOf(anchor);
+        push();
+        return out;
+    }
+
+    function followLink(link) {
+        if (link.indexOf("http://") === 0 || link.indexOf("https://") === 0) {
+            WebBrowser.open(link);
+            return;
+        }
+        var anchor = link;
+        if (anchor.indexOf("#") === 0)
+            anchor = anchor.substring(1);
+        anchor = decodeURIComponent(anchor);
+        for (var i = 0; i < sectionRepeater.count; ++i) {
+            var item = sectionRepeater.itemAt(i);
+            if (!item || item.sectionSlug !== anchor)
+                continue;
+            var limit = Math.max(0, scroll.contentHeight - scroll.height);
+            scroll.contentY = Math.max(0, Math.min(item.y, limit));
+            scroll.cancelFlick();
+            return;
+        }
     }
 
     function markdownToHtml(md) {
@@ -184,39 +207,41 @@ Item {
         return html;
     }
 
-    ScrollView {
+    Flickable {
         id: scroll
         anchors.fill: parent
         anchors.margins: 20
         clip: true
+        boundsBehavior: Flickable.StopAtBounds
+        flickableDirection: Flickable.VerticalFlick
+        contentWidth: width
+        contentHeight: sectionCol.implicitHeight
 
-        Text {
-            id: instructionsText
-            width: scroll.width - 24
-            textFormat: Text.RichText
-            wrapMode: Text.WordWrap
-            color: "#eeeeee"
-            font {
-                pixelSize: 13
-                family: "sans-serif"
-            }
-            lineHeight: 1.3
-            
-            onLinkActivated: {
-                if (link.indexOf("http://") === 0 || link.indexOf("https://") === 0) {
-                    WebBrowser.open(link); // a web address opens in the browser chosen in the settings
-                    return;
-                }
-                var anchor = link;
-                if (anchor.indexOf("#") === 0) {
-                    anchor = anchor.substring(1);
-                }
-                anchor = decodeURIComponent(anchor);
-                
-                var idx = findHeaderIndex(anchor);
-                if (idx !== -1) {
-                    var ratio = idx / rawMarkdownText.length;
-                    scroll.contentItem.contentY = ratio * (scroll.contentItem.contentHeight - scroll.height);
+        ScrollBar.vertical: ScrollBar {
+            policy: scroll.contentHeight > scroll.height + 1 ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff
+        }
+
+        Column {
+            id: sectionCol
+            width: scroll.width - 16
+
+            Repeater {
+                id: sectionRepeater
+                model: manualView.sections
+
+                Text {
+                    property string sectionSlug: modelData.slug || ""
+                    width: sectionCol.width
+                    text: modelData.html || ""
+                    textFormat: Text.RichText
+                    wrapMode: Text.WordWrap
+                    color: "#eeeeee"
+                    font {
+                        pixelSize: 13
+                        family: "sans-serif"
+                    }
+                    lineHeight: 1.3
+                    onLinkActivated: manualView.followLink(link)
                 }
             }
         }

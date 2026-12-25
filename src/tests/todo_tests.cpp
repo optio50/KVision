@@ -1626,6 +1626,42 @@ TEST(ScrollStep, WheelMovesOnlyTheDistanceAsked)
     EXPECT_DOUBLE_EQ(scrollClamp(480, 50, 0, 500), 500);
 }
 
+TEST(ScrollStep, ManualGotoUsesTheHeading)
+{
+    EXPECT_EQ(manualAnchor(QStringLiteral("1. Description of Button Actions")),
+              QStringLiteral("1-description-of-button-actions"));
+    EXPECT_EQ(manualAnchor(QStringLiteral("2. Installation and Launching")),
+              QStringLiteral("2-installation-and-launching"));
+    EXPECT_EQ(manualAnchor(QStringLiteral("3. Managing NVR/DVR Recorders")),
+              QStringLiteral("3-managing-nvrdvr-recorders"));
+    EXPECT_EQ(manualAnchor(QStringLiteral("4. Live View and Viewport Overlays")),
+              QStringLiteral("4-live-view-and-viewport-overlays"));
+    EXPECT_EQ(manualAnchor(QStringLiteral("5. Screen Layouts, Presets, and Toolbar")),
+              QStringLiteral("5-screen-layouts-presets-and-toolbar"));
+    EXPECT_EQ(manualAnchor(QStringLiteral("6. System Statistics Panel (System Stats)")),
+              QStringLiteral("6-system-statistics-panel-system-stats"));
+    EXPECT_EQ(manualAnchor(QStringLiteral("7. Playback Archive Player")),
+              QStringLiteral("7-playback-archive-player"));
+    EXPECT_EQ(manualAnchor(QStringLiteral("8. Downloading Recordings (Downloader)")),
+              QStringLiteral("8-downloading-recordings-downloader"));
+    EXPECT_EQ(manualAnchor(QStringLiteral("9. Advanced Settings and Customization in Options Window")),
+              QStringLiteral("9-advanced-settings-and-customization-in-options-window"));
+    EXPECT_EQ(manualAnchor(QStringLiteral("10. Keyboard Shortcuts and Mouse Controls")),
+              QStringLiteral("10-keyboard-shortcuts-and-mouse-controls"));
+    EXPECT_EQ(manualAnchor(QStringLiteral("11. Taking Snapshots and Path Configuration")),
+              QStringLiteral("11-taking-snapshots-and-path-configuration"));
+    EXPECT_EQ(manualAnchor(QStringLiteral("12. The Right-Click Menu and Quick Tools")),
+              QStringLiteral("12-the-right-click-menu-and-quick-tools"));
+    EXPECT_EQ(manualAnchor(QStringLiteral("13. Detection Events: Frames, Log and Pictures")),
+              QStringLiteral("13-detection-events-frames-log-and-pictures"));
+    EXPECT_EQ(manualAnchor(QStringLiteral("14. Camera Tools (Backup, Clock, Firmware, Reboot)")),
+              QStringLiteral("14-camera-tools-backup-clock-firmware-reboot"));
+    EXPECT_EQ(manualAnchor(QStringLiteral("15. Watch TV")),
+              QStringLiteral("15-watch-tv"));
+    EXPECT_EQ(manualAnchor(QStringLiteral("Table of Contents")),
+              QStringLiteral("table-of-contents"));
+}
+
 TEST(PictureIndex, FindNamesPicturesTheNightIndexHasNotDescribed)
 {
     EXPECT_EQ(savedFindCatchUpNote(0, 0),
