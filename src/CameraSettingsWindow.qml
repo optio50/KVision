@@ -31,6 +31,7 @@ Window {
     property int overviewDone: 0
     property int overviewTotal: 0
     property bool showOverview: false
+    property bool overviewMine: false // this window started the All cameras read; the reader is shared by every such window
     // Column widths of the all-cameras table, shared by the header and the rows so they always line up. The light
     // "triggered by" column (index 6) takes whatever width is left over.
     readonly property var overviewHeads: [qsTr("Camera"), qsTr("Model"), qsTr("Firmware"), qsTr("Up"), qsTr("CPU"), qsTr("Memory"), qsTr("Audio hours"), qsTr("Audio triggered by"),
@@ -50,6 +51,7 @@ Window {
 
     onClosing: {
         HikvisionCameraInfo.cancelReads();
+        win.overviewMine = false;
         win.overviewDone = 0;
         win.overviewTotal = 0;
     }
@@ -84,11 +86,30 @@ Window {
             win.message = why;
         }
         function onOverviewProgress(done, total) {
+            if (!win.overviewMine)
+                return;
             win.overviewDone = done;
             win.overviewTotal = total;
         }
+        function onOverviewRowReady(row) {
+            if (!win.overviewMine)
+                return;
+            var next = win.overview.slice();
+            next.push(row);
+            win.overview = next;
+        }
         function onOverviewRead(rows) {
-            win.overview = rows;
+            if (!win.overviewMine)
+                return;
+            if (win.overview.length === 0)
+                win.overview = rows;
+            win.overviewMine = false;
+            win.overviewTotal = 0;
+        }
+        function onBusyChanged() {
+            if (HikvisionCameraInfo.busy || !win.overviewMine)
+                return;
+            win.overviewMine = false;
             win.overviewTotal = 0;
         }
     }
@@ -245,8 +266,13 @@ Window {
                 enabled: !HikvisionCameraInfo.busy
                 onClicked: {
                     win.showOverview = !win.showOverview;
-                    if (win.showOverview && win.overview.length === 0)
+                    if (win.showOverview && win.overview.length === 0) {
+                        win.overviewMine = true;
+                        win.overview = [];
+                        win.overviewDone = 0;
+                        win.overviewTotal = 0;
                         HikvisionCameraInfo.readOverview();
+                    }
                 }
                 contentItem: Text { text: overviewBtn.text; color: overviewBtn.enabled ? "white" : "#8898a6"; font.bold: true; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
                 background: Rectangle { color: !overviewBtn.enabled ? "#303030" : (overviewBtn.hovered ? "#22c55e" : "#16a34a"); radius: 4 }

@@ -16,6 +16,7 @@ All notable changes to this project will be documented in this file.
 * **Enhance uses Upscayl.** A detection picture has Standard, High fidelity, and Fast. Standard is for everyday photos, High fidelity keeps more detail, and Fast is quicker. Each copy is kept until that window closes. Original and Enhanced switch without running Upscayl again. The camera's file is unchanged. The mouse wheel zooms the picture.
 
 ### Fixed
+* **Camera settings fills the All cameras table as each camera answers.** The table used to stay empty until every camera had been read. Each row appears as soon as that camera is read, and the count above the table still advances.
 * **The installer installs the Python virtual environment.** A computer that has Python but not the python3-venv package can create the picture service. A half-made folder from a failed attempt is replaced.
 
 ### Changed

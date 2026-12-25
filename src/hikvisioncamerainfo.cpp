@@ -1194,9 +1194,13 @@ void HikvisionCameraInfo::readOverview()
             const QVariantList sections = (cam.user.isEmpty() || cam.pass.isEmpty()) ? QVariantList() : readSections(cam, &why, shared);
             if (sections.isEmpty() && why.isEmpty())
                 why = QStringLiteral("no answer");
-            rows.append(overviewRow(cam, sections, why));
+            const QVariantMap row = overviewRow(cam, sections, why);
+            rows.append(row);
             ++n;
-            QMetaObject::invokeMethod(this, [this, n, total = cams.size()]() { emit overviewProgress(n, total); }, Qt::QueuedConnection);
+            QMetaObject::invokeMethod(this, [this, row, n, total = cams.size()]() {
+                emit overviewProgress(n, total);
+                emit overviewRowReady(row);
+            }, Qt::QueuedConnection);
         }
         const bool stopped = readStopped();
         QMetaObject::invokeMethod(this, [this, rows, stopped]() {

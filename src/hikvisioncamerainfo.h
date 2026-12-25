@@ -29,8 +29,9 @@ public:
     // Reads one camera (an address from the list). Emits cameraRead(ip, sections) with a list of
     // {title, rows:[{label, value}], schedule?:[{label, days:[[{from,to}...] x7]}]}, or readFailed(ip, why).
     Q_INVOKABLE void readCamera(const QString &ip, const QString &user, const QString &password);
-    // Reads every camera in the list one after the other and emits overviewRead(rows) once, where each row is
-    // {name, ip, audio, light, motion, intrusion, line, model, firmware, error}. Used for the all-cameras table.
+    // Reads every camera in the list one after the other. Each finished camera is emitted with overviewRowReady
+    // right away, then overviewRead(rows) once with the whole table when the walk finishes. A stopped walk does
+    // not emit overviewRead. Each row is {name, ip, audio, light, motion, intrusion, line, model, firmware, error}.
     Q_INVOKABLE void readOverview();
     // Stops a read that is still walking the camera list. The request already in flight is cut off too.
     Q_INVOKABLE void cancelReads();
@@ -45,6 +46,7 @@ signals:
     void cameraRead(const QString &ip, const QVariantList &sections);
     void readFailed(const QString &ip, const QString &why);
     void overviewProgress(int done, int total);
+    void overviewRowReady(const QVariantMap &row);
     void overviewRead(const QVariantList &rows);
     void busyChanged();
 
