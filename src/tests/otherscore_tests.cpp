@@ -55,11 +55,25 @@ TEST(OtherScore, ALargeBoxScoresTheCameraRectangle)
     const QRect expanded = smartFittedTarget(size, 0.141, 0.293, 0.057, 0.072);
     EXPECT_NE(box, expanded);
     EXPECT_TRUE(otherScoreUsesCrop(expanded.size()));
-    EXPECT_FALSE(otherScoreBoxToScore(size, 0.10, 0.10, 0.02, 0.02).isValid());
     EXPECT_FALSE(otherScoreBoxToScore(size, 0, 0, 0, 0).isValid());
     const QRect edge = otherScoreBoxToScore(size, 0.0, 0.2, 0.1, 0.2);
     EXPECT_EQ(edge.x(), 0);
     EXPECT_EQ(edge.width(), 200);
+}
+
+TEST(OtherScore, ASmallBoxScoresAWiderPiece)
+{
+    const QSize panorama(1920, 544);
+    const QRect wide = otherScoreBoxToScore(panorama, 0.6, 0.0625, 0.00664063, 0.0472222);
+    EXPECT_EQ(wide, QRect(1032, 0, 252, 179));
+    EXPECT_EQ(otherScoreSmallBoxPad(), 120);
+    const QRect raw = otherScoreCameraRect(panorama, 0.6, 0.0625, 0.00664063, 0.0472222);
+    EXPECT_EQ(raw, QRect(1152, 34, 12, 25));
+    EXPECT_NE(wide, raw);
+
+    const QSize frame(1920, 1080);
+    EXPECT_EQ(otherScoreBoxToScore(frame, 0.10, 0.10, 0.02, 0.02), QRect(72, 0, 278, 249));
+    EXPECT_FALSE(otherScoreBoxToScore(QSize(200, 200), 0.4, 0.4, 0.1, 0.1).isValid());
 }
 
 TEST(OtherScore, TheRedStrokeIsTakenOffTheBox)

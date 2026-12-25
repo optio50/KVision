@@ -41,7 +41,7 @@ inline int otherScorePictureWaitMs()
 }
 
 // The half-box expansion. Both sides at least 150 use the 8 px crop.
-// A smaller expansion is scored on the whole picture.
+// A smaller expansion uses a wider piece of the original picture.
 inline bool otherScoreUsesCrop(const QSize &crop)
 {
     const int side = otherScoreCropSide();
@@ -74,20 +74,32 @@ inline int otherScoreBoxMargin()
     return 8;
 }
 
+// Original picture kept around a target that is too small for the 8 px crop.
+// The tiny rectangle itself is not sent.
+inline int otherScoreSmallBoxPad()
+{
+    return 120;
+}
+
 // Empty means score the whole picture. A large enough box is the camera's rectangle
-// plus 8 pixels on each side. The half-box expansion is only the size check.
+// plus 8 pixels on each side. A smaller box is a wider piece of the original picture
+// around that rectangle. The half-box expansion is only the size check. A wider
+// piece that stays Other is scored again on the whole picture.
 inline QRect otherScoreBoxToScore(const QSize &size, double x, double y, double w, double h)
 {
     const QRect raw = otherScoreCameraRect(size, x, y, w, h);
     if (!raw.isValid())
         return QRect();
+    const QRect frame(QPoint(0, 0), size);
     const QRect expanded = smartFittedTarget(size, x, y, w, h);
-    if (!otherScoreUsesCrop(expanded.size()))
-        return QRect();
-    const int margin = otherScoreBoxMargin();
+    const int margin = otherScoreUsesCrop(expanded.size()) ? otherScoreBoxMargin()
+                                                           : otherScoreSmallBoxPad();
     const QRect padded(raw.x() - margin, raw.y() - margin,
                        raw.width() + margin * 2, raw.height() + margin * 2);
-    return padded.intersected(QRect(QPoint(0, 0), size));
+    const QRect clipped = padded.intersected(frame);
+    if (!clipped.isValid() || clipped == frame)
+        return QRect();
+    return clipped;
 }
 
 // The red the camera draws around its target.
