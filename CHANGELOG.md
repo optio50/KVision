@@ -5,6 +5,8 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Added
+* **The PTZ pad steps to the previous and next preset.** Below Go and Save, < and > go to the previous and next preset stored on that camera. A named preset is announced by its name. From the last, > goes to the first, and from the first, < goes to the last.
+* **The PTZ pad lists presets stored on the camera.** A menu button to the left of the preset box lists up to 30 presets. A preset with a name shows that name. A preset without a name shows its number. Choosing one goes there.
 * **Saved pictures can be searched on their own.** Smart search has Saved pictures. It looks through every saved picture that already has a description. Cameras, days, and tags are not used, and a recorder is not asked. The closest pictures come first.
 * **Saved pictures are described once a night.** At 3:00 KVision describes the event pictures it has already saved. It does not ask a recorder. Smart search Find reuses a saved description. A picture saved since that run, or a picture the search just downloaded, is described then and kept. Settings has Index saved pictures for the same job. While that runs, the terminal prints one line every thirty seconds, and that line says which picture it is on. A problem is printed when it happens.
 * **Settings can update Upscayl and the picture service.** The button is there when either is already installed. Upscayl is replaced with the latest Linux build. The picture service is reinstalled as the CPU build KVision uses, on this computer only. A missing tool is left missing.
@@ -16,10 +18,13 @@ All notable changes to this project will be documented in this file.
 * **Enhance uses Upscayl.** A detection picture has Standard, High fidelity, and Fast. Standard is for everyday photos, High fidelity keeps more detail, and Fast is quicker. Each copy is kept until that window closes. Original and Enhanced switch without running Upscayl again. The camera's file is unchanged. The mouse wheel zooms the picture.
 
 ### Fixed
+* **The PTZ preset list stays open while the pointer moves.** The list used to close as soon as the mouse moved. It stays open until a preset is chosen, Escape is pressed, or the pointer clicks outside it.
 * **Camera settings fills the All cameras table as each camera answers.** The table used to stay empty until every camera had been read. Each row appears as soon as that camera is read, and the count above the table still advances.
 * **The installer installs the Python virtual environment.** A computer that has Python but not the python3-venv package can create the picture service. A half-made folder from a failed attempt is replaced.
 
 ### Changed
+* **Save on the PTZ pad asks for a preset name.** Type a number and press Save. The name starts as that number. Press Enter to store this view. The line under the pad says how. Escape puts the name away and does not store the view.
+* **The PTZ button is only on the lens that pans.** The panoramic lens of a two-lens camera keeps the 3D button and does not show the PTZ button. The close-up lens shows both. A fixed camera shows neither. The tile asks once, the first time the pointer reaches it.
 * **AI search has Update Index.** The button describes saved pictures that are not in the index yet. It does not ask a recorder. It waits while an index or a tool update is already running.
 * **Recent detections leaves out a camera whose detection frame is off.** That list does not show it. Detection events still does. The window says so.
 * **Recent detections enhances the zoomed view.** Standard, High fidelity, and Fast on that picture enhance the whole picture at 100%. When the picture is zoomed, they enhance only the part in the window and keep that size. Original and Enhanced switch between the two and do not run the enhancement again. Original returns to the zoom and position from the click.

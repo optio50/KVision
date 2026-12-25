@@ -53,11 +53,11 @@ void HikvisionPtzAim::request(const QString &method, const QString &url, const Q
 void HikvisionPtzAim::checkWideLens(const QString &ip, int httpPort, const QString &user, const QString &pass, int channel)
 {
     if (ip.isEmpty() || user.isEmpty() || pass.isEmpty() || channel <= 0) {
-        emit lensChecked(ip, channel, false, false, QStringLiteral("no login saved for this camera"));
+        emit lensChecked(ip, channel, false, false, QStringLiteral("no login saved for this camera"), false);
         return;
     }
     if (LoginGuard::instance().isRefused(ip, user, pass)) {
-        emit lensChecked(ip, channel, false, false, QStringLiteral("the camera refused the login earlier (not tried again)"));
+        emit lensChecked(ip, channel, false, false, QStringLiteral("the camera refused the login earlier (not tried again)"), false);
         return;
     }
     const QString url = QStringLiteral("http://%1:%2/ISAPI/PTZCtrl/channels/%3/capabilities").arg(ip).arg(httpPort > 0 ? httpPort : 80).arg(channel);
@@ -67,18 +67,79 @@ void HikvisionPtzAim::checkWideLens(const QString &ip, int httpPort, const QStri
             return;
         if (code == 401) {
             LoginGuard::instance().refuse(ip, user, pass);
-            emit self->lensChecked(ip, channel, false, false, QStringLiteral("the camera refused the login (not tried again, so it cannot lock the camera)"));
+            emit self->lensChecked(ip, channel, false, false, QStringLiteral("the camera refused the login (not tried again, so it cannot lock the camera)"), false);
             return;
         }
         if (code != 200) {
-            emit self->lensChecked(ip, channel, false, false, code == 0 ? QStringLiteral("could not connect") : QStringLiteral("the camera answered HTTP %1").arg(code));
+            emit self->lensChecked(ip, channel, false, false, code == 0 ? QStringLiteral("could not connect") : QStringLiteral("the camera answered HTTP %1").arg(code), false);
             return;
         }
         // Any PTZ lens that lists 3D positioning takes a box. Only the wide lens of a two-lens PTZ also lists manual tracking.
         const QString xml = QString::fromUtf8(body);
+        const bool moves = ptzCapabilitiesMove(code, xml);
         const bool ok = tagIsTrue(xml, QStringLiteral("isSupportPosition3D"));
         const bool wide = ok && tagIsTrue(xml, QStringLiteral("isSupportManualTrack"));
-        emit self->lensChecked(ip, channel, ok, wide, ok ? QString() : QStringLiteral("this camera does not offer 3D positioning"));
+        emit self->lensChecked(ip, channel, ok, wide, ok ? QString() : QStringLiteral("this camera does not offer 3D positioning"), moves);
+    });
+}
+
+void HikvisionPtzAim::listPresets(const QString &ip, int httpPort, const QString &user, const QString &pass, int channel)
+{
+    if (ip.isEmpty() || user.isEmpty() || pass.isEmpty() || channel <= 0) {
+        emit presetsListed(ip, channel, QVariantList(), QStringLiteral("no login saved for this camera"));
+        return;
+    }
+    if (LoginGuard::instance().isRefused(ip, user, pass)) {
+        emit presetsListed(ip, channel, QVariantList(), QStringLiteral("the camera refused the login earlier (not tried again)"));
+        return;
+    }
+    const QString url = QStringLiteral("http://%1:%2/ISAPI/PTZCtrl/channels/%3/presets").arg(ip).arg(httpPort > 0 ? httpPort : 80).arg(channel);
+    QPointer<HikvisionPtzAim> self(this);
+    request(QStringLiteral("GET"), url, user, pass, QByteArray(), [self, ip, channel, user, pass](int code, const QByteArray &body) {
+        if (!self)
+            return;
+        if (code == 401) {
+            LoginGuard::instance().refuse(ip, user, pass);
+            emit self->presetsListed(ip, channel, QVariantList(), QStringLiteral("the camera refused the login (not tried again, so it cannot lock the camera)"));
+            return;
+        }
+        if (code != 200) {
+            emit self->presetsListed(ip, channel, QVariantList(),
+                                    code == 0 ? QStringLiteral("could not connect") : QStringLiteral("the camera answered HTTP %1").arg(code));
+            return;
+        }
+        emit self->presetsListed(ip, channel, ptzPresetChoices(QString::fromUtf8(body)), QString());
+    });
+}
+
+void HikvisionPtzAim::namePreset(const QString &ip, int httpPort, const QString &user, const QString &pass, int channel,
+                                  int presetId, const QString &typedName)
+{
+    const QString name = ptzPresetName(typedName, presetId);
+    if (ip.isEmpty() || user.isEmpty() || pass.isEmpty() || channel <= 0 || !ptzPresetStoresAView(presetId) || name.isEmpty()) {
+        emit presetSaved(ip, channel, presetId, false, QString());
+        return;
+    }
+    if (LoginGuard::instance().isRefused(ip, user, pass)) {
+        emit presetSaved(ip, channel, presetId, false, QString());
+        return;
+    }
+    const QString url = QStringLiteral("http://%1:%2/ISAPI/PTZCtrl/channels/%3/presets/%4")
+                            .arg(ip)
+                            .arg(httpPort > 0 ? httpPort : 80)
+                            .arg(channel)
+                            .arg(presetId);
+    const QByteArray xml = ptzPresetNamedXml(QString(), presetId, name);
+    QPointer<HikvisionPtzAim> self(this);
+    request(QStringLiteral("PUT"), url, user, pass, xml, [self, ip, channel, user, pass, presetId, name](int code, const QByteArray &) {
+        if (!self)
+            return;
+        if (code == 401) {
+            LoginGuard::instance().refuse(ip, user, pass);
+            emit self->presetSaved(ip, channel, presetId, false, QString());
+            return;
+        }
+        emit self->presetSaved(ip, channel, presetId, code == 200, code == 200 ? name : QString());
     });
 }
 

@@ -54,6 +54,7 @@ FocusScope {
     }
     property bool aimWide: false     // this tile's lens takes a drawn box (the "3D" badge shows)
     property bool aimIsWide: false   // ... and it is the wide lens of a two-lens PTZ (a box picks a spot in the whole scene)
+    property bool ptzMoves: false    // this channel can pan and tilt; the PTZ button stays hidden until the camera says so
     property var aimTarget: null     // { ip, http, channel, user, pass } of the camera and its own wide-lens channel
     property bool aimSent: false     // this tile sent the last box
     property string aimMessage: ""
@@ -2131,6 +2132,7 @@ FocusScope {
         var t = root.resolveAimTarget();
         if (!t)
             return;
+        root.ptzMoves = false;
         root.aimCheckedFor = key;
         root.aimTarget = t;
         HikvisionPtzAim.checkWideLens(t.ip, t.http, t.user, t.pass, t.channel);
@@ -2144,10 +2146,11 @@ FocusScope {
 
     Connections {
         target: HikvisionPtzAim
-        function onLensChecked(ip, channel, ok, wide, message) {
+        function onLensChecked(ip, channel, ok, wide, message, moves) {
             if (root.aimTarget && ip === root.aimTarget.ip && channel === root.aimTarget.channel) {
                 root.aimWide = ok;
                 root.aimIsWide = wide;
+                root.ptzMoves = moves;
                 root.aimWideFor = root.aimKey;
             }
         }
@@ -2156,6 +2159,33 @@ FocusScope {
                 return;
             root.aimSent = false;
             root.showAimMessage(ok ? qsTr("Camera is turning to the box...") : qsTr("Could not point the camera: %1").arg(message), !ok);
+        }
+        function onPresetsListed(ip, channel, presets, message) {
+            if (ip !== ptzPad.presetAskIp || channel !== ptzPad.presetAskChannel)
+                return;
+            var pending = ptzPad.presetPending;
+            var reading = ptzPad.presetReading;
+            ptzPad.presetReading = false;
+            ptzPad.presetPending = 0;
+            if (!presetPopup.opened && pending === 0 && !reading)
+                return;
+            ptzPad.presetChoices = presets;
+            if (presetPopup.opened) {
+                if (presets.length > 0)
+                    ptzPad.presetNote = "";
+                else if (!message)
+                    ptzPad.presetNote = qsTr("No presets stored.");
+                else
+                    ptzPad.presetNote = qsTr("Could not read the presets on this camera.");
+            }
+            if (pending !== 0)
+                ptzPad.goPresetSteps(presets, pending, message);
+        }
+        function onPresetSaved(ip, channel, presetId, ok, savedName) {
+            if (ip !== ptzPad.presetNameAskIp || channel !== ptzPad.presetNameAskChannel || presetId !== ptzPad.presetNameAskId)
+                return;
+            ptzPad.presetNameAskId = 0;
+            ptzPad.finishPresetSave(presetId, ok, savedName);
         }
     }
 
@@ -4160,7 +4190,7 @@ FocusScope {
                     implicitWidth: viewportControls.toolSize
                     implicitHeight: viewportControls.toolSize
                     padding: viewportControls.toolPad
-                    visible: root.source !== "" && root.isHikvision
+                    visible: root.source !== "" && root.isHikvision && root.ptzMoves && !root.aimIsWide && root.aimWideFor === root.aimKey
                     onVisibleChanged: playerHoverArea.updateHoverState()
 
                     background: Rectangle {
@@ -4270,9 +4300,18 @@ FocusScope {
 
                 // Only while the pointer is over this tile: the cursor-hidden flag belongs to the whole window, so without this every
                 // tile's pad came back when the mouse moved in another tile. A pressed button keeps it, even if the pointer slips off.
+                // The preset list sits above this tile and takes the pointer, so the pad stays up while that list is open.
+                // Naming keeps it up too, so the pointer can move to the name box.
                 visible: root.ptzPadVisible && root.isHikvision
-                         && (pressedCount > 0 || (playerHoverArea.containsMouse && !(typeof rootWindow !== "undefined" && rootWindow.cursorHidden)))
-                onVisibleChanged: playerHoverArea.updateHoverState()
+                         && (pressedCount > 0 || presetPopup.opened || naming
+                             || (playerHoverArea.containsMouse && !(typeof rootWindow !== "undefined" && rootWindow.cursorHidden)))
+                onVisibleChanged: {
+                    if (!visible) {
+                        presetPopup.close();
+                        naming = false;
+                    }
+                    playerHoverArea.updateHoverState();
+                }
                 color: "#66121214"
                 border.color: "#ccff7a00"
                 border.width: 1
@@ -4303,6 +4342,157 @@ FocusScope {
                     var next = presetEntry + digit;
                     var value = parseInt(next);
                     presetEntry = (isNaN(value) || value <= 0) ? "" : String(Math.min(value, 255));
+                }
+
+                property var presetChoices: []
+                property string presetNote: ""
+                property string presetAskIp: ""
+                property int presetAskChannel: 0
+                property int presetHere: 0
+                property int presetPending: 0
+                property bool presetReading: false
+                property bool naming: false
+                property int namingId: 0
+                property string presetNameAskIp: ""
+                property int presetNameAskChannel: 0
+                property int presetNameAskId: 0
+
+                function placePresetMenu() {
+                    var spot = presetMenuButton.mapToItem(root, 0, 0);
+                    presetPopup.x = Math.max(0, spot.x);
+                    var above = spot.y - presetPopup.height;
+                    presetPopup.y = above >= 0 ? above : spot.y + presetMenuButton.height;
+                }
+
+                function presetCamera() {
+                    var t = root.resolveAimTarget();
+                    if (!t) {
+                        var login = root.savedLoginFor(root.recorderIp);
+                        if (login)
+                            t = { ip: root.recorderIp, http: login.http, channel: root.channelId, user: login.user, pass: login.pass };
+                    }
+                    return t;
+                }
+
+                function openPresetMenu() {
+                    presetChoices = [];
+                    var t = presetCamera();
+                    if (!t) {
+                        presetNote = qsTr("No login saved for this camera.");
+                        presetPopup.open();
+                        placePresetMenu();
+                        return;
+                    }
+                    presetNote = qsTr("Reading presets...");
+                    presetAskIp = t.ip;
+                    presetAskChannel = t.channel;
+                    presetPopup.open();
+                    placePresetMenu();
+                    HikvisionPtzAim.listPresets(t.ip, t.http, t.user, t.pass, t.channel);
+                }
+
+                function currentPresetId() {
+                    if (presetEntry !== "") {
+                        var typed = parseInt(presetEntry);
+                        if (!isNaN(typed) && typed > 0)
+                            return typed;
+                    }
+                    return presetHere;
+                }
+
+                // steps is negative for previous and positive for next. One call walks that many stored presets.
+                function goPresetSteps(presets, steps, message) {
+                    if (message) {
+                        root.showAimMessage(qsTr("Could not read the presets on this camera."), true);
+                        return;
+                    }
+                    if (!presets || presets.length === 0) {
+                        root.showAimMessage(qsTr("No presets stored."), true);
+                        return;
+                    }
+                    var times = steps < 0 ? -steps : steps;
+                    if (times > 30)
+                        times = 30;
+                    var dir = steps > 0 ? 1 : -1;
+                    var current = currentPresetId();
+                    var choice = null;
+                    for (var i = 0; i < times; ++i) {
+                        choice = HikvisionPtzAim.presetNeighbor(presets, current, dir);
+                        if (!choice || !(choice.id > 0))
+                            return;
+                        current = choice.id;
+                    }
+                    ptzPresetCommand(39, choice.id);
+                    presetHere = choice.id;
+                    presetEntry = "";
+                    root.showAimMessage(qsTr("Going to %1.").arg(choice.label), false);
+                }
+
+                function beginPresetName() {
+                    var presetId = parseInt(presetEntry);
+                    if (!(presetId > 0))
+                        return;
+                    namingId = presetId;
+                    presetNameField.text = String(presetId);
+                    naming = true;
+                }
+
+                function cancelPresetName() {
+                    naming = false;
+                }
+
+                function commitPresetName() {
+                    if (!naming)
+                        return;
+                    var presetId = namingId;
+                    var typed = presetNameField.text;
+                    naming = false;
+                    var t = presetCamera();
+                    if (!t) {
+                        ptzPresetCommand(8, presetId);
+                        presetHere = presetId;
+                        presetChoices = [];
+                        presetEntry = "";
+                        root.showAimMessage(qsTr("Saved preset %1. The name could not be stored.").arg(presetId), true);
+                        return;
+                    }
+                    presetNameAskIp = t.ip;
+                    presetNameAskChannel = t.channel;
+                    presetNameAskId = presetId;
+                    root.showAimMessage(qsTr("Saving preset %1.").arg(presetId), false);
+                    HikvisionPtzAim.namePreset(t.ip, t.http, t.user, t.pass, t.channel, presetId, typed);
+                }
+
+                function finishPresetSave(presetId, ok, savedName) {
+                    if (!ok)
+                        ptzPresetCommand(8, presetId);
+                    presetHere = presetId;
+                    presetChoices = [];
+                    presetEntry = "";
+                    if (ok)
+                        root.showAimMessage(qsTr("Saved as %1.").arg(savedName), false);
+                    else
+                        root.showAimMessage(qsTr("Saved preset %1. The name could not be stored.").arg(presetId), true);
+                }
+
+                function stepPreset(direction) {
+                    naming = false;
+                    var t = presetCamera();
+                    if (!t) {
+                        root.showAimMessage(qsTr("No login saved for this camera."), true);
+                        return;
+                    }
+                    if (presetChoices.length > 0 && presetAskIp === t.ip && presetAskChannel === t.channel) {
+                        goPresetSteps(presetChoices, direction, "");
+                        return;
+                    }
+                    presetPending += direction;
+                    if (presetReading)
+                        return;
+                    presetReading = true;
+                    presetAskIp = t.ip;
+                    presetAskChannel = t.channel;
+                    HikvisionPtzAim.listPresets(t.ip, t.http, t.user, t.pass, t.channel);
                 }
 
                 function ptzIconSource(icon) {
@@ -4394,6 +4584,7 @@ FocusScope {
                                             if (modelData.type === "home") {
                                                 var preset = HikvisionPtzAim.homePreset();
                                                 ptzPad.ptzPresetCommand(39, preset);
+                                                ptzPad.presetHere = preset;
                                                 root.showAimMessage(qsTr("Going to preset %1.").arg(preset), false);
                                                 return;
                                             }
@@ -4437,18 +4628,47 @@ FocusScope {
                     }
                     Column {
                         spacing: 4
-                        Rectangle {
-                            width: 102
-                            height: 22
-                            radius: 4
-                            color: "#cc121214"
-                            border.color: "#802a3540"
-                            Text {
-                                anchors.centerIn: parent
-                                text: ptzPad.presetEntry === "" ? qsTr("Preset") : ptzPad.presetEntry
-                                color: ptzPad.presetEntry === "" ? "#8898a6" : "#eeeeee"
-                                font.pixelSize: 11
-                                font.bold: true
+                        Row {
+                            spacing: 4
+                            Rectangle {
+                                id: presetMenuButton
+                                width: 22
+                                height: 22
+                                radius: 4
+                                color: presetMenuArea.containsMouse ? "#33ff7a00" : "#cc121214"
+                                border.color: presetMenuArea.containsMouse ? "#ccff7a00" : "#802a3540"
+                                border.width: 1
+                                Image {
+                                    anchors.centerIn: parent
+                                    sourceSize: Qt.size(16, 16)
+                                    fillMode: Image.PreserveAspectFit
+                                    source: "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ff4500' stroke-width='2.5' stroke-linecap='round'><line x1='4' y1='7' x2='20' y2='7'></line><line x1='4' y1='12' x2='20' y2='12'></line><line x1='4' y1='17' x2='20' y2='17'></line></svg>"
+                                }
+                                MouseArea {
+                                    id: presetMenuArea
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: ptzPad.openPresetMenu()
+                                }
+                                ToolTip.delay: Compact.toolTipDelay
+                                ToolTip.timeout: Compact.toolTipTimeout
+                                ToolTip.visible: presetMenuArea.containsMouse
+                                ToolTip.text: qsTr("Presets stored on this camera")
+                            }
+                            Rectangle {
+                                width: 76
+                                height: 22
+                                radius: 4
+                                color: "#cc121214"
+                                border.color: "#802a3540"
+                                Text {
+                                    anchors.centerIn: parent
+                                    text: ptzPad.presetEntry === "" ? qsTr("Preset") : ptzPad.presetEntry
+                                    color: ptzPad.presetEntry === "" ? "#8898a6" : "#eeeeee"
+                                    font.pixelSize: 11
+                                    font.bold: true
+                                }
                             }
                         }
                         Grid {
@@ -4482,7 +4702,10 @@ FocusScope {
                                 enabled: ptzPad.presetEntry !== ""
                                 focusPolicy: Qt.NoFocus
                                 onClicked: {
-                                    ptzPad.ptzPresetCommand(39, parseInt(ptzPad.presetEntry));
+                                    ptzPad.cancelPresetName();
+                                    var presetId = parseInt(ptzPad.presetEntry);
+                                    ptzPad.ptzPresetCommand(39, presetId);
+                                    ptzPad.presetHere = presetId;
                                     ptzPad.presetEntry = "";
                                 }
                             }
@@ -4490,24 +4713,169 @@ FocusScope {
                                 width: 49
                                 height: 24
                                 text: qsTr("Save")
-                                enabled: ptzPad.presetEntry !== ""
+                                enabled: ptzPad.presetEntry !== "" || ptzPad.naming
                                 focusPolicy: Qt.NoFocus
                                 onClicked: {
-                                    ptzPad.ptzPresetCommand(8, parseInt(ptzPad.presetEntry));
-                                    ptzPad.presetEntry = "";
+                                    if (ptzPad.naming)
+                                        ptzPad.commitPresetName();
+                                    else
+                                        ptzPad.beginPresetName();
+                                }
+                            }
+                        }
+                        Item {
+                            width: 102
+                            height: 16
+                            Row {
+                                anchors.centerIn: parent
+                                spacing: 14
+                                Repeater {
+                                    model: [
+                                        { direction: -1, mark: "<", tip: qsTr("Previous preset") },
+                                        { direction: 1, mark: ">", tip: qsTr("Next preset") }
+                                    ]
+                                    delegate: Rectangle {
+                                        width: 22
+                                        height: 16
+                                        radius: 3
+                                        color: presetStepArea.containsMouse ? "#33ff7a00" : "transparent"
+                                        Text {
+                                            anchors.centerIn: parent
+                                            text: modelData.mark
+                                            color: "#ff4500"
+                                            font.pixelSize: 13
+                                            font.bold: true
+                                        }
+                                        MouseArea {
+                                            id: presetStepArea
+                                            anchors.fill: parent
+                                            hoverEnabled: true
+                                            cursorShape: Qt.PointingHandCursor
+                                            onClicked: ptzPad.stepPreset(modelData.direction)
+                                        }
+                                        ToolTip.delay: Compact.toolTipDelay
+                                        ToolTip.timeout: Compact.toolTipTimeout
+                                        ToolTip.visible: presetStepArea.containsMouse
+                                        ToolTip.text: modelData.tip
+                                    }
                                 }
                             }
                         }
                     }
                 }
+                TextField {
+                    id: presetNameField
+                    visible: ptzPad.naming
+                    width: ptzPadRow.implicitWidth
+                    height: 24
+                    padding: 4
+                    font.pixelSize: 12
+                    color: "#eeeeee"
+                    selectByMouse: true
+                    maximumLength: HikvisionPtzAim.presetNameLimit()
+                    placeholderText: qsTr("Preset name")
+                    background: Rectangle {
+                        color: "#f0121214"
+                        border.color: "#ccff7a00"
+                        radius: 4
+                    }
+                    onVisibleChanged: {
+                        if (visible) {
+                            forceActiveFocus();
+                            selectAll();
+                        }
+                    }
+                    Keys.onReturnPressed: ptzPad.commitPresetName()
+                    Keys.onEnterPressed: ptzPad.commitPresetName()
+                    Keys.onEscapePressed: {
+                        event.accepted = true;
+                        ptzPad.cancelPresetName();
+                    }
+                }
                 Text {
+                    visible: !ptzPad.naming
                     width: ptzPadRow.implicitWidth
                     wrapMode: Text.WordWrap
                     horizontalAlignment: Text.AlignHCenter
                     color: "#c8d0d8"
                     font.pixelSize: 10
-                    text: qsTr("Preset 1 is the center button. Type 1 and press Save to store this view. The camera does not come back here on its own. That return is Park Action on the camera's own page.")
+                    text: qsTr("Type a number and press Save. Name the preset. It starts as that number. Press Enter to store this view.")
                 }
+                }
+
+                Popup {
+                    id: presetPopup
+                    parent: root
+                    z: 20
+                    padding: 4
+                    modal: true
+                    dim: false
+                    closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+                    width: 180
+                    height: Math.min(280, Math.max(28, presetFlick.contentHeight + 8))
+                    onHeightChanged: if (opened) ptzPad.placePresetMenu()
+                    background: Rectangle {
+                        color: "#f0121214"
+                        border.color: "#ccff7a00"
+                        border.width: 1
+                        radius: 6
+                    }
+                    contentItem: Flickable {
+                        id: presetFlick
+                        contentHeight: presetColumn.implicitHeight
+                        clip: true
+                        Column {
+                            id: presetColumn
+                            width: presetFlick.width
+                            spacing: 2
+                            Text {
+                                visible: ptzPad.presetNote !== ""
+                                width: parent.width
+                                wrapMode: Text.WordWrap
+                                text: ptzPad.presetNote
+                                color: "#c8d0d8"
+                                font.pixelSize: 11
+                                leftPadding: 6
+                                rightPadding: 6
+                                topPadding: 4
+                                bottomPadding: 4
+                            }
+                            Repeater {
+                                model: ptzPad.presetChoices
+                                delegate: Rectangle {
+                                    width: presetColumn.width
+                                    height: 24
+                                    radius: 4
+                                    color: presetChoiceArea.containsMouse ? "#33ff7a00" : "transparent"
+                                    Text {
+                                        anchors.fill: parent
+                                        anchors.leftMargin: 8
+                                        anchors.rightMargin: 8
+                                        verticalAlignment: Text.AlignVCenter
+                                        elide: Text.ElideRight
+                                        text: modelData.label
+                                        color: "#eeeeee"
+                                        font.pixelSize: 12
+                                    }
+                                    MouseArea {
+                                        id: presetChoiceArea
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: {
+                                            var presetId = modelData.id;
+                                            var label = modelData.label;
+                                            presetPopup.close();
+                                            ptzPad.ptzPresetCommand(39, presetId);
+                                            ptzPad.presetHere = presetId;
+                                            ptzPad.presetEntry = "";
+                                            root.showAimMessage(qsTr("Going to %1.").arg(label), false);
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
