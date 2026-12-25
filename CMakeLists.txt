@@ -175,6 +175,7 @@ set(PROJ_FILES
     src/config.cpp src/config.h
     src/context.cpp src/context.h
     src/eventfilter.h src/eventfilter.cpp
+    src/scrollinput.h src/scrollinput.cpp
     src/viewportslayoutmodel.cpp src/viewportslayoutmodel.h
     src/viewportslayoutscollectionmodel.cpp src/viewportslayoutscollectionmodel.h
     src/hikvisionmanager.cpp src/hikvisionmanager.h

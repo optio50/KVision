@@ -19,6 +19,7 @@ All notable changes to this project will be documented in this file.
 * **The installer installs the Python virtual environment.** A computer that has Python but not the python3-venv package can create the picture service. A half-made folder from a failed attempt is replaced.
 
 ### Changed
+* **A list follows the wheel and then stops.** Page Up and Page Down move one page of the list under the pointer. The camera-page wheel, the timeline wheel, and picture zoom are unchanged.
 * **AI search says it scans the whole event detection database.** Find still adds pictures saved since the last index. The pictures below are every described picture, best score first. Cameras, days, and tags are not used.
 * **A search picture opens larger.** Right-click a picture in Smart search or AI search and choose Open picture. A cropped card stays cropped in the list, and the window shows the original picture. The mouse wheel zooms, and a double-click zooms in on that spot. Double-click on the card still plays the recording.
 * **The installer asks which picture model to download.** It reads the published English test, lists the models that are not beaten, and marks the recommended one. Enter downloads that model. The name is saved beside the settings and kept on a later update. At the end it says AI search needs an index, and that Index saved pictures is under Settings, Detection, Picture tools.

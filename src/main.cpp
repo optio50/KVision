@@ -87,6 +87,7 @@ int qmlRegisterSingletonInstance(const char *uri, int versionMajor, int versionM
 #include "pictureenhance.h"
 #include "cliprank.h"
 #include "pictureindex.h"
+#include "scrollinput.h"
 #include "detectionsoundplayer.h"
 #include "hikvisioneventlogger.h"
 #include "hikvisionbackup.h"
@@ -383,6 +384,9 @@ int main(int argc, char *argv[])
     // that, Qt searches the camera SDK folder and on some starts binds OpenSSL
     // 1.1 for the rest of the run. This call is that search, so it stays first.
     QSslSocket::supportsSsl();
+    auto *scrollInput = new ScrollInput(&app);
+    app.installEventFilter(scrollInput);
+    qmlRegisterSingletonInstance("CCTV_Viewer.Core", 1, 0, "ScrollInput", scrollInput);
     // A menu row learns the pointer is on it only while hover effects are on.
     // MATE's Qt theme turns them off, so a submenu stayed closed until the row
     // was clicked. This program is used with a mouse.

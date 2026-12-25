@@ -23,6 +23,7 @@
 #include "picturerules.h"
 #include "playbackstorage.h"
 #include "eventlog.h"
+#include "scrollstep.h"
 
 #include <gtest/gtest.h>
 
@@ -1609,6 +1610,20 @@ TEST(PictureIndex, OldSavedPictureSaysTheLogIsGone)
     EXPECT_EQ(keptHit.value(QStringLiteral("cameraName")).toString(), QStringLiteral("Porch"));
     EXPECT_EQ(keptHit.value(QStringLiteral("channelId")).toInt(), 1);
     EXPECT_EQ(keptHit.value(QStringLiteral("recorderIp")).toString(), QStringLiteral("10.0.0.2"));
+}
+
+TEST(ScrollStep, WheelMovesOnlyTheDistanceAsked)
+{
+    const ScrollDelta notch = scrollContentDelta(0, 0, 0, 120, 3);
+    EXPECT_DOUBLE_EQ(notch.y, -72);
+    EXPECT_DOUBLE_EQ(notch.x, 0);
+    const ScrollDelta back = scrollContentDelta(0, 0, 0, -120, 3);
+    EXPECT_DOUBLE_EQ(back.y, 72);
+    const ScrollDelta trackpad = scrollContentDelta(0, 12, 0, 120, 3);
+    EXPECT_DOUBLE_EQ(trackpad.y, -12);
+    EXPECT_DOUBLE_EQ(scrollClamp(100, 50, 0, 500), 150);
+    EXPECT_DOUBLE_EQ(scrollClamp(0, -30, 0, 500), 0);
+    EXPECT_DOUBLE_EQ(scrollClamp(480, 50, 0, 500), 500);
 }
 
 TEST(PictureIndex, FindNamesPicturesTheNightIndexHasNotDescribed)

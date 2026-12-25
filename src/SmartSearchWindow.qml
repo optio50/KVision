@@ -838,35 +838,15 @@ Window {
                 : 0
         contentHeight: pageCol.implicitHeight + resultsExtent
 
-        // Flickable's own wheel keeps moving after the notch and usually overshoots.
+        // This list does not take the wheel itself. The results grid forwards it here.
         function scrollWheel(event) {
             if (!event)
                 return
-            var angleY = event.angleDelta.y
-            var angleX = event.angleDelta.x
-            var pixelY = event.pixelDelta.y
-            var pixelX = event.pixelDelta.x
-            var dy = 0
-            if (event.hasPixelDelta && pixelY !== 0 && Math.abs(angleY) < 120)
-                dy = pixelY
-            else if (angleY !== 0)
-                dy = angleY / 120 * 80
-            else if (event.hasPixelDelta && pixelX !== 0 && Math.abs(angleX) < 120)
-                dy = pixelX
-            else if (angleX !== 0)
-                dy = angleX / 120 * 80
-            if (dy === 0)
-                return
-            var limit = Math.max(0, contentHeight - height)
-            var next = contentY - dy
-            if (next < 0)
-                next = 0
-            else if (next > limit)
-                next = limit
-            if (next === contentY)
-                return
-            contentY = next
-            cancelFlick()
+            var pixelX = event.pixelDelta ? event.pixelDelta.x : 0
+            var pixelY = event.pixelDelta ? event.pixelDelta.y : 0
+            var angleX = event.angleDelta ? event.angleDelta.x : 0
+            var angleY = event.angleDelta ? event.angleDelta.y : 0
+            ScrollInput.applyWheel(pageFlick, pixelX, pixelY, angleX, angleY)
         }
 
         onContentHeightChanged: {

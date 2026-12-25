@@ -487,6 +487,7 @@ Presents an interactive timeline showing the complete release history, updates, 
 | **+** / **-** | Zoom in / Zoom out (PTZ-capable Hikvision cameras). |
 | **Shift** (drag marquee) | Force marquee selection to lock in a 16:9 aspect ratio during interactive zoom. |
 | **Esc** | Exit Full Screen mode / cancel active viewport selection. |
+| **Page Up** / **Page Down** | Move one page in the list under the pointer. | |
 
 ### Mouse interaction:
 * **Left mouse button**:
@@ -497,6 +498,7 @@ Presents an interactive timeline showing the complete release history, updates, 
 * **Right mouse button (Context Menu)**:
   * Opens a quick settings menu for the selected viewport (allows removing the camera from the grid, changing between Main/Sub streams, or accessing individual display parameters).
 * **Mouse Scroll Wheel**:
+  * A list, the manual, and settings follow the wheel and stop when the wheel stops.
   * On the live camera page, scrolls between the saved layouts shown on the top bar (the same views as the preset buttons). Scrolling up moves to the next view on the right, scrolling down moves back, and the list wraps around. Hidden presets are skipped. A short label shows the layout name. Hold **Ctrl** while scrolling over a camera to zoom that view instead. While a camera is maximized (double-click), the wheel stays on that layout and moves to the next or previous camera in it, skipping empty cells. Scrolling up moves to the next camera, scrolling down to the previous, and the list wraps around.
   * Adjusts scale (Zoom) of the timeline in the playback archive player.
 
