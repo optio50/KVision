@@ -40,4 +40,30 @@ private:
     int64_t m_pts = 0;
 };
 
+struct AVCodecParserContext;
+
+// Decodes AAC (ADTS or raw) from the camera back to mono 16-bit PCM.
+class TalkAacDecoder
+{
+public:
+    TalkAacDecoder() = default;
+    ~TalkAacDecoder();
+    TalkAacDecoder(const TalkAacDecoder &) = delete;
+    TalkAacDecoder &operator=(const TalkAacDecoder &) = delete;
+
+    bool open(int sampleRate);
+    bool isOpen() const { return m_ctx != nullptr; }
+    // Append encoded bytes. Completed frames are added to pcm.
+    // Returns how many bytes were consumed. The rest must be offered again.
+    int decode(const uint8_t *data, int size, std::vector<int16_t> &pcm);
+
+private:
+    void close();
+
+    AVCodecContext *m_ctx = nullptr;
+    AVCodecParserContext *m_parser = nullptr;
+    AVPacket *m_packet = nullptr;
+    AVFrame *m_frame = nullptr;
+};
+
 #endif // TALKAACENCODER_H

@@ -7,6 +7,7 @@
 #include <QTimer>
 #include <atomic>
 #include <condition_variable>
+#include <cstdint>
 #include <deque>
 #include <functional>
 #include <memory>
@@ -18,6 +19,7 @@
 #include "talkaacencoder.h"
 
 class QAudioInput;
+class QAudioOutput;
 class QIODevice;
 class QNetworkAccessManager;
 class QNetworkReply;
@@ -25,8 +27,9 @@ class QNetworkReply;
 // Hold-to-talk two-way audio to a Hikvision camera.
 //
 // start() opens the local microphone and a talk session to the device. Audio captured while
-// the session is open is levelled, encoded as G.711 u-law (8 kHz) and sent to the camera
-// speaker. stop() ends the session. Only one talk session can be active at a time.
+// the session is open is levelled, encoded as the camera asks, and sent to the camera
+// speaker. Voice coming back from the camera is decoded and played here. stop() ends the
+// session. Only one talk session can be active at a time.
 class HikvisionTalk : public QObject
 {
     Q_OBJECT
@@ -34,6 +37,8 @@ class HikvisionTalk : public QObject
     Q_PROPERTY(bool live READ live NOTIFY liveChanged)
     Q_PROPERTY(QString activeKey READ activeKey NOTIFY activeChanged)
     Q_PROPERTY(double level READ level NOTIFY levelChanged)
+    Q_PROPERTY(bool echoReady READ echoReady NOTIFY echoReadyChanged)
+    Q_PROPERTY(bool hearing READ hearing NOTIFY hearingChanged)
 
 public:
     // Returns a logged-in SDK user id for the device, or a negative number on failure.
@@ -46,6 +51,8 @@ public:
     bool live() const { return m_live; }
     QString activeKey() const { return m_activeKey; }
     double level() const { return m_level; }
+    bool echoReady() const { return m_echoReady; }
+    bool hearing() const { return m_hearing; }
 
     // key identifies the tile that started the session (any string; returned by activeKey).
     // micName: an entry from microphones(), or empty for the system default.
@@ -66,6 +73,8 @@ signals:
     void activeChanged();
     void liveChanged();
     void levelChanged();
+    void echoReadyChanged();
+    void hearingChanged();
     void speakerVolumeLoaded(const QString &ip, int volume);
     void speakerVolumeSaved(const QString &ip, bool ok, int volume);
     // Emitted once when a session ends. message is empty for a normal end, otherwise the reason.
@@ -78,6 +87,7 @@ private:
         std::mutex m;
         std::condition_variable cv;
         std::deque<std::vector<uint8_t>> frames;
+        std::atomic<int> paceMs{20};
         std::atomic<bool> stop{false};
         std::atomic<bool> done{false};
     };
@@ -89,6 +99,12 @@ private:
     void endSession(const QString &message);
     bool configureAudioChain(int format, int outRate);
     void releaseCapture();
+    void startReturnPlayer();
+    void stopReturnPlayer();
+    void drainReturn();
+    void queueVoice(const float *samples, int count, float micPeak);
+    void rememberSpeech(const float *samples, int count);
+    Q_INVOKABLE void markHearing();
     static QString sdkLibDir();
     QNetworkReply *sendTalkRequest(const QByteArray &verb, const QString &ip, int httpPort,
                                    const QString &user, const QString &pass, const QByteArray &body = QByteArray());
@@ -110,13 +126,31 @@ private:
     TalkAudio::Resampler m_resampler;
     TalkAudio::VoiceProcessor m_processor;
     std::vector<uint8_t> m_pending;
+    // Microphone samples kept from the button press until the camera accepts.
+    std::vector<float> m_prelive;
+    float m_prelivePeak = 0.0f;
+    float m_micPeakMax = 0.0f;
+    float m_sentPeakMax = 0.0f;
     QNetworkAccessManager *m_net = nullptr;
     QTimer m_connectTimeout;
     QTimer m_maxDuration;
+    QTimer m_returnTimer;
+    QAudioOutput *m_returnOut = nullptr;
+    QIODevice *m_returnIo = nullptr; // pull source, owned here
+    std::unique_ptr<TalkAacDecoder> m_aacDec;
+    std::vector<uint8_t> m_returnPending;
+    // Camera-rate samples waiting to be expanded to the speaker rate.
+    std::vector<int16_t> m_upHold;
+    int64_t m_upIn0 = 0;
+    int64_t m_upOut = 0;
+    int m_playRate = 48000;
+    int m_returnPeak = 0;
     int m_levelTicks = 0;
 
     bool m_active = false;
     bool m_live = false;
+    bool m_echoReady = false;
+    bool m_hearing = false;
     QString m_activeKey;
     double m_level = 0.0;
 };

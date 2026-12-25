@@ -1201,20 +1201,34 @@ FocusScope {
             cell.audibleVolume = root.volume;
     }
 
-    onTalkActiveHereChanged: {
-        // Silence the camera's own audio on this tile while talking, so its microphone
-        // does not pick up the speaker and howl. The previous state is restored afterwards.
+    // The other person's voice is played from the talk channel. While that is
+    // playing the picture stays quiet so the two do not stack. When the talk
+    // channel has no voice yet, the picture stays on if echo cancellation is
+    // running. Otherwise the picture is silenced so the microphone does not howl.
+    function applyTalkMute() {
         var p1 = qmlAvPlayer1, p2 = qmlAvPlayer2;
         if (talkActiveHere) {
-            talkWasMuted = root.muted;
+            if (HikvisionTalk.echoReady && !HikvisionTalk.hearing)
+                return;
+            if (!talkMutedTile) {
+                talkWasMuted = root.muted;
+                talkMutedTile = true;
+            }
             p1.muted = true;
             p2.muted = true;
-        } else {
+        } else if (talkMutedTile) {
+            talkMutedTile = false;
             if (activePlayerIndex === 1) { p1.muted = talkWasMuted; p2.muted = true; }
             else { p2.muted = talkWasMuted; p1.muted = true; }
         }
     }
+    onTalkActiveHereChanged: applyTalkMute()
+    Connections {
+        target: HikvisionTalk
+        onHearingChanged: root.applyTalkMute()
+    }
     property bool talkWasMuted: false
+    property bool talkMutedTile: false
     readonly property bool hasAudio: {
         if (typeof generalSettings !== "undefined" && generalSettings.disableAudio)
             return false;
@@ -3914,7 +3928,7 @@ FocusScope {
                         ToolTip.delay: Compact.toolTipDelay
                         ToolTip.timeout: Compact.toolTipTimeout
                         ToolTip.visible: talkMouseArea.containsMouse && !root.talkActiveHere
-                        ToolTip.text: qsTr("Hold to talk through the camera speaker. Right-click for the camera speaker volume.")
+                        ToolTip.text: qsTr("Hold to talk through the camera speaker. You hear the other person while the button is held. Right-click for the camera speaker volume.")
                     }
 
                     Control {

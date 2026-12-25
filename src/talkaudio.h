@@ -29,6 +29,18 @@ inline uint8_t linearToUlaw(int16_t pcm)
     return static_cast<uint8_t>(~(sign | (exponent << 4) | mantissa));
 }
 
+// Inverse of linearToUlaw. One G.711 byte becomes one 16-bit sample.
+inline int16_t ulawToLinear(uint8_t u)
+{
+    u = static_cast<uint8_t>(~u);
+    const int sign = u & 0x80;
+    const int exponent = (u >> 4) & 0x07;
+    const int mantissa = u & 0x0F;
+    int sample = ((mantissa << 3) + 0x84) << exponent;
+    sample -= 0x84;
+    return static_cast<int16_t>(sign ? -sample : sample);
+}
+
 // ITU-T G.711 A-law encoder for one 16-bit sample.
 inline uint8_t linearToAlaw(int16_t pcm)
 {
@@ -49,6 +61,28 @@ inline uint8_t linearToAlaw(int16_t pcm)
     int aval = seg << 4;
     aval |= (seg < 2) ? ((v >> 1) & 0x0F) : ((v >> seg) & 0x0F);
     return static_cast<uint8_t>(aval ^ mask);
+}
+
+// Inverse of linearToAlaw. One G.711 byte becomes one 16-bit sample.
+inline int16_t alawToLinear(uint8_t a)
+{
+    a ^= 0x55;
+    const int sign = a & 0x80;
+    const int exponent = (a & 0x70) >> 4;
+    int sample = (a & 0x0F) << 4;
+    switch (exponent) {
+    case 0:
+        sample += 8;
+        break;
+    case 1:
+        sample += 0x108;
+        break;
+    default:
+        sample += 0x108;
+        sample <<= exponent - 1;
+        break;
+    }
+    return static_cast<int16_t>(sign ? sample : -sample);
 }
 
 // Streaming sample-rate converter (box filter average) to a lower rate, mono, float samples.

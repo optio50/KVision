@@ -20,6 +20,9 @@
 # manual steps. Cameras still install. The graphics driver is not installed.
 # Settings updates each installed tool on its own. A missing tool stays missing
 # until Settings installs that one tool. An update does not install a missing tool.
+# Hold to talk keeps the tile audible with libwebrtc-audio-processing.
+# The runtime library and the development package are both installed.
+# If that library is missing, the tile is silenced while you talk.
 # Natural language picture search and the detector need python3-venv. On Debian, Python can
 # be installed while that package is not, and a failed attempt leaves a half-made
 # folder. The installer installs the package, or prints the command when it
@@ -77,6 +80,8 @@ PACKAGES=(
     ffmpeg libavcodec-dev libavformat-dev libavutil-dev libswscale-dev
     libswresample-dev libavdevice-dev libva-dev libgl-dev libglx-dev libx11-dev
     python3-venv
+    # Hold to talk keeps the tile audible. The library is used at run time; the -dev package is needed to build.
+    libwebrtc-audio-processing1 libwebrtc-audio-processing-dev
 )
 
 # YouTube in Watch TV. Kept off the required list so a failure here cannot

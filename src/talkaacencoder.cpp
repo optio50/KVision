@@ -8,6 +8,7 @@ extern "C" {
 }
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 
 namespace {
@@ -126,4 +127,102 @@ void TalkAacEncoder::drain(std::vector<std::vector<uint8_t>> &out)
         out.push_back(std::move(frame));
         av_packet_unref(m_packet);
     }
+}
+
+TalkAacDecoder::~TalkAacDecoder()
+{
+    close();
+}
+
+void TalkAacDecoder::close()
+{
+    if (m_frame)
+        av_frame_free(&m_frame);
+    if (m_packet)
+        av_packet_free(&m_packet);
+    if (m_parser)
+        av_parser_close(m_parser);
+    m_parser = nullptr;
+    if (m_ctx)
+        avcodec_free_context(&m_ctx);
+}
+
+bool TalkAacDecoder::open(int sampleRate)
+{
+    if (m_ctx || sampleRate <= 0)
+        return false;
+    const AVCodec *codec = avcodec_find_decoder(AV_CODEC_ID_AAC);
+    if (!codec)
+        return false;
+    m_parser = av_parser_init(AV_CODEC_ID_AAC);
+    m_ctx = avcodec_alloc_context3(codec);
+    if (!m_parser || !m_ctx) {
+        close();
+        return false;
+    }
+    m_ctx->sample_rate = sampleRate;
+#if LIBAVCODEC_VERSION_INT >= AV_VERSION_INT(59, 24, 100)
+    av_channel_layout_default(&m_ctx->ch_layout, 1);
+#else
+    m_ctx->channels = 1;
+    m_ctx->channel_layout = AV_CH_LAYOUT_MONO;
+#endif
+    if (avcodec_open2(m_ctx, codec, nullptr) < 0) {
+        close();
+        return false;
+    }
+    m_packet = av_packet_alloc();
+    m_frame = av_frame_alloc();
+    if (!m_packet || !m_frame) {
+        close();
+        return false;
+    }
+    return true;
+}
+
+int TalkAacDecoder::decode(const uint8_t *data, int size, std::vector<int16_t> &pcm)
+{
+    if (!m_ctx || !m_parser || !data || size <= 0)
+        return 0;
+    const uint8_t *p = data;
+    int left = size;
+    int consumed = 0;
+    while (left > 0) {
+        uint8_t *outData = nullptr;
+        int outSize = 0;
+        const int used = av_parser_parse2(m_parser, m_ctx, &outData, &outSize, p, left,
+                                          AV_NOPTS_VALUE, AV_NOPTS_VALUE, 0);
+        if (used < 0)
+            return consumed;
+        if (used == 0)
+            break;
+        consumed += used;
+        p += used;
+        left -= used;
+        if (outSize <= 0 || !outData)
+            continue;
+        av_packet_unref(m_packet);
+        if (av_new_packet(m_packet, outSize) < 0)
+            return consumed;
+        std::memcpy(m_packet->data, outData, static_cast<size_t>(outSize));
+        if (avcodec_send_packet(m_ctx, m_packet) < 0)
+            continue;
+        while (avcodec_receive_frame(m_ctx, m_frame) == 0) {
+            const int n = m_frame->nb_samples;
+            if (n <= 0)
+                continue;
+            if (m_frame->format == AV_SAMPLE_FMT_FLTP) {
+                const float *s = reinterpret_cast<const float *>(m_frame->data[0]);
+                for (int i = 0; i < n; ++i) {
+                    const float v = std::max(-1.0f, std::min(1.0f, s[i]));
+                    pcm.push_back(static_cast<int16_t>(std::lrintf(v * 32767.0f)));
+                }
+            } else if (m_frame->format == AV_SAMPLE_FMT_S16) {
+                const auto *s = reinterpret_cast<const int16_t *>(m_frame->data[0]);
+                pcm.insert(pcm.end(), s, s + n);
+            }
+            av_frame_unref(m_frame);
+        }
+    }
+    return consumed;
 }

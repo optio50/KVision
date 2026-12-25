@@ -136,6 +136,8 @@ if(NOT MPV_FOUND)
     message(STATUS "libmpv was not found. YouTube in Watch TV is left out. Cameras are unaffected.")
 endif()
 pkg_check_modules(X11LIB REQUIRED IMPORTED_TARGET x11)
+# Hold to talk. When this is missing the tile is silenced, as before.
+pkg_check_modules(WEBRTC IMPORTED_TARGET webrtc-audio-processing)
 include_directories(${LIBAV_INCLUDE_DIRS})
 
 find_package(QT NAMES Qt5 COMPONENTS ${QT_LINK_DEPENDENCIES} QuickCompiler LinguistTools REQUIRED)
@@ -201,6 +203,7 @@ set(PROJ_FILES
     src/hikvisionvcaoverlay.cpp src/hikvisionvcaoverlay.h
     src/hikvisiondownloader.cpp src/hikvisiondownloader.h
     src/hikvisiontalk.cpp src/hikvisiontalk.h src/talkaudio.h
+    src/talkecho.cpp src/talkecho.h
     src/talkaacencoder.cpp src/talkaacencoder.h
     src/hikvisionevents.cpp src/hikvisionevents.h src/ptzsnapshot.h src/picturerules.h
     src/otherscoreworker.cpp src/otherscoreworker.h src/otherscore.h
@@ -262,6 +265,12 @@ endforeach()
 target_link_libraries(kvision PRIVATE ${QMLAV_LINK_DEPENDENCIES} PkgConfig::X11LIB)
 if(MPV_FOUND)
     target_link_libraries(kvision PRIVATE PkgConfig::MPV)
+endif()
+if(WEBRTC_FOUND)
+    target_compile_definitions(kvision PRIVATE KVISION_HAVE_WEBRTC_APM)
+    target_link_libraries(kvision PRIVATE PkgConfig::WEBRTC)
+else()
+    message(STATUS "libwebrtc-audio-processing was not found. Talk will mute the tile.")
 endif()
 target_include_directories(kvision PRIVATE "${CMAKE_SOURCE_DIR}/src/hikvision_sdk/inc")
 target_link_directories(kvision PRIVATE "${CMAKE_SOURCE_DIR}/src/hikvision_sdk/lib")

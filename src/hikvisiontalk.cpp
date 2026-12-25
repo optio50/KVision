@@ -1,11 +1,17 @@
 #include "hikvisiontalk.h"
+
+#include "talkecho.h"
 #include "loginguard.h"
 #include "talkauth.h"
 
 #include <QAudioDeviceInfo>
 #include <QAudioFormat>
 #include <QAudioInput>
+#include <QAudioOutput>
 #include <QCoreApplication>
+#include <QByteArray>
+#include <QIODevice>
+#include <QMutex>
 #include <QDebug>
 #include <QFileInfo>
 #include <QPointer>
@@ -18,6 +24,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
 #include <limits.h>
 #include <unistd.h>
@@ -30,12 +37,51 @@ namespace {
 std::mutex g_cwdMutex;
 
 std::atomic<long> g_talkReturnedPackets{0};
+std::atomic<long> g_returnFlag1{0};
+std::atomic<long long> g_returnLastUs{0};
+std::atomic<long long> g_returnMaxGapUs{0};
 
-void CALLBACK talkReceiveCallback(LONG, char *, DWORD, BYTE, void *)
+// Encoded voice from the camera. The callback only copies it. Playback is elsewhere.
+struct ReturnQueue {
+    std::mutex m;
+    std::deque<uint8_t> encoded;
+    bool open = false;
+    bool logged = false;
+};
+ReturnQueue g_return;
+
+void CALLBACK talkReceiveCallback(LONG, char *buf, DWORD size, BYTE flag, void *)
 {
-    // Audio coming back from the camera is not played; the normal live stream carries it.
-    // It is only counted, as proof that the camera really opened a talk session.
     ++g_talkReturnedPackets;
+    if (flag == 1)
+        ++g_returnFlag1;
+    // Flag 1 is the camera's microphone. Flag 0 is local audio and is not played.
+    if (!buf || size == 0 || size > 65536 || flag != 1)
+        return;
+    std::lock_guard<std::mutex> lock(g_return.m);
+    if (!g_return.open)
+        return;
+    if (!g_return.logged) {
+        g_return.logged = true;
+        qDebug() << "[Talk] First voice packet from the camera, bytes" << size;
+    }
+    const auto nowUs = std::chrono::duration_cast<std::chrono::microseconds>(
+                           std::chrono::steady_clock::now().time_since_epoch())
+                           .count();
+    const auto prevUs = g_returnLastUs.exchange(nowUs);
+    if (prevUs > 0) {
+        const auto gapUs = nowUs - prevUs;
+        auto cur = g_returnMaxGapUs.load();
+        while (gapUs > cur && !g_returnMaxGapUs.compare_exchange_weak(cur, gapUs)) {
+        }
+    }
+    g_return.encoded.insert(g_return.encoded.end(), reinterpret_cast<const uint8_t *>(buf),
+                            reinterpret_cast<const uint8_t *>(buf) + size);
+    const size_t cap = 65536;
+    if (g_return.encoded.size() > cap) {
+        g_return.encoded.erase(g_return.encoded.begin(),
+                               g_return.encoded.begin() + static_cast<long>(g_return.encoded.size() - cap));
+    }
 }
 
 // A 401, or a second challenge that was aborted, records the refusal. The
@@ -54,6 +100,134 @@ bool noteTalkRefusal(QNetworkReply *reply, const QString &ip, const QString &use
         qWarning() << "[Talk]" << ip << "refused the password. Not sending it again.";
     }
     return true;
+}
+
+// The speakers pull this. The screen thread only appends. A push timer that
+// writes a short piece at a time runs dry after a few seconds and each later
+// piece starts and stops on its own.
+class ReturnSource : public QIODevice
+{
+public:
+    explicit ReturnSource(HikvisionTalk *owner)
+        : QIODevice(owner)
+        , m_owner(owner)
+    {
+    }
+
+    void setPlayRate(int rate) { m_rate = rate > 0 ? rate : 48000; }
+
+    void append(const int16_t *pcm, int n)
+    {
+        if (!pcm || n <= 0)
+            return;
+        std::lock_guard<std::mutex> lock(m_mu);
+        m_pcm.insert(m_pcm.end(), pcm, pcm + n);
+        const int cap = std::max(m_rate * 2, 8000); // about two seconds
+        if (static_cast<int>(m_pcm.size()) > cap) {
+            const int extra = static_cast<int>(m_pcm.size()) - cap;
+            m_pcm.erase(m_pcm.begin(), m_pcm.begin() + extra);
+        }
+    }
+
+    void clear()
+    {
+        std::lock_guard<std::mutex> lock(m_mu);
+        m_pcm.clear();
+        m_primed = false;
+        m_marked.store(false);
+    }
+
+protected:
+    qint64 readData(char *data, qint64 maxlen) override
+    {
+        const int want = static_cast<int>(maxlen / 2);
+        if (want <= 0 || !data)
+            return 0;
+        std::vector<int16_t> out(static_cast<size_t>(want), 0);
+        int got = 0;
+        int peak = 0;
+        {
+            std::lock_guard<std::mutex> lock(m_mu);
+            // The speaker pulls this queue empty and keeps only its own buffer.
+            // That buffer has to be full of real audio before the first sample
+            // is handed over, or a late packet is written in as silence.
+            const int prime = std::max(1, m_rate * 6 / 10); // about 600 ms
+            if (!m_primed && static_cast<int>(m_pcm.size()) >= prime)
+                m_primed = true;
+            if (m_primed && !m_pcm.empty()) {
+                got = std::min(want, static_cast<int>(m_pcm.size()));
+                for (int i = 0; i < got; ++i) {
+                    out[static_cast<size_t>(i)] = m_pcm[static_cast<size_t>(i)];
+                    peak = std::max(peak, std::abs(static_cast<int>(m_pcm[static_cast<size_t>(i)])));
+                }
+                m_pcm.erase(m_pcm.begin(), m_pcm.begin() + got);
+            }
+        }
+        // Nothing ready: return nothing. Writing silence here cuts a word,
+        // because the speaker plays that silence in place of the late packet.
+        if (got <= 0)
+            return 0;
+        std::memcpy(data, out.data(), static_cast<size_t>(got) * 2);
+        TalkEcho::pushRender(reinterpret_cast<const char *>(out.data()), got * 2, m_rate, 1, 16, 1);
+        if (peak >= 500 && !m_marked.exchange(true))
+            QMetaObject::invokeMethod(m_owner, "markHearing", Qt::QueuedConnection);
+        return static_cast<qint64>(got) * 2;
+    }
+
+    qint64 writeData(const char *, qint64) override { return 0; }
+
+    qint64 bytesAvailable() const override
+    {
+        std::lock_guard<std::mutex> lock(m_mu);
+        if (!m_primed)
+            return QIODevice::bytesAvailable();
+        return static_cast<qint64>(m_pcm.size()) * 2 + QIODevice::bytesAvailable();
+    }
+
+private:
+    HikvisionTalk *m_owner = nullptr;
+    mutable std::mutex m_mu;
+    std::vector<int16_t> m_pcm;
+    int m_rate = 48000;
+    bool m_primed = false;
+    std::atomic<bool> m_marked{false};
+};
+
+// Expand camera samples to the speaker rate without drifting. Each output
+// sample lands on the exact input position outIndex * inRate / outRate.
+void resampleToPlay(std::vector<int16_t> &hold, int64_t &in0, int64_t &outN,
+                    int inRate, int outRate, const int16_t *in, int n, std::vector<int16_t> &dst)
+{
+    if (!in || n <= 0 || inRate <= 0 || outRate <= 0)
+        return;
+    if (inRate == outRate) {
+        dst.insert(dst.end(), in, in + n);
+        return;
+    }
+    hold.insert(hold.end(), in, in + n);
+    while (hold.size() >= 2) {
+        const int64_t num = outN * static_cast<int64_t>(inRate);
+        const int64_t idx = num / outRate - in0;
+        const int64_t frac = num % outRate;
+        if (idx < 0) {
+            ++outN;
+            continue;
+        }
+        if (idx + 1 >= static_cast<int64_t>(hold.size()))
+            break;
+        int64_t sample = (static_cast<int64_t>(hold[static_cast<size_t>(idx)]) * (outRate - frac)
+                          + static_cast<int64_t>(hold[static_cast<size_t>(idx + 1)]) * frac)
+                         / outRate;
+        sample = std::max<int64_t>(-32768, std::min<int64_t>(32767, sample));
+        dst.push_back(static_cast<int16_t>(sample));
+        ++outN;
+    }
+    const int64_t dropTo = (outN * static_cast<int64_t>(inRate)) / outRate - in0;
+    if (dropTo > 1 && dropTo < static_cast<int64_t>(hold.size())) {
+        const auto drop = static_cast<size_t>(dropTo - 1);
+        hold.erase(hold.begin(), hold.begin() + static_cast<long>(drop));
+        in0 += static_cast<int64_t>(drop);
+    }
 }
 
 } // namespace
@@ -94,11 +268,15 @@ HikvisionTalk::HikvisionTalk(SessionProvider provider, QObject *parent)
         if (m_active)
             endSession(tr("Talk stopped after 90 seconds."));
     });
+    m_returnTimer.setInterval(10);
+    connect(&m_returnTimer, &QTimer::timeout, this, &HikvisionTalk::drainReturn);
 }
 
 HikvisionTalk::~HikvisionTalk()
 {
+    stopReturnPlayer();
     releaseCapture();
+    TalkEcho::stop();
     if (m_job) {
         m_job->stop = true;
         m_job->cv.notify_all();
@@ -182,6 +360,15 @@ bool HikvisionTalk::start(const QString &key, const QString &ip, int port, const
     m_inputRate = fmt.sampleRate();
     m_gain = std::max(0.1, std::min(8.0, gain));
     m_boostDb = boostDb;
+    m_prelive.clear();
+    m_prelivePeak = 0.0f;
+    m_micPeakMax = 0.0f;
+    m_sentPeakMax = 0.0f;
+    const bool echo = TalkEcho::start(m_inputRate);
+    if (echo != m_echoReady) {
+        m_echoReady = echo;
+        emit echoReadyChanged();
+    }
     configureAudioChain(FormatUlaw, 8000); // until the camera tells us what it wants
 
     m_input = new QAudioInput(device, fmt, this);
@@ -190,6 +377,11 @@ bool HikvisionTalk::start(const QString &key, const QString &ip, int port, const
     if (!m_io || m_input->error() != QAudio::NoError) {
         qWarning() << "[Talk] Could not open the microphone" << (m_input ? m_input->error() : -1);
         releaseCapture();
+        TalkEcho::stop();
+        if (m_echoReady) {
+            m_echoReady = false;
+            emit echoReadyChanged();
+        }
         emit finished(key, tr("Could not open the microphone."));
         return false;
     }
@@ -229,6 +421,7 @@ void HikvisionTalk::endSession(const QString &message)
 {
     if (!m_active)
         return;
+    stopReturnPlayer();
     const QString key = m_activeKey;
     m_connectTimeout.stop();
     m_maxDuration.stop();
@@ -241,6 +434,16 @@ void HikvisionTalk::endSession(const QString &message)
     m_live = false;
     m_activeKey.clear();
     m_level = 0.0;
+    m_prelive.clear();
+    qDebug() << "[Talk] Microphone peak" << m_micPeakMax << "loudest sent" << m_sentPeakMax;
+    m_prelivePeak = 0.0f;
+    m_micPeakMax = 0.0f;
+    m_sentPeakMax = 0.0f;
+    TalkEcho::stop();
+    if (m_echoReady) {
+        m_echoReady = false;
+        emit echoReadyChanged();
+    }
     emit activeChanged();
     emit liveChanged();
     emit levelChanged();
@@ -270,6 +473,8 @@ bool HikvisionTalk::configureAudioChain(int format, int outRate)
         frameMs = std::max(1, m_aac->frameSize() * 1000 / outRate);
     }
     m_maxQueued = static_cast<size_t>(std::max(8, 1000 / frameMs)); // about one second at most
+    if (m_job)
+        m_job->paceMs = frameMs;
     return true;
 }
 
@@ -286,38 +491,48 @@ void HikvisionTalk::releaseCapture()
     m_pending.clear();
 }
 
-void HikvisionTalk::onAudioReady()
+void HikvisionTalk::rememberSpeech(const float *samples, int count)
 {
-    if (!m_io || !m_active)
+    if (!samples || count <= 0 || m_inputRate <= 0)
         return;
-    const QByteArray raw = m_io->readAll();
-    const int count = raw.size() / 2;
-    if (count <= 0)
+    m_prelive.insert(m_prelive.end(), samples, samples + count);
+    const size_t cap = static_cast<size_t>(m_inputRate); // about one second
+    if (m_prelive.size() > cap)
+        m_prelive.erase(m_prelive.begin(), m_prelive.begin() + static_cast<long>(m_prelive.size() - cap));
+}
+
+void HikvisionTalk::queueVoice(const float *samples, int count, float micPeak)
+{
+    if (!m_job || !samples || count <= 0)
         return;
 
-    std::vector<float> in(static_cast<size_t>(count));
-    const int16_t *src = reinterpret_cast<const int16_t *>(raw.constData());
-    for (int i = 0; i < count; ++i)
-        in[static_cast<size_t>(i)] = src[i] / 32768.0f;
+    // A quiet microphone is not sent. Some cameras close their own microphone
+    // while anything is arriving, so a hold with nobody speaking would come back silent.
+    // micPeak is the microphone before echo cancellation and before the level
+    // boost. Room noise here peaks near 0.004, so 0.01 keeps a normal voice.
+    const float speakPeak = 0.01f;
+    if (micPeak < speakPeak) {
+        m_level *= 0.8;
+        if (++m_levelTicks >= 3) {
+            m_levelTicks = 0;
+            emit levelChanged();
+        }
+        return;
+    }
 
     std::vector<float> out;
     out.reserve(static_cast<size_t>(count) * static_cast<size_t>(m_outRate) / static_cast<size_t>(m_inputRate) + 2);
-    m_resampler.process(in.data(), count, out);
+    m_resampler.process(samples, count, out);
     if (out.empty())
         return;
 
     const float peak = m_processor.process(out.data(), static_cast<int>(out.size()));
-
-    // Smooth level for the on-screen meter, about 10 updates per second.
+    m_sentPeakMax = std::max(m_sentPeakMax, peak);
     m_level = std::max(static_cast<double>(peak), m_level * 0.8);
     if (++m_levelTicks >= 3) {
         m_levelTicks = 0;
         emit levelChanged();
     }
-
-    // Until the camera has accepted the session, audio is dropped so nothing is delayed.
-    if (!m_live || !m_job)
-        return;
 
     if (m_format == FormatAac) {
         if (!m_aac)
@@ -364,6 +579,198 @@ void HikvisionTalk::onAudioReady()
     m_job->cv.notify_one();
 }
 
+void HikvisionTalk::onAudioReady()
+{
+    if (!m_io || !m_active)
+        return;
+    const QByteArray raw = m_io->readAll();
+    const int count = raw.size() / 2;
+    if (count <= 0)
+        return;
+    std::vector<float> in(static_cast<size_t>(count));
+    const int16_t *src = reinterpret_cast<const int16_t *>(raw.constData());
+    float rawPeak = 0.0f;
+    for (int i = 0; i < count; ++i) {
+        in[static_cast<size_t>(i)] = src[i] / 32768.0f;
+        rawPeak = std::max(rawPeak, std::fabs(in[static_cast<size_t>(i)]));
+    }
+    m_micPeakMax = std::max(m_micPeakMax, rawPeak);
+    std::vector<float> cleaned;
+    const float *use = in.data();
+    int useCount = count;
+    if (m_echoReady) {
+        TalkEcho::processCapture(in.data(), count, m_inputRate, cleaned);
+        if (!cleaned.empty()) {
+            use = cleaned.data();
+            useCount = static_cast<int>(cleaned.size());
+        }
+    }
+    if (useCount <= 0)
+        return;
+    if (!m_live || !m_job) {
+        m_prelivePeak = std::max(m_prelivePeak, rawPeak);
+        float peak = 0.0f;
+        for (int i = 0; i < useCount; ++i)
+            peak = std::max(peak, std::fabs(use[i]));
+        m_level = std::max(static_cast<double>(peak), m_level * 0.8);
+        if (++m_levelTicks >= 3) {
+            m_levelTicks = 0;
+            emit levelChanged();
+        }
+        rememberSpeech(use, useCount);
+        return;
+    }
+    queueVoice(use, useCount, rawPeak);
+}
+
+void HikvisionTalk::startReturnPlayer()
+{
+    if (m_returnOut || !m_echoReady)
+        return;
+    if (m_format == FormatAac) {
+        m_aacDec = std::make_unique<TalkAacDecoder>();
+        if (!m_aacDec->open(m_outRate)) {
+            qWarning() << "[Talk] Could not decode the camera's AAC voice";
+            m_aacDec.reset();
+            return;
+        }
+    }
+
+    QAudioFormat fmt;
+    fmt.setChannelCount(1);
+    fmt.setSampleSize(16);
+    fmt.setCodec(QStringLiteral("audio/pcm"));
+    fmt.setByteOrder(QAudioFormat::LittleEndian);
+    fmt.setSampleType(QAudioFormat::SignedInt);
+    const QAudioDeviceInfo info = QAudioDeviceInfo::defaultOutputDevice();
+    int playRate = 48000;
+    fmt.setSampleRate(playRate);
+    if (info.isNull() || !info.isFormatSupported(fmt)) {
+        playRate = m_outRate;
+        fmt.setSampleRate(playRate);
+    }
+    if (info.isNull() || !info.isFormatSupported(fmt)) {
+        qWarning() << "[Talk] The speakers cannot play the camera's voice";
+        m_aacDec.reset();
+        return;
+    }
+    m_playRate = playRate;
+    auto *source = new ReturnSource(this);
+    source->setPlayRate(playRate);
+    source->open(QIODevice::ReadOnly);
+    m_returnIo = source;
+    m_returnOut = new QAudioOutput(info, fmt, this);
+    // About 600 ms. The speaker keeps only this much, and a late packet of
+    // about a third of a second was being written in as silence.
+    const int bufBytes = std::max(3200, playRate * 2 * 6 / 10);
+    m_returnOut->setBufferSize(bufBytes);
+    m_returnOut->start(source);
+    if (m_returnOut->error() != QAudio::NoError) {
+        qWarning() << "[Talk] Could not open the speakers for the camera's voice";
+        m_returnOut->stop();
+        delete m_returnOut;
+        m_returnOut = nullptr;
+        delete m_returnIo;
+        m_returnIo = nullptr;
+        m_aacDec.reset();
+        return;
+    }
+    m_returnPending.clear();
+    m_upHold.clear();
+    m_upIn0 = 0;
+    m_upOut = 0;
+    m_returnPeak = 0;
+    m_returnTimer.start();
+    qDebug() << "[Talk] Playing the camera's voice at" << playRate << "Hz"
+             << "buffer" << m_returnOut->bufferSize()
+             << "period" << m_returnOut->periodSize();
+}
+
+void HikvisionTalk::stopReturnPlayer()
+{
+    m_returnTimer.stop();
+    const bool wasPlaying = m_returnOut != nullptr;
+    if (m_returnOut) {
+        m_returnOut->stop();
+        delete m_returnOut;
+        m_returnOut = nullptr;
+    }
+    delete m_returnIo;
+    m_returnIo = nullptr;
+    m_aacDec.reset();
+    m_returnPending.clear();
+    m_upHold.clear();
+    m_upIn0 = 0;
+    m_upOut = 0;
+    if (wasPlaying)
+        qWarning() << "[Talk] Loudest sample from the camera was" << m_returnPeak;
+    {
+        std::lock_guard<std::mutex> lock(g_return.m);
+        g_return.open = false;
+        g_return.encoded.clear();
+    }
+    if (m_hearing) {
+        m_hearing = false;
+        emit hearingChanged();
+    }
+}
+
+void HikvisionTalk::markHearing()
+{
+    if (!m_active || m_hearing)
+        return;
+    m_hearing = true;
+    emit hearingChanged();
+}
+
+void HikvisionTalk::drainReturn()
+{
+    auto *source = static_cast<ReturnSource *>(m_returnIo);
+    if (!source || !m_returnOut)
+        return;
+    std::vector<uint8_t> take;
+    {
+        std::lock_guard<std::mutex> lock(g_return.m);
+        if (!g_return.encoded.empty()) {
+            take.assign(g_return.encoded.begin(), g_return.encoded.end());
+            g_return.encoded.clear();
+        }
+    }
+    if (!take.empty())
+        m_returnPending.insert(m_returnPending.end(), take.begin(), take.end());
+
+    std::vector<int16_t> decoded;
+    if (m_format == FormatAac) {
+        if (m_aacDec && !m_returnPending.empty()) {
+            const int used = m_aacDec->decode(m_returnPending.data(), static_cast<int>(m_returnPending.size()), decoded);
+            if (used > 0)
+                m_returnPending.erase(m_returnPending.begin(), m_returnPending.begin() + used);
+        }
+    } else {
+        const auto decode = m_format == FormatAlaw ? TalkAudio::alawToLinear : TalkAudio::ulawToLinear;
+        size_t off = 0;
+        while (m_returnPending.size() - off >= 160 && decoded.size() < static_cast<size_t>(std::max(1, m_outRate))) {
+            for (int i = 0; i < 160; ++i)
+                decoded.push_back(decode(m_returnPending[off + static_cast<size_t>(i)]));
+            off += 160;
+        }
+        if (off > 0)
+            m_returnPending.erase(m_returnPending.begin(), m_returnPending.begin() + static_cast<long>(off));
+    }
+    for (int16_t sample : decoded)
+        m_returnPeak = std::max(m_returnPeak, std::abs(static_cast<int>(sample)));
+    if (m_returnPending.size() > 65536) {
+        m_returnPending.erase(m_returnPending.begin(),
+                              m_returnPending.begin() + static_cast<long>(m_returnPending.size() - 65536));
+    }
+    if (decoded.empty())
+        return;
+    std::vector<int16_t> play;
+    resampleToPlay(m_upHold, m_upIn0, m_upOut, m_outRate, m_playRate, decoded.data(),
+                   static_cast<int>(decoded.size()), play);
+    source->append(play.data(), static_cast<int>(play.size()));
+}
+
 void HikvisionTalk::onWorkerLive(const std::shared_ptr<Job> &job, int format, int outRate)
 {
     if (!m_active || job != m_job || m_live)
@@ -372,9 +779,16 @@ void HikvisionTalk::onWorkerLive(const std::shared_ptr<Job> &job, int format, in
         endSession(tr("KVision could not start the audio encoder this camera needs."));
         return;
     }
+    if (!m_prelive.empty()) {
+        queueVoice(m_prelive.data(), static_cast<int>(m_prelive.size()), m_prelivePeak);
+        m_prelive.clear();
+        m_prelivePeak = 0.0f;
+    }
     m_connectTimeout.stop();
     m_live = true;
     emit liveChanged();
+    if (m_echoReady)
+        startReturnPlayer();
 }
 
 void HikvisionTalk::onWorkerFailed(const std::shared_ptr<Job> &job, const QString &message)
@@ -473,9 +887,24 @@ void HikvisionTalk::workerMain(std::shared_ptr<Job> job)
                  : tr("The camera did not accept the talk request (error %1).").arg(err));
         return;
     }
+    g_talkReturnedPackets = 0;
+    g_returnFlag1 = 0;
+    g_returnLastUs = 0;
+    g_returnMaxGapUs = 0;
+    {
+        std::lock_guard<std::mutex> lock(g_return.m);
+        g_return.encoded.clear();
+        g_return.logged = false;
+        g_return.open = true;
+    }
 
     if (job->stop) {
         NET_DVR_StopVoiceCom(handle);
+        {
+            std::lock_guard<std::mutex> lock(g_return.m);
+            g_return.open = false;
+            g_return.encoded.clear();
+        }
         job->done = true;
         return;
     }
@@ -484,36 +913,64 @@ void HikvisionTalk::workerMain(std::shared_ptr<Job> job)
     std::vector<uint8_t> frame;
     int failedSends = 0;
     long framesSent = 0, framesFailed = 0;
-    g_talkReturnedPackets = 0;
-    while (true) {
+    // One real packet at a time, on the camera's own clock. The wait includes the time
+    // already spent sending, so the stream does not run slow and start skipping. Nothing
+    // is sent while the microphone is quiet: a filler packet keeps some cameras from
+    // opening their own microphone. A late packet does not dump the queue in a burst.
+    auto nextSend = std::chrono::steady_clock::now();
+    while (!job->stop) {
+        bool have = false;
         {
-            std::unique_lock<std::mutex> lock(job->m);
-            job->cv.wait_for(lock, std::chrono::milliseconds(200),
-                             [&] { return job->stop || !job->frames.empty(); });
-            if (job->stop)
-                break;
-            if (job->frames.empty())
-                continue;
-            frame = std::move(job->frames.front());
-            job->frames.pop_front();
-        }
-        if (!NET_DVR_VoiceComSendData(handle, reinterpret_cast<char *>(frame.data()),
-                                      static_cast<DWORD>(frame.size()))) {
-            ++framesFailed;
-            if (++failedSends > 25) {
-                qWarning() << "[Talk] Sending audio failed repeatedly, SDK error" << NET_DVR_GetLastError();
-                NET_DVR_StopVoiceCom(handle);
-                fail(tr("Sending audio to the camera failed."));
-                return;
+            std::lock_guard<std::mutex> lock(job->m);
+            if (!job->frames.empty()) {
+                frame = std::move(job->frames.front());
+                job->frames.pop_front();
+                have = true;
             }
-        } else {
-            failedSends = 0;
-            ++framesSent;
         }
+        if (!have) {
+            std::unique_lock<std::mutex> lock(job->m);
+            job->cv.wait(lock, [&] { return job->stop.load() || !job->frames.empty(); });
+            continue;
+        }
+        if (!frame.empty()) {
+            if (!NET_DVR_VoiceComSendData(handle, reinterpret_cast<char *>(frame.data()),
+                                          static_cast<DWORD>(frame.size()))) {
+                ++framesFailed;
+                if (++failedSends > 25) {
+                    qWarning() << "[Talk] Sending audio failed repeatedly, SDK error" << NET_DVR_GetLastError();
+                    NET_DVR_StopVoiceCom(handle);
+                    {
+                        std::lock_guard<std::mutex> lock(g_return.m);
+                        g_return.open = false;
+                        g_return.encoded.clear();
+                    }
+                    fail(tr("Sending audio to the camera failed."));
+                    return;
+                }
+            } else {
+                failedSends = 0;
+                ++framesSent;
+            }
+        }
+        const int pace = std::max(10, job->paceMs.load());
+        nextSend += std::chrono::milliseconds(pace);
+        const auto now = std::chrono::steady_clock::now();
+        if (nextSend < now)
+            nextSend = now;
+        std::unique_lock<std::mutex> lock(job->m);
+        job->cv.wait_until(lock, nextSend, [&] { return job->stop.load(); });
     }
     qDebug() << "[Talk] Sent" << framesSent << "audio frames to" << job->ip << "(" << framesFailed
-             << "failed); the camera returned" << g_talkReturnedPackets.load() << "audio packets";
+             << "failed); the camera returned" << g_talkReturnedPackets.load() << "audio packets,"
+             << g_returnFlag1.load() << "of them from the camera. Longest gap"
+             << (g_returnMaxGapUs.load() / 1000) << "ms";
     NET_DVR_StopVoiceCom(handle);
+    {
+        std::lock_guard<std::mutex> lock(g_return.m);
+        g_return.open = false;
+        g_return.encoded.clear();
+    }
     job->done = true;
 }
 
