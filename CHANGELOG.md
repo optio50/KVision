@@ -33,6 +33,7 @@ All notable changes to this project will be documented in this file.
 * **The installer installs the Python virtual environment.** A computer that has Python but not the python3-venv package can create natural language picture search. A half-made folder from a failed attempt is replaced.
 
 ### Changed
+* **The settings gear has coarser teeth.** The toolbar settings button is a filled gear with broad teeth and a round hole.
 * **A very small target is scored on a wider piece of the picture.** The detector is not given that tiny rectangle. The piece is more of the original picture around the box. If that piece stays Other, the whole picture is scored. A box that is already large enough still uses the camera's rectangle plus 8 pixels. A picture with no box is still the whole picture.
 * **Hold to talk plays the other person while the button is held.** Their voice comes back on the talk channel and is played here. The picture goes quiet while that voice is playing, so the two do not stack. Echo cancellation keeps that sound out of the microphone.
 * **Hold to talk sends at the camera's pace.** Each packet waits its own frame, about 20 ms for G.711. A quiet microphone sends nothing, so the camera can keep its own microphone open. The saved second from the button press plays out at that same pace. The tile's sound is no longer held up by the echo work.
