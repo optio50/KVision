@@ -13,11 +13,18 @@
 # KVision still installs and says so. Cameras are unaffected.
 # An NVIDIA card is only reported. The proprietary driver and nvidia-vaapi-driver
 # are not installed. Intel and AMD need nothing from this check.
-# After KVision is installed, Upscayl and the Immich picture service are
-# offered when they are missing. Answering yes installs them. A no, a run
-# that cannot ask, or a failed install prints the manual steps. Cameras
-# still install. The graphics driver is not installed.
-# When the picture service is installed, the installer reads the published
+# After KVision is installed, Upscayl, the natural language picture search, and the
+# "Other" picture detector are offered when they are missing. The detector is
+# offered so pictures are not left labeled "Other". Answering yes installs the
+# missing ones. A no, a run that cannot ask, or a failed install prints the
+# manual steps. Cameras still install. The graphics driver is not installed.
+# Settings updates each installed tool on its own. A missing tool stays missing
+# until Settings installs that one tool. An update does not install a missing tool.
+# Natural language picture search and the detector need python3-venv. On Debian, Python can
+# be installed while that package is not, and a failed attempt leaves a half-made
+# folder. The installer installs the package, or prints the command when it
+# cannot ask for a password, and removes a half-made folder.
+# When natural language picture search is installed, the installer reads the published
 # English model test and asks which model to download. Enter takes the
 # recommended model. The name is kept on a later update. At the end it says
 # to index the saved pictures from Settings, Detection, Picture tools.
@@ -37,21 +44,25 @@ NO_YOUTUBE=0
 YOUTUBE_PLAYER_NOTE=
 # Printed again at the end when an NVIDIA card has no VA-API package.
 NVIDIA_VAAPI_NOTE=
-# Printed again at the end when Upscayl or the picture service was left out.
+# Printed again at the end when Upscayl, natural language picture search, or the detector was left out.
 UPSCAYL_NOTE=
 IMMICH_NOTE=
+OTHER_NOTE=
 # Printed at the end when a picture model was chosen.
 PICTURE_MODEL_NOTE=
 PICTURE_INDEX_NOTE=
 # Built-in model when the published test cannot be read.
 PICTURE_MODEL_FALLBACK=ViT-B-16-SigLIP2__webli
 PICTURE_MODEL_PAGE=https://docs.immich.app/features/searching/
-# The picture service KVision was tried with. The CPU extra avoids a graphics build.
+# Natural language picture search KVision was tried with. The CPU extra avoids a graphics build.
 IMMICH_ML_REV=a88c60d46e8140536407656fd89468d0e66c9266
 IMMICH_MODEL_REV=0de5234e6cc35ebc24edf6251e151df784559cb9
 UPSCAYL_HOME=$HOME/.local/share/kvision/upscayl
 IMMICH_HOME=$HOME/.local/share/kvision/immich-ml
 IMMICH_VENV=$IMMICH_HOME/venv
+OTHER_HOME=$HOME/.local/share/kvision/other-score
+OTHER_VENV=$OTHER_HOME/venv
+OTHER_MODEL=MDV6-yolov10-c
 PICTURE_UNIT=$HOME/.config/systemd/user/kvision-picture.service
 
 PACKAGES=(
@@ -433,7 +444,8 @@ EOF
 
 immich_manual() {
     cat <<EOF
-Install Python 3 and the python3-venv package from your distribution. If a previous attempt stopped halfway, delete the half-made folder first with rm -rf ~/.local/share/kvision/immich-ml. Then run:
+Install Python 3 and the python3-venv package from your distribution. Debian also asks for the matching python3.X-venv package, and installing python3-venv pulls that in. If the installer cannot ask for your password, run: sudo apt install python3-venv
+Then press Install again. The installer removes a half-made folder. If one is still there, delete it with rm -rf ~/.local/share/kvision/immich-ml. Then run:
 
     python3 -m venv ~/.local/share/kvision/immich-ml/venv
     ~/.local/share/kvision/immich-ml/venv/bin/python -m pip install --upgrade pip
@@ -460,6 +472,181 @@ remember_immich() {
 
 $(immich_manual)"
     printf '\n%s\n' "$IMMICH_NOTE"
+}
+
+# KVISION_OTHER_SCORE is for the installer test. A normal run looks for the program and the model marker.
+other_score_ready() {
+    case "${KVISION_OTHER_SCORE:-}" in
+        ready) return 0 ;;
+        missing) return 1 ;;
+    esac
+    [ -x "$OTHER_VENV/bin/python" ] || return 1
+    [ -f "$OTHER_HOME/ready" ] || return 1
+}
+
+other_manual() {
+    cat <<EOF
+Install Python 3 and the python3-venv package from your distribution. Debian also asks for the matching python3.X-venv package, and installing python3-venv pulls that in. If the installer cannot ask for your password, run: sudo apt install python3-venv
+Then press Install again. The installer removes a half-made folder. If one is still there, delete it with rm -rf ~/.local/share/kvision/other-score. Then run:
+
+    python3 -m venv ~/.local/share/kvision/other-score/venv
+    ~/.local/share/kvision/other-score/venv/bin/python -m pip install sparrow-engine
+
+Use that CPU package. Do not install sparrow-engine-gpu. Set SPARROW_ENGINE_DEVICE to cpu and SPARROW_ENGINE_MODEL_DIR to ~/.local/share/kvision/other-score/models, then download the model ${OTHER_MODEL} with that Python. Install it to keep pictures from being labeled "Other". Cameras are unaffected.
+EOF
+}
+
+remember_other() {
+    OTHER_NOTE="$1
+
+$(other_manual)"
+    printf '\n%s\n' "$OTHER_NOTE"
+}
+
+# True when this environment's Python can run pip. A half-made folder has python and no pip.
+python_venv_has_pip() {
+    local py=$1/bin/python
+    [ -x "$py" ] || return 1
+    if command -v timeout >/dev/null 2>&1; then
+        timeout 15 "$py" -m pip --version >/dev/null 2>&1
+    else
+        "$py" -m pip --version >/dev/null 2>&1
+    fi
+}
+
+# Only natural language picture search and the detector. Nowhere else is removed.
+python_venv_dest_ok() {
+    case "$1" in
+        */kvision/immich-ml/venv|*/kvision/other-score/venv) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
+remove_half_made_venv() {
+    python_venv_dest_ok "$1" || return 1
+    if [ -d "$1" ]; then
+        echo "A previous attempt left a half-made Python environment. It was removed."
+        rm -rf "$1"
+    fi
+}
+
+# On Debian, import venv succeeds while python3-venv is missing. python3 -m venv
+# then prints "apt install python3.X-venv" and leaves a half-made folder.
+# A terminal install can ask for the password. Settings cannot, so it prints the command.
+install_python3_venv_package() {
+    local verpkg
+    verpkg=$(python3 -c 'import sys; print("python%d.%d-venv" % sys.version_info[:2])' 2>/dev/null || true)
+    echo "The Python virtual environment is not installed."
+    echo "The python3-venv package is needed. Without it, this extra cannot be installed."
+    if [ -n "$verpkg" ]; then
+        echo "This Python asks for the $verpkg package. Installing python3-venv installs it."
+    fi
+    if ! command -v sudo >/dev/null 2>&1 || ! command -v apt-get >/dev/null 2>&1; then
+        echo "From a terminal run: sudo apt install python3-venv"
+        return 1
+    fi
+    local pkgs=(python3-venv)
+    if [ -n "$verpkg" ] && [ "$verpkg" != "python3-venv" ]; then
+        pkgs+=("$verpkg")
+    fi
+    if [ ! -t 0 ]; then
+        if ! DEBIAN_FRONTEND=noninteractive sudo -n true; then
+            echo "This install cannot ask for your password."
+            echo "From a terminal run: sudo apt install python3-venv"
+            echo "Then press Install again."
+            return 1
+        fi
+    fi
+    echo "Installing the python3-venv package."
+    if [ -t 0 ]; then
+        DEBIAN_FRONTEND=noninteractive sudo apt-get update || { echo "The package list could not be updated."; return 1; }
+        DEBIAN_FRONTEND=noninteractive sudo apt-get install -y "${pkgs[@]}" || { echo "The python3-venv package did not install."; return 1; }
+    else
+        DEBIAN_FRONTEND=noninteractive sudo -n apt-get update || { echo "The package list could not be updated."; return 1; }
+        DEBIAN_FRONTEND=noninteractive sudo -n apt-get install -y "${pkgs[@]}" || { echo "The python3-venv package did not install."; return 1; }
+    fi
+    return 0
+}
+
+# Creates $1 so its Python can run pip. A working environment is left in place.
+# A half-made folder is removed. If the package is still missing, no folder is created.
+ensure_python_venv() {
+    local dest=$1
+    python_venv_dest_ok "$dest" || { echo "Refusing to replace this Python environment."; return 1; }
+    if python_venv_has_pip "$dest"; then
+        return 0
+    fi
+    if [ -d "$dest" ]; then
+        remove_half_made_venv "$dest" || return 1
+    fi
+    if ! python3 -c 'import ensurepip' >/dev/null 2>&1; then
+        install_python3_venv_package || return 1
+        if ! python3 -c 'import ensurepip' >/dev/null 2>&1; then
+            echo "The python3-venv package is still missing, so the environment was not created."
+            return 1
+        fi
+    fi
+    mkdir -p "$(dirname -- "$dest")" || return 1
+    if ! python3 -m venv --clear "$dest"; then
+        rm -rf "$dest"
+        echo "The Python environment was not created. The half-made folder was removed."
+        return 1
+    fi
+    if ! python_venv_has_pip "$dest"; then
+        rm -rf "$dest"
+        echo "The Python environment was not created. The half-made folder was removed."
+        return 1
+    fi
+    return 0
+}
+
+# The CPU detector. A graphics package is refused. A failure does not stop the camera install.
+install_other_score() {
+    local py force=0
+    if [ "${KVISION_OTHER_FORCE:-}" = 1 ]; then
+        force=1
+    fi
+    if ! command -v python3 >/dev/null 2>&1; then
+        echo "Python 3 is needed for the \"Other\" picture detector."
+        return 1
+    fi
+    if ! python3 -c 'import sys; raise SystemExit(0 if sys.version_info[0] >= 3 else 1)' >/dev/null 2>&1; then
+        echo "Python 3 is needed for the \"Other\" picture detector."
+        return 1
+    fi
+    if ! ensure_python_venv "$OTHER_VENV"; then
+        return 1
+    fi
+    py=$OTHER_VENV/bin/python
+    "$py" -m pip install --upgrade pip || return 1
+    "$py" -m pip install --upgrade sparrow-engine || return 1
+    if "$py" -m pip show sparrow-engine-gpu >/dev/null 2>&1 \
+        || "$py" -m pip show onnxruntime-gpu >/dev/null 2>&1 \
+        || "$py" -m pip show onnxruntime-rocm >/dev/null 2>&1; then
+        echo "The \"Other\" picture detector picked a graphics build. That build is not used."
+        return 1
+    fi
+    if ! "$py" -m pip show sparrow-engine >/dev/null 2>&1; then
+        echo "The \"Other\" picture detector did not install."
+        return 1
+    fi
+    mkdir -p "$OTHER_HOME/models" || return 1
+    if ! SPARROW_ENGINE_DEVICE=cpu SPARROW_ENGINE_MODEL_DIR="$OTHER_HOME/models" \
+        "$py" - "$OTHER_HOME/models" "$OTHER_MODEL" "$force" <<'PY'
+import os
+import sys
+dest, model, force = sys.argv[1], sys.argv[2], sys.argv[3] == "1"
+os.environ["SPARROW_ENGINE_DEVICE"] = "cpu"
+os.environ["SPARROW_ENGINE_MODEL_DIR"] = dest
+import sparrow_engine as spe
+spe.download_model(model, dest=dest, force=force)
+PY
+    then
+        echo "The \"Other\" picture model did not download."
+        return 1
+    fi
+    printf '%s\n' "$OTHER_MODEL" > "$OTHER_HOME/ready"
+    return 0
 }
 
 confirm_picture_install() {
@@ -627,7 +814,7 @@ write_picture_unit() {
     mkdir -p "$(dirname -- "$PICTURE_UNIT")" || return 1
     cat > "$PICTURE_UNIT" <<EOF
 [Unit]
-Description=KVision picture search
+Description=KVision natural language picture search
 After=network-online.target
 
 [Service]
@@ -663,7 +850,7 @@ start_picture_service() {
             i=$((i + 1))
             sleep 1
         done
-        echo "The picture service was installed and did not answer on 127.0.0.1 port 3003."
+        echo "Natural language picture search was installed and did not answer on 127.0.0.1 port 3003."
         return 1
     fi
     mkdir -p "$IMMICH_HOME" || return 1
@@ -673,41 +860,31 @@ start_picture_service() {
     i=0
     while [ "$i" -lt 20 ]; do
         if immich_ready; then
-            echo "The picture service is running until this login ends."
+            echo "Natural language picture search is running until this login ends."
             return 0
         fi
         i=$((i + 1))
         sleep 1
     done
-    echo "The picture service did not answer on 127.0.0.1 port 3003."
+    echo "Natural language picture search did not answer on 127.0.0.1 port 3003."
     return 1
 }
 
 install_immich() {
     local py
     if ! command -v python3 >/dev/null 2>&1; then
-        echo "Python 3 is needed for the picture service."
+        echo "Python 3 is needed for natural language picture search."
         return 1
     fi
     if ! python3 -c 'import sys; raise SystemExit(0 if sys.version_info[0] >= 3 else 1)' >/dev/null 2>&1; then
-        echo "Python 3 is needed for the picture service."
+        echo "Python 3 is needed for natural language picture search."
         return 1
     fi
     if ! immich_code_ready; then
         # The venv module is present even when python3-venv is not. ensurepip
         # is the piece that package provides, and creating an environment fails
-        # without it.
-        if ! python3 -c 'import ensurepip' >/dev/null 2>&1; then
-            if ! command -v sudo >/dev/null 2>&1 || ! command -v apt-get >/dev/null 2>&1; then
-                echo "The python3-venv package is needed."
-                return 1
-            fi
-            echo "Installing the python3-venv package."
-            sudo apt-get install -y python3-venv || return 1
-        fi
-        mkdir -p "$IMMICH_HOME" || return 1
-        if ! python3 -m venv --clear "$IMMICH_VENV"; then
-            rm -rf "$IMMICH_VENV"
+        # without it and leaves a half-made folder.
+        if ! ensure_python_venv "$IMMICH_VENV"; then
             return 1
         fi
         py=$IMMICH_VENV/bin/python
@@ -715,7 +892,7 @@ install_immich() {
         "$py" -m pip install "immich-model @ git+https://github.com/immich-app/ml-models.git@${IMMICH_MODEL_REV}" || return 1
         "$py" -m pip install "immich-ml[cpu] @ git+https://github.com/immich-app/immich.git@${IMMICH_ML_REV}#subdirectory=machine-learning" || return 1
         if "$py" -m pip show onnxruntime-rocm >/dev/null 2>&1 || "$py" -m pip show onnxruntime-gpu >/dev/null 2>&1; then
-            echo "The picture service picked a graphics build. That build is not used."
+            echo "Natural language picture search picked a graphics build. That build is not used."
             rm -rf "$IMMICH_VENV"
             return 1
         fi
@@ -734,11 +911,11 @@ stop_picture_service() {
             systemctl --user disable --now kvision-picture.service >/dev/null 2>&1 || true
         fi
         rm -f "$PICTURE_UNIT"
-        echo "The picture service was stopped. Its files remain in $IMMICH_HOME."
+        echo "Natural language picture search was stopped. Its files remain in $IMMICH_HOME."
     fi
 }
 
-# Stops the picture service this installer started, then starts it again.
+# Stops natural language picture search this installer started, then starts it again.
 # A process that is not that service is left alone.
 restart_picture_service() {
     local restarted=0 pid exe
@@ -768,7 +945,7 @@ restart_picture_service() {
         i=$((i + 1))
         sleep 1
     done
-    echo "The picture service was updated and did not answer on 127.0.0.1 port 3003."
+    echo "Natural language picture search was updated and did not answer on 127.0.0.1 port 3003."
     return 1
 }
 
@@ -780,7 +957,7 @@ update_immich_cpu() {
     "$py" -m pip install --upgrade "immich-model @ git+https://github.com/immich-app/ml-models.git@${IMMICH_MODEL_REV}" || return 1
     "$py" -m pip install --upgrade "immich-ml[cpu] @ git+https://github.com/immich-app/immich.git@${IMMICH_ML_REV}#subdirectory=machine-learning" || return 1
     if "$py" -m pip show onnxruntime-rocm >/dev/null 2>&1 || "$py" -m pip show onnxruntime-gpu >/dev/null 2>&1; then
-        echo "The picture service picked a graphics build. That build is not used. The installed service was left as it was."
+        echo "Natural language picture search picked a graphics build. That build is not used. The installed copy was left as it was."
         return 1
     fi
     if ! "$py" -m pip show onnxruntime >/dev/null 2>&1; then
@@ -790,37 +967,106 @@ update_immich_cpu() {
     restart_picture_service
 }
 
-# Replaces an installed Upscayl with the latest Linux build, and reinstalls
-# the picture service when its files are already here. A missing tool stays missing.
-update_picture_tools() {
-    local any=0
-    if upscayl_bin_path >/dev/null 2>&1 || [ -x "$UPSCAYL_HOME/upscayl-bin" ]; then
-        any=1
-        echo "Updating Upscayl."
-        if KVISION_UPSCAYL_FORCE=1 install_upscayl; then
-            echo "Upscayl is updated."
-            if command -v upscayl-bin >/dev/null 2>&1; then
-                local found
-                found=$(command -v upscayl-bin)
-                if [ "$found" != "$UPSCAYL_HOME/upscayl-bin" ]; then
-                    echo "Saved the new Upscayl in $UPSCAYL_HOME. A copy earlier on the program path is still the one KVision runs."
-                fi
+# Replaces an installed Upscayl. A missing copy stays missing.
+update_upscayl() {
+    if ! upscayl_bin_path >/dev/null 2>&1 && [ ! -x "$UPSCAYL_HOME/upscayl-bin" ]; then
+        echo "Upscayl is not installed. Nothing was downloaded."
+        return 0
+    fi
+    echo "Updating Upscayl."
+    if KVISION_UPSCAYL_FORCE=1 install_upscayl; then
+        echo "Upscayl is updated."
+        if command -v upscayl-bin >/dev/null 2>&1; then
+            local found
+            found=$(command -v upscayl-bin)
+            if [ "$found" != "$UPSCAYL_HOME/upscayl-bin" ]; then
+                echo "Saved the new Upscayl in $UPSCAYL_HOME. A copy earlier on the program path is still the one KVision runs."
             fi
-        else
-            echo "Upscayl did not update."
         fi
+    else
+        echo "Upscayl did not update."
     fi
-    if [ -x "$IMMICH_VENV/bin/python" ]; then
-        any=1
-        echo "Updating the picture service."
-        if update_immich_cpu; then
-            echo "The picture service is updated."
-        else
-            echo "The picture service did not update."
+    return 0
+}
+
+# Reinstalls natural language picture search when its files are already here. A missing service stays missing.
+update_picture_service() {
+    if ! python_venv_has_pip "$IMMICH_VENV"; then
+        if [ -d "$IMMICH_VENV" ]; then
+            remove_half_made_venv "$IMMICH_VENV" || true
         fi
+        echo "Natural language picture search is not installed. Nothing was downloaded."
+        return 0
     fi
-    if [ "$any" -eq 0 ]; then
-        echo "Upscayl and the picture service are not installed. Nothing was downloaded."
+    echo "Updating natural language picture search."
+    if update_immich_cpu; then
+        echo "Natural language picture search is updated."
+    else
+        echo "Natural language picture search did not update."
+    fi
+    return 0
+}
+
+# Reinstalls the CPU detector when its program is already here. A missing detector stays missing.
+update_other_score() {
+    if ! python_venv_has_pip "$OTHER_VENV"; then
+        if [ -d "$OTHER_VENV" ]; then
+            remove_half_made_venv "$OTHER_VENV" || true
+        fi
+        echo "The \"Other\" picture detector is not installed. Nothing was downloaded."
+        return 0
+    fi
+    echo "Updating the \"Other\" picture detector."
+    if KVISION_OTHER_FORCE=1 install_other_score && other_score_ready; then
+        echo "The \"Other\" picture detector is updated."
+    else
+        echo "The \"Other\" picture detector did not update."
+    fi
+    return 0
+}
+
+# Installs one missing tool from Settings. An installed tool is left as it is.
+# A yes here does not install the other two.
+install_missing_upscayl() {
+    if upscayl_ready; then
+        echo "Upscayl is already installed."
+        return 0
+    fi
+    echo "Installing Upscayl."
+    if install_upscayl && upscayl_ready; then
+        echo "Upscayl is installed."
+    else
+        remember_upscayl "Upscayl did not install."
+    fi
+    return 0
+}
+
+install_missing_picture() {
+    if immich_ready; then
+        echo "Natural language picture search is already installed."
+        return 0
+    fi
+    echo "Installing natural language picture search."
+    if install_immich && immich_ready; then
+        echo "Natural language picture search is running."
+        offer_picture_model
+    else
+        remember_immich "The natural language picture search did not install."
+    fi
+    return 0
+}
+
+install_missing_other() {
+    if other_score_ready; then
+        echo "The \"Other\" picture detector is already installed."
+        return 0
+    fi
+    echo "Installing the \"Other\" picture detector."
+    echo "Install it to keep pictures from being labeled \"Other\". A picture the camera called \"Other\" is sorted into Human, Vehicle, or Animal when it can tell."
+    if install_other_score && other_score_ready; then
+        echo "The \"Other\" picture detector is installed."
+    else
+        remember_other "The \"Other\" picture detector did not install."
     fi
     return 0
 }
@@ -1142,9 +1388,9 @@ offer_picture_model() {
 
 # Runs after KVision itself is installed. A missing tool is offered, then
 # installed on a yes. Failure and a no both print the manual steps.
-# A picture model is chosen once the picture service is installed.
+# A picture model is chosen once natural language picture search is installed.
 offer_picture_tools() {
-    local need_up=0 need_im=0 why=""
+    local need_up=0 need_im=0 need_other=0 why=""
     if ! upscayl_ready; then
         need_up=1
         if upscayl_bin_path >/dev/null; then
@@ -1156,24 +1402,37 @@ offer_picture_tools() {
     if ! immich_ready; then
         need_im=1
     fi
-    if [ "$need_up" -eq 0 ] && [ "$need_im" -eq 0 ]; then
+    if ! other_score_ready; then
+        need_other=1
+    fi
+    if [ "$need_up" -eq 0 ] && [ "$need_im" -eq 0 ] && [ "$need_other" -eq 0 ]; then
         offer_picture_model
         return 0
     fi
     printf '\n\033[1;33mPicture tools\033[0m\n'
     printf 'KVision is installed. '
     if [ "$need_up" -eq 1 ] && [ "$need_im" -eq 1 ]; then
-        printf 'Upscayl and the Immich picture service are not installed, so Enhance and Smart search Find stay off.\n'
+        printf 'Upscayl and the natural language picture search are not installed, so Enhance and Smart search Find stay off.\n'
     elif [ "$need_up" -eq 1 ]; then
         printf 'Upscayl is not installed, so Enhance on a detection picture stays off.\n'
+    elif [ "$need_im" -eq 1 ]; then
+        printf 'The natural language picture search is not installed, so Smart search Find stays off.\n'
+    elif [ "$need_other" -eq 1 ]; then
+        printf 'The "Other" picture detector is not installed.\n'
     else
-        printf 'The Immich picture service is not installed, so Smart search Find stays off.\n'
+        printf '\n'
     fi
     if [ "$need_up" -eq 1 ]; then
         printf '%s\nDetection picture enhancement will not be available.\n' "$why"
     fi
     if [ "$need_im" -eq 1 ]; then
-        printf 'The Immich picture service is not running.\n'
+        printf 'The natural language picture search is not running.\n'
+    fi
+    if [ "$need_other" -eq 1 ]; then
+        if [ "$need_up" -eq 1 ] || [ "$need_im" -eq 1 ]; then
+            printf 'The "Other" picture detector is not installed.\n'
+        fi
+        printf 'Install it to keep pictures from being labeled "Other". A picture the camera called "Other" is sorted into Human, Vehicle, or Animal when it can tell.\n'
     fi
     printf 'Cameras are unaffected.\n'
     if confirm_picture_install; then
@@ -1186,11 +1445,19 @@ offer_picture_tools() {
             fi
         fi
         if [ "$need_im" -eq 1 ]; then
-            say "Installing the Immich picture service"
+            say "Installing the natural language picture search"
             if ! install_immich || ! immich_ready; then
-                remember_immich "The Immich picture service did not install."
+                remember_immich "The natural language picture search did not install."
             else
-                echo "The Immich picture service is running."
+                echo "The natural language picture search is running."
+            fi
+        fi
+        if [ "$need_other" -eq 1 ]; then
+            say "Installing the \"Other\" picture detector"
+            if ! install_other_score || ! other_score_ready; then
+                remember_other "The \"Other\" picture detector did not install."
+            else
+                echo "The \"Other\" picture detector is installed."
             fi
         fi
     else
@@ -1199,7 +1466,10 @@ offer_picture_tools() {
             remember_upscayl "Detection picture enhancement will not be available. $why"
         fi
         if [ "$need_im" -eq 1 ]; then
-            remember_immich "The Immich picture service is not running."
+            remember_immich "The natural language picture search is not running."
+        fi
+        if [ "$need_other" -eq 1 ]; then
+            remember_other "Install it to keep pictures from being labeled \"Other\"."
         fi
     fi
     if immich_ready; then
@@ -1236,6 +1506,10 @@ finish() {
     if [ -n "$IMMICH_NOTE" ]; then
         echo
         echo "$IMMICH_NOTE"
+    fi
+    if [ -n "$OTHER_NOTE" ]; then
+        echo
+        echo "$OTHER_NOTE"
     fi
     if [ -n "$PICTURE_MODEL_NOTE" ]; then
         echo
@@ -1311,8 +1585,28 @@ if [ "${KVISION_CHECK:-}" = "upscayl" ]; then
     offer_picture_tools
     exit 0
 fi
-if [ "${KVISION_CHECK:-}" = "update-tools" ]; then
-    update_picture_tools
+if [ "${KVISION_CHECK:-}" = "update-upscayl" ]; then
+    update_upscayl
+    exit 0
+fi
+if [ "${KVISION_CHECK:-}" = "update-picture" ]; then
+    update_picture_service
+    exit 0
+fi
+if [ "${KVISION_CHECK:-}" = "update-other" ]; then
+    update_other_score
+    exit 0
+fi
+if [ "${KVISION_CHECK:-}" = "install-upscayl" ]; then
+    install_missing_upscayl
+    exit 0
+fi
+if [ "${KVISION_CHECK:-}" = "install-picture" ]; then
+    install_missing_picture
+    exit 0
+fi
+if [ "${KVISION_CHECK:-}" = "install-other" ]; then
+    install_missing_other
     exit 0
 fi
 

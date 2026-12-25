@@ -203,6 +203,7 @@ set(PROJ_FILES
     src/hikvisiontalk.cpp src/hikvisiontalk.h src/talkaudio.h
     src/talkaacencoder.cpp src/talkaacencoder.h
     src/hikvisionevents.cpp src/hikvisionevents.h src/ptzsnapshot.h src/picturerules.h
+    src/otherscoreworker.cpp src/otherscoreworker.h src/otherscore.h
     src/pictureenhance.cpp src/pictureenhance.h
     src/cliprank.cpp src/cliprank.h
     src/pictureindex.cpp src/pictureindex.h src/picturepath.h
@@ -359,6 +360,7 @@ if(NOT ANDROID)
             src/tests/snapshotpicture_tests.cpp
             src/tests/detectionsound_tests.cpp
             src/tests/ptzhome_tests.cpp
+            src/tests/otherscore_tests.cpp
             src/ffmpeglog.cpp
         )
         target_compile_definitions(kvision_tests PRIVATE

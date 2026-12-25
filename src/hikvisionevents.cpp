@@ -1,5 +1,7 @@
 #include "hikvisionevents.h"
 #include "hikvisionbackup.h"
+#include "otherscore.h"
+#include "otherscoreworker.h"
 #include "picturepath.h"
 #include "ptzsnapshot.h"
 #include "eventstream.h"
@@ -130,6 +132,11 @@ HikvisionEvents::HikvisionEvents(QObject *parent)
     m_worker->moveToThread(m_thread);
     m_thread->start();
     m_net = new QNetworkAccessManager(this);
+    m_other = new OtherPictureScore(this);
+    connect(m_other, &OtherPictureScore::scoreReady, this, &HikvisionEvents::finishOtherScore);
+    m_otherTimer = new QTimer(this);
+    m_otherTimer->setInterval(1000);
+    connect(m_otherTimer, &QTimer::timeout, this, &HikvisionEvents::expireOtherHolds);
     // A follow writes its log line and then asks for the pictures. Closing the window used to exit while those
     // replies were still out, so the line stayed and the snapshots were never saved.
     connect(QCoreApplication::instance(), &QCoreApplication::aboutToQuit, this, [this]() { drainSnapshots(); });
@@ -153,9 +160,26 @@ HikvisionEvents::HikvisionEvents(QObject *parent)
 HikvisionEvents::~HikvisionEvents()
 {
     m_stopping.store(true);
+    m_otherClosed = true;
+    if (m_otherTimer)
+        m_otherTimer->stop();
     if (m_thread) {
         m_thread->quit();
         m_thread->wait();
+    }
+    QVector<OtherHold> left;
+    {
+        QMutexLocker lock(&m_otherMu);
+        left.swap(m_otherHolds);
+    }
+    for (OtherHold &hold : left) {
+        hold.target = QStringLiteral("other");
+        writeHold(hold);
+    }
+    if (m_other) {
+        disconnect(m_other, nullptr, this, nullptr);
+        delete m_other;
+        m_other = nullptr;
     }
     QCoreApplication::removePostedEvents(this);
     delete m_worker;
@@ -627,9 +651,16 @@ void HikvisionEvents::parseIncoming(const QString &ip, const QByteArray &chunk, 
                     c->pendingFace = false;
                 }
                 const QString t = alert.target.isEmpty() ? QStringLiteral("other") : alert.target;
-                logDetection(c, alert.target, alert.logKind, camTime, camChannel,
-                             completeZoneWhere(ip, camChannel, alert.logKind, eventWhere(body))); // the log keeps every labelled report
-                notePictureRect(c, body, camChannel, camTime, alert.logKind);
+                const QString where = completeZoneWhere(ip, camChannel, alert.logKind, eventWhere(body));
+                const bool holdScore = otherScoreHoldsLog(t, otherEventBringsPicture(body), m_other && m_other->installed());
+                if (holdScore) {
+                    notePictureRect(c, body, camChannel, camTime, alert.logKind);
+                    if (!beginOtherHold(c, t, alert.logKind, camTime, camChannel, where, QString(), false, 0))
+                        logDetection(c, alert.target, alert.logKind, camTime, camChannel, where);
+                } else {
+                    logDetection(c, alert.target, alert.logKind, camTime, camChannel, where);
+                    notePictureRect(c, body, camChannel, camTime, alert.logKind);
+                }
                 // The settings can switch kinds and targets off for the screen: no frame for those.
                 // A replayed report is still logged and its picture is still kept; it does not flash the tile.
                 if (alert.frame == EventAlert::Flash) {
@@ -1381,6 +1412,7 @@ void HikvisionEvents::savePicture(const QString &address, int lens, const QStrin
         QFile::remove(part);
         return;
     }
+    noteOtherPicture(address, lens, kind, secs, path);
     prunePictures(dirPath, pictureKey(address, lens));
 }
 
@@ -1865,70 +1897,246 @@ void HikvisionEvents::onZoneRules(QNetworkReply *reply)
         fetchZoneRules(ip);
 }
 
-void HikvisionEvents::logDetection(const Conn *c, const QString &target, const QString &kind, const QString &cameraTime, int eventChannel,
-                                   const QString &where, const QString &ruleKind)
+HikvisionEvents::OtherHold HikvisionEvents::makeHold(const Conn *c, const QString &target, const QString &kind,
+                                                     const QString &cameraTime, int eventChannel, const QString &where,
+                                                     bool trackingWindow, qint64 pictureSecs)
 {
-    const QString dir = logDirectory();
+    OtherHold hold;
+    hold.target = target;
+    hold.kind = kind;
+    hold.where = where;
+    hold.trackingWindow = trackingWindow;
     const QDateTime now = QDateTime::currentDateTime();
     QDateTime eventTime = QDateTime::fromString(cameraTime, Qt::ISODate);
-    QString late;
     if (eventTime.isValid()) {
         eventTime = eventTime.toLocalTime();
         if (reportIsLate(cameraTime))
-            late = QStringLiteral(", received ") + QLocale::c().toString(now, QStringLiteral("HH:mm:ss"));
+            hold.late = QStringLiteral(", received ") + QLocale::c().toString(now, QStringLiteral("HH:mm:ss"));
     } else {
         eventTime = now;
     }
-    const QString when = QLocale::c().toString(eventTime, QStringLiteral("dd MMM yyyy HH:mm:ss"));
-    // A replay of an event already past the cap is not written back in, and it does not ask another camera.
-    if (eventLogLineIsStale(when, now))
-        return;
-    const QString what = target.isEmpty() ? QStringLiteral("Object") : target.left(1).toUpper() + target.mid(1);
+    hold.when = QLocale::c().toString(eventTime, QStringLiteral("dd MMM yyyy HH:mm:ss"));
+    hold.stale = eventLogLineIsStale(hold.when, now);
+    if (!c)
+        return hold;
     // Where to play this back from. A standalone camera is its own recorder, and its report names the
     // channel; a camera behind a recorder reports channel 1 of itself, so the tile's channel is used.
-    QString recorder;
     if (!c->recIp.isEmpty()) {
         const int ch = ((c->recIp == c->ip || c->recorderMode) && eventChannel > 0) ? eventChannel : c->recChannel;
         if (ch > 0)
-            recorder = QStringLiteral(", recorder ") + c->recIp + QStringLiteral(" ch ") + QString::number(ch);
+            hold.recorder = QStringLiteral(", recorder ") + c->recIp + QStringLiteral(" ch ") + QString::number(ch);
     }
-    QString name = c->name.isEmpty() ? c->ip : c->name;
-    QString address = c->ip;
+    hold.name = c->name.isEmpty() ? c->ip : c->name;
+    hold.address = c->ip;
     if (!c->recorderMode) {
-        // A camera with several lenses reports each lens as its own channel on the one stream.
         const auto lens = c->lens.constFind(eventChannel);
         if (lens != c->lens.constEnd()) {
             if (!lens->name.isEmpty())
-                name = lens->name;
+                hold.name = lens->name;
             if (lens->channel > 0 && !c->recIp.isEmpty())
-                recorder = QStringLiteral(", recorder ") + c->recIp + QStringLiteral(" ch ") + QString::number(lens->channel);
+                hold.recorder = QStringLiteral(", recorder ") + c->recIp + QStringLiteral(" ch ") + QString::number(lens->channel);
         }
     }
     if (c->recorderMode) {
-        // One connection serves every camera behind the recorder, so the report's channel says which one.
         const auto it = c->chanInfo.constFind(eventChannel);
-        name = (it != c->chanInfo.constEnd() && !it->name.isEmpty()) ? it->name : QStringLiteral("%1 Ch. %2").arg(c->ip).arg(eventChannel);
+        hold.name = (it != c->chanInfo.constEnd() && !it->name.isEmpty()) ? it->name
+                                                                          : QStringLiteral("%1 Ch. %2").arg(c->ip).arg(eventChannel);
         if (it != c->chanInfo.constEnd() && !it->ip.isEmpty())
-            address = it->ip;
+            hold.address = it->ip;
     }
-    // The last item says which device this report, and the picture that goes with it, came from: the camera's own connection,
-    // or the recorder's (a recorder's picture is fetched from the recorder).
-    const QString via = c->recorderMode ? QStringLiteral(", via NVR") : QStringLiteral(", via camera");
-    const QString line = when + QStringLiteral(", ") + what + QStringLiteral(" detected, ") + kind + QStringLiteral(", ")
-            + name + QStringLiteral(", ") + address + recorder + late
-            + (where.isEmpty() ? QString() : QStringLiteral(", ") + where) + via + QLatin1Char('\n');
-    // The other-camera ask does not depend on the line being written.
-    if (!dir.isEmpty()) {
-        QMutexLocker lock(&m_logMu);
-        QDir().mkpath(dir);
-        const QString path = dir + QStringLiteral("/Detection.log");
-        trimEventLogIfStale(path, now);
-        QFile f(path);
-        if (!f.open(QIODevice::Append | QIODevice::Text))
-            qWarning() << "[Events] cannot write" << f.fileName() << f.errorString();
-        else
-            QTextStream(&f) << line;
+    hold.via = c->recorderMode ? QStringLiteral(", via NVR") : QStringLiteral(", via camera");
+    if (trackingWindow) {
+        hold.pictureAddress = cameraAddress(c, eventChannel);
+        hold.pictureLens = pictureLens(c, eventChannel);
+        hold.pictureSecs = pictureSecs;
     }
+    return hold;
+}
+
+void HikvisionEvents::writeHold(const OtherHold &hold)
+{
+    if (hold.stale)
+        return;
+    const QString dir = logDirectory();
+    if (dir.isEmpty())
+        return;
+    const QString what = hold.target.isEmpty() ? QStringLiteral("Object") : hold.target.left(1).toUpper() + hold.target.mid(1);
+    const QString line = hold.when + QStringLiteral(", ") + what + QStringLiteral(" detected, ") + hold.kind
+            + QStringLiteral(", ") + hold.name + QStringLiteral(", ") + hold.address + hold.recorder + hold.late
+            + (hold.where.isEmpty() ? QString() : QStringLiteral(", ") + hold.where)
+            + (hold.reclassified ? QStringLiteral(", reclassified") : QString()) + hold.via + QLatin1Char('\n');
+    const QDateTime now = QDateTime::currentDateTime();
+    QMutexLocker lock(&m_logMu);
+    QDir().mkpath(dir);
+    const QString path = dir + QStringLiteral("/Detection.log");
+    trimEventLogIfStale(path, now);
+    QFile f(path);
+    if (!f.open(QIODevice::Append | QIODevice::Text))
+        qWarning() << "[Events] cannot write" << f.fileName() << f.errorString();
+    else
+        QTextStream(&f) << line;
+}
+
+bool HikvisionEvents::beginOtherHold(Conn *c, const QString &target, const QString &kind, const QString &cameraTime,
+                                     int eventChannel, const QString &where, const QString &ruleKind,
+                                     bool trackingWindow, qint64 pictureSecs)
+{
+    if (!c)
+        return false;
+    OtherHold hold = makeHold(c, target, kind, cameraTime, eventChannel, where, trackingWindow, pictureSecs);
+    if (hold.stale)
+        return false;
+    if (!trackingWindow) {
+        hold.pictureAddress = c->pendingAddress;
+        hold.pictureLens = c->pendingLens;
+        hold.pictureSecs = c->pendingSecs;
+        hold.hasRect = c->pendingHasRect;
+        hold.rect = c->pendingRect;
+    }
+    if (hold.pictureAddress.isEmpty())
+        return false;
+    maybeAskPicture(c, ruleKind.isEmpty() ? kind : ruleKind, cameraTime, eventChannel);
+    bool closed = false;
+    {
+        QMutexLocker lock(&m_otherMu);
+        closed = m_otherClosed;
+        if (!closed) {
+            hold.holdSinceMs = QDateTime::currentMSecsSinceEpoch();
+            m_otherHolds.append(hold);
+        }
+    }
+    if (closed) {
+        hold.target = QStringLiteral("other");
+        writeHold(hold);
+        return true;
+    }
+    armOtherTimer();
+    return true;
+}
+
+void HikvisionEvents::armOtherTimer()
+{
+    QMetaObject::invokeMethod(this, [this]() {
+        if (!m_otherTimer || m_otherClosed)
+            return;
+        QMutexLocker lock(&m_otherMu);
+        if (!m_otherHolds.isEmpty() && !m_otherTimer->isActive())
+            m_otherTimer->start();
+    }, Qt::QueuedConnection);
+}
+
+void HikvisionEvents::expireOtherHolds()
+{
+    QVector<OtherHold> due;
+    {
+        QMutexLocker lock(&m_otherMu);
+        const qint64 now = QDateTime::currentMSecsSinceEpoch();
+        for (int i = m_otherHolds.size() - 1; i >= 0; --i) {
+            if (m_otherHolds.at(i).scoring)
+                continue;
+            if (now - m_otherHolds.at(i).holdSinceMs < otherScorePictureWaitMs())
+                continue;
+            due.append(m_otherHolds.at(i));
+            m_otherHolds.removeAt(i);
+        }
+        if (m_otherHolds.isEmpty() && m_otherTimer)
+            m_otherTimer->stop();
+    }
+    for (OtherHold &hold : due) {
+        hold.target = QStringLiteral("other");
+        writeHold(hold);
+    }
+}
+
+void HikvisionEvents::noteOtherPicture(const QString &address, int lens, const QString &kind, qint64 secs, const QString &path)
+{
+    if (m_otherClosed || !m_other || path.isEmpty())
+        return;
+    const QString dir = logDirectory();
+    const QString lockPath = dir.isEmpty() ? QString() : dir + QStringLiteral("/picture-index.lock");
+    int id = 0;
+    bool hasRect = false;
+    QRectF rect;
+    {
+        QMutexLocker lock(&m_otherMu);
+        int pick = -1;
+        for (int i = 0; i < m_otherHolds.size(); ++i) {
+            const OtherHold &held = m_otherHolds.at(i);
+            if (held.scoring)
+                continue;
+            if (!otherScorePictureMatches(held.pictureAddress, held.pictureLens, held.pictureSecs, held.trackingWindow,
+                                          held.kind, address, lens, secs, kind))
+                continue;
+            if (pick < 0 || held.holdSinceMs < m_otherHolds.at(pick).holdSinceMs)
+                pick = i;
+        }
+        if (pick < 0)
+            return;
+        OtherHold &held = m_otherHolds[pick];
+        held.scoring = true;
+        held.scoreId = m_otherNext++;
+        id = held.scoreId;
+        hasRect = held.hasRect;
+        rect = held.rect;
+    }
+    if (m_other->submit(id, path, hasRect, rect, lockPath))
+        return;
+    OtherHold failed;
+    bool found = false;
+    {
+        QMutexLocker lock(&m_otherMu);
+        for (int i = 0; i < m_otherHolds.size(); ++i) {
+            if (m_otherHolds.at(i).scoreId != id)
+                continue;
+            failed = m_otherHolds.at(i);
+            m_otherHolds.removeAt(i);
+            found = true;
+            break;
+        }
+    }
+    if (!found)
+        return;
+    failed.target = QStringLiteral("other");
+    writeHold(failed);
+}
+
+void HikvisionEvents::finishOtherScore(int id, const QString &target)
+{
+    OtherHold hold;
+    bool found = false;
+    {
+        QMutexLocker lock(&m_otherMu);
+        for (int i = 0; i < m_otherHolds.size(); ++i) {
+            if (m_otherHolds.at(i).scoreId != id)
+                continue;
+            hold = m_otherHolds.at(i);
+            m_otherHolds.removeAt(i);
+            found = true;
+            break;
+        }
+        if (m_otherHolds.isEmpty() && m_otherTimer)
+            m_otherTimer->stop();
+    }
+    if (!found)
+        return;
+    const QString word = otherScoreMapLabel(target);
+    hold.target = word.isEmpty() ? QStringLiteral("other") : word;
+    if (hold.target != QStringLiteral("other") && hold.target != QStringLiteral("human")
+            && hold.target != QStringLiteral("vehicle") && hold.target != QStringLiteral("animal"))
+        hold.target = QStringLiteral("other");
+    hold.reclassified = hold.target == QStringLiteral("human") || hold.target == QStringLiteral("vehicle")
+            || hold.target == QStringLiteral("animal");
+    writeHold(hold);
+}
+
+void HikvisionEvents::logDetection(const Conn *c, const QString &target, const QString &kind, const QString &cameraTime, int eventChannel,
+                                   const QString &where, const QString &ruleKind)
+{
+    const OtherHold hold = makeHold(c, target, kind, cameraTime, eventChannel, where, false, 0);
+    // A replay of an event already past the cap is not written back in, and it does not ask another camera.
+    if (hold.stale)
+        return;
+    writeHold(hold);
     maybeAskPicture(c, ruleKind.isEmpty() ? kind : ruleKind, cameraTime, eventChannel);
 }
 
@@ -2077,6 +2285,7 @@ QVariantMap HikvisionEvents::readDetections(int skip, int count, const QString &
                 if (source != QLatin1String("camera") && source != QLatin1String("NVR"))
                     source.clear();
             }
+            const bool reclassified = detectionLogTakeReclassified(&parts);
             QString where;
             if (!parts.isEmpty() && (parts.last().startsWith(QStringLiteral("box ")) || parts.last().startsWith(QStringLiteral("zone ")) || parts.last().startsWith(QStringLiteral("poly "))))
                 where = parts.takeLast();
@@ -2109,6 +2318,7 @@ QVariantMap HikvisionEvents::readDetections(int skip, int count, const QString &
             }
             e.insert(QStringLiteral("received"), received);
             e.insert(QStringLiteral("source"), source);
+            e.insert(QStringLiteral("reclassified"), reclassified);
             {
                 // "box x/y/w/h zone N poly x/y/..." as lists the window can use (all 0..1 of the picture)
                 QVariantList box, poly;
@@ -2880,12 +3090,17 @@ void HikvisionEvents::logTracking(const QString &ip, const QString &target, int 
     // The fourth snapshot is asked for three seconds after the line. A quit before that still waits for it.
     m_snapshotsUntilMs = qMax(m_snapshotsUntilMs, now + 4500);
     const QDateTime start = QDateTime::currentDateTime();
-    logDetection(c, target.isEmpty() ? QStringLiteral("other") : target, QStringLiteral("Tracking"),
-                 start.toString(Qt::ISODate), lensChannel);
+    const QString tracked = target.isEmpty() ? QStringLiteral("other") : target;
+    const qint64 base = start.toSecsSinceEpoch();
+    const bool holdScore = otherScoreHoldsLog(tracked, true, m_other && m_other->installed());
+    if (!holdScore || !beginOtherHold(c, tracked, QStringLiteral("Tracking"), start.toString(Qt::ISODate),
+                                      lensChannel, QString(), QString(), true, base)) {
+        if (!holdScore)
+            logDetection(c, tracked, QStringLiteral("Tracking"), start.toString(Qt::ISODate), lensChannel);
+    }
     // Four snapshots. The first was asked for when the wide lens named the target, while this lens was parked,
     // and is filed under the line's own second. The next three are one second apart. A missing parked still is
     // asked for now. Each file is named by the second the log looks for, so a slow reply cannot make two share a name.
-    const qint64 base = start.toSecsSinceEpoch();
     const bool firstIsParked = ptzParkedStillCoversFirst(parkedShotAt, parkedAt, now, kSiblingFreshMs);
     if (firstIsParked) {
         Conn &slot = m_parse[ip];
@@ -3271,6 +3486,7 @@ QVariantList HikvisionEvents::logEventsBetween(const QString &recorderIp, int ch
         QStringList parts = line.split(QStringLiteral(", "));
         if (!parts.isEmpty() && parts.last().startsWith(QStringLiteral("via ")))
             parts.removeLast();
+        detectionLogTakeReclassified(&parts);
         if (!parts.isEmpty() && (parts.last().startsWith(QStringLiteral("box ")) || parts.last().startsWith(QStringLiteral("zone ")) || parts.last().startsWith(QStringLiteral("poly "))))
             parts.removeLast();
         if (!parts.isEmpty() && parts.last().startsWith(QStringLiteral("received ")))

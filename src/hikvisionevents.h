@@ -30,6 +30,7 @@ class QThread;
 class QUrl;
 
 class HikvisionEvents;
+class OtherPictureScore;
 
 // Runs the detection-report scan, picture check and log writes off the window thread.
 // HikvisionEvents itself stays on the window thread, because the tiles call it and expect an answer at once.
@@ -286,6 +287,40 @@ private:
     // ruleKind is the picture-rule tick when it is not the log word. The ask still runs when the line is not written.
     void logDetection(const Conn *c, const QString &target, const QString &kind, const QString &cameraTime, int eventChannel,
                       const QString &where = QString(), const QString &ruleKind = QString());
+    // An Other event that will have a picture. The line is written after the score, or as Other if the picture
+    // does not arrive. The ask for another camera still runs now.
+    struct OtherHold {
+        bool stale = false;
+        QString when;
+        QString late;
+        QString target;
+        QString kind;
+        QString name;
+        QString address;
+        QString recorder;
+        QString where;
+        QString via;
+        bool reclassified = false;
+        QString pictureAddress;
+        int pictureLens = 0;
+        qint64 pictureSecs = 0;
+        bool hasRect = false;
+        QRectF rect;
+        bool trackingWindow = false;
+        bool scoring = false;
+        int scoreId = 0;
+        qint64 holdSinceMs = 0;
+    };
+    OtherHold makeHold(const Conn *c, const QString &target, const QString &kind, const QString &cameraTime,
+                       int eventChannel, const QString &where, bool trackingWindow, qint64 pictureSecs);
+    bool beginOtherHold(Conn *c, const QString &target, const QString &kind, const QString &cameraTime,
+                        int eventChannel, const QString &where, const QString &ruleKind,
+                        bool trackingWindow, qint64 pictureSecs);
+    void writeHold(const OtherHold &hold);
+    void noteOtherPicture(const QString &address, int lens, const QString &kind, qint64 secs, const QString &path);
+    void finishOtherScore(int id, const QString &target);
+    void expireOtherHolds();
+    void armOtherTimer();
     // What the camera said about where a smart event happened: "box x/y/w/h zone N poly x/y/x/y/..." (all 0..1 of the picture),
     // the last item of a log line. Empty when the event names nothing. The alert often stops at four corners;
     // completeZoneWhere puts the rest of the saved rule on the line when it has been read.
@@ -444,6 +479,12 @@ private:
     QHash<QString, Conn *> m_conns;
     QThread *m_thread = nullptr;
     EventParseWorker *m_worker = nullptr;
+    OtherPictureScore *m_other = nullptr;
+    QTimer *m_otherTimer = nullptr;
+    QVector<OtherHold> m_otherHolds;
+    QMutex m_otherMu;
+    int m_otherNext = 1;
+    bool m_otherClosed = false;
     std::atomic<bool> m_stopping{false};
 #if QT_VERSION >= QT_VERSION_CHECK(5, 14, 0)
     mutable QRecursiveMutex m_mu; // connection fields the worker copies, and the filter settings

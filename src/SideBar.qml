@@ -3153,7 +3153,7 @@ FocusScope {
                                 Component.onCompleted: PictureIndex.refreshTools()
 
                                 SelectableLabel {
-                                    text: qsTr("Once a night, at 3:00, KVision describes the event pictures it has already saved. It does not ask a recorder. Find uses a saved description. A picture saved since that run, or a picture the search just downloaded, is described when you press Find. While that runs, the terminal prints one line every thirty seconds, and that line says which picture it is on. A problem is printed when it happens.")
+                                    text: qsTr("Every 15 minutes, KVision describes up to 200 event pictures it has already saved, newest first. It does not ask a recorder. The first pass is about a minute after the program starts. Find uses a saved description. A picture saved since the last pass is described on a later pass, or when you press Find on a search that includes today, up to 200 pictures. While a pass runs, the terminal prints one line every thirty seconds, and that line says which picture it is on. A problem is printed when it happens.")
                                     textColor: "#8898a6"
                                     font.pixelSize: 11
                                     wrapMode: TextEdit.Wrap
@@ -3167,20 +3167,97 @@ FocusScope {
                                     onClicked: PictureIndex.indexNow()
                                 }
 
-                                Button {
-                                    text: PictureIndex.updating ? qsTr("Updating…") : qsTr("Update Upscayl and the picture service")
-                                    enabled: PictureIndex.canUpdateTools && !PictureIndex.updating && !PictureIndex.running
+                                Text {
+                                    visible: !PictureIndex.upscaylInstalled || !PictureIndex.pictureServiceInstalled || !PictureIndex.otherScoreInstalled
+                                    text: qsTr("Install extras")
+                                    color: "#00f5d4"
+                                    font.bold: true
+                                    font.pixelSize: 12
                                     Layout.fillWidth: true
-                                    onClicked: PictureIndex.updateTools()
                                 }
 
                                 Text {
-                                    visible: !PictureIndex.canUpdateTools
-                                    text: qsTr("Upscayl and the picture service are not installed.")
+                                    visible: !PictureIndex.upscaylInstalled || !PictureIndex.pictureServiceInstalled || !PictureIndex.otherScoreInstalled
+                                    text: qsTr("Each button installs only that tool. If Python's virtual environment is missing, the install says which package to add and does not leave a half-made folder.")
                                     color: "#8898a6"
                                     font.pixelSize: 11
                                     wrapMode: Text.Wrap
                                     Layout.fillWidth: true
+                                }
+
+                                Text {
+                                    visible: !PictureIndex.upscaylInstalled
+                                    text: qsTr("Enhance on a detection picture stays off until Upscayl is installed.")
+                                    color: "#8898a6"
+                                    font.pixelSize: 11
+                                    wrapMode: Text.Wrap
+                                    Layout.fillWidth: true
+                                }
+
+                                Button {
+                                    visible: !PictureIndex.upscaylInstalled
+                                    text: PictureIndex.updatingTool === "upscayl" ? qsTr("Installing…") : qsTr("Install Upscayl")
+                                    enabled: !PictureIndex.updating && !PictureIndex.running
+                                    Layout.fillWidth: true
+                                    onClicked: PictureIndex.installUpscayl()
+                                }
+
+                                Text {
+                                    visible: !PictureIndex.pictureServiceInstalled
+                                    text: qsTr("Smart search Find stays off until natural language picture search is installed.")
+                                    color: "#8898a6"
+                                    font.pixelSize: 11
+                                    wrapMode: Text.Wrap
+                                    Layout.fillWidth: true
+                                }
+
+                                Button {
+                                    visible: !PictureIndex.pictureServiceInstalled
+                                    text: PictureIndex.updatingTool === "picture" ? qsTr("Installing…") : qsTr("Install natural language picture search")
+                                    enabled: !PictureIndex.updating && !PictureIndex.running
+                                    Layout.fillWidth: true
+                                    onClicked: PictureIndex.installPictureService()
+                                }
+
+                                Text {
+                                    visible: !PictureIndex.otherScoreInstalled
+                                    text: qsTr("Install it to keep pictures from being labeled \"Other\". A picture the camera called \"Other\" is sorted into Human, Vehicle, or Animal when it can tell.")
+                                    color: "#8898a6"
+                                    font.pixelSize: 11
+                                    wrapMode: Text.Wrap
+                                    Layout.fillWidth: true
+                                }
+
+                                Button {
+                                    visible: !PictureIndex.otherScoreInstalled
+                                    text: PictureIndex.updatingTool === "other" ? qsTr("Installing…") : qsTr("Install the \"Other\" picture detector")
+                                    enabled: !PictureIndex.updating && !PictureIndex.running
+                                    Layout.fillWidth: true
+                                    onClicked: PictureIndex.installOtherScore()
+                                }
+
+                                Button {
+                                    visible: PictureIndex.upscaylInstalled
+                                    text: PictureIndex.updatingTool === "upscayl" ? qsTr("Updating…") : qsTr("Update Upscayl")
+                                    enabled: !PictureIndex.updating && !PictureIndex.running
+                                    Layout.fillWidth: true
+                                    onClicked: PictureIndex.updateUpscayl()
+                                }
+
+                                Button {
+                                    visible: PictureIndex.pictureServiceInstalled
+                                    text: PictureIndex.updatingTool === "picture" ? qsTr("Updating…") : qsTr("Update natural language picture search")
+                                    enabled: !PictureIndex.updating && !PictureIndex.running
+                                    Layout.fillWidth: true
+                                    onClicked: PictureIndex.updatePictureService()
+                                }
+
+                                Button {
+                                    visible: PictureIndex.otherScoreInstalled
+                                    text: PictureIndex.updatingTool === "other" ? qsTr("Updating…") : qsTr("Update the \"Other\" picture detector")
+                                    enabled: !PictureIndex.updating && !PictureIndex.running
+                                    Layout.fillWidth: true
+                                    onClicked: PictureIndex.updateOtherScore()
                                 }
 
                                 Text {
