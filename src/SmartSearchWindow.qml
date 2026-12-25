@@ -707,6 +707,35 @@ Window {
         w.requestActivate();
     }
 
+    // The file Open picture shows, as a path on this computer.
+    function resultOpenFile(row) {
+        var path = resultOpenPath(row);
+        if (path.indexOf("file://") === 0)
+            path = decodeURIComponent(path.substring(7));
+        return path;
+    }
+
+    // Copies that file into the snapshot folder. The card is left as it is.
+    function saveResultPicture(index) {
+        if (index < 0 || index >= results.length)
+            return;
+        var row = results[index];
+        var from = resultOpenFile(row);
+        if (!from)
+            return;
+        var when = row.timeMs ? new Date(row.timeMs) : new Date();
+        var channel = (row.channelId === undefined || row.channelId === null) ? "" : row.channelId;
+        var path = Utils.snapshotSavePath("", channel, row.cameraName || "", when);
+        var tag = String(row.detail || row.kind || "").replace(/[^A-Za-z0-9]/g, "");
+        if (tag !== "")
+            path = path.replace(/(\.[^.\/]+)$/, "_" + tag + "$1");
+        if (HikvisionEvents.copyPicture(from, path))
+            pictureSaved.filePath = path;
+        else
+            pictureSaved.filePath = qsTr("(the picture could not be saved)");
+        pictureSaved.open();
+    }
+
     function pageStep() {
         if (grid.visible) {
             var cols = Math.max(1, grid.resultCols);
@@ -1334,6 +1363,15 @@ Window {
             text: qsTr("Open picture")
             onTriggered: smartWindow.openResultPicture(pictureMenu.resultIndex)
         }
+        MenuItem {
+            text: qsTr("Save picture")
+            onTriggered: smartWindow.saveResultPicture(pictureMenu.resultIndex)
+        }
+    }
+
+    SnapshotSavedDialog {
+        id: pictureSaved
+        z: 99
     }
 
     Component {
