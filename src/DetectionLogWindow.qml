@@ -14,7 +14,7 @@ Window {
     width: 1080
     height: 460
     // Never narrower than the controls need (the filter row and the Load button), whatever the names are
-    minimumWidth: Math.max(850, content.implicitWidth + 24)
+    minimumWidth: Math.max(968, content.implicitWidth + 24)
     minimumHeight: 240
     color: "#0f151b"
     title: qsTr("Detection events")
@@ -26,6 +26,7 @@ Window {
     readonly property int firstPage: 10
     readonly property int pageSize: 25
     readonly property int leadInSeconds: 10 // playback starts this long before the logged moment
+    readonly property int megaColumn: 112
 
     property var entries: []
     property bool more: false
@@ -281,7 +282,8 @@ Window {
                              "box": asked ? [] : ((pics.length === 1 || k === 0) ? e.box : []),
                              "poly": asked ? [] : ((pics.length === 1 || k === 0) ? e.poly : []),
                              "zone": asked ? 0 : e.zone,
-                             "caption": e.time + "   " + e.target + "   " + e.kind + (!asked && e.zone > 0 ? " (" + qsTr("zone %1").arg(e.zone) + ")" : "") + "   " + e.camera
+                             "caption": e.time + "   " + e.target + "   " + e.kind + (!asked && e.zone > 0 ? " (" + qsTr("zone %1").arg(e.zone) + ")" : "")
+                                        + (!asked && e.reclassified ? "   " + qsTr("Mega detector") : "") + "   " + e.camera
                                         + (asked ? "   [" + note + "]" : (e.source === "NVR" ? "   [" + qsTr("picture from the NVR") + "]" : (e.source === "camera" ? "   [" + qsTr("picture from the camera") + "]" : "")))
                                         + (pics.length > 1 ? "   (" + (k + 1) + "/" + pics.length + ")" : "") });
             }
@@ -1272,7 +1274,16 @@ Window {
                 Text { width: 150; height: parent.height; text: qsTr("Time"); color: "#00f5d4"; font.bold: true; font.pixelSize: 12; verticalAlignment: Text.AlignVCenter }
                 Text { width: 80; height: parent.height; text: qsTr("Target"); color: "#00f5d4"; font.bold: true; font.pixelSize: 12; verticalAlignment: Text.AlignVCenter }
                 Text { width: 248; height: parent.height; text: qsTr("Type"); color: "#00f5d4"; font.bold: true; font.pixelSize: 12; verticalAlignment: Text.AlignVCenter }
-                Text { width: parent.width - 478 - 100 - 80 - 90; height: parent.height; text: qsTr("Camera"); color: "#00f5d4"; font.bold: true; font.pixelSize: 12; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight }
+                Text { width: parent.width - 478 - logWin.megaColumn - 100 - 80 - 90; height: parent.height; text: qsTr("Camera"); color: "#00f5d4"; font.bold: true; font.pixelSize: 12; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight }
+                Text {
+                    width: logWin.megaColumn; height: parent.height
+                    text: qsTr("Mega detector")
+                    color: "#00f5d4"; font.bold: true; font.pixelSize: 12; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight
+                    ToolTip.visible: megaHead.containsMouse
+                    ToolTip.delay: 400
+                    ToolTip.text: qsTr("Yes when the \"Other\" detector changed this picture to Human, Vehicle, or Animal")
+                    MouseArea { id: megaHead; anchors.fill: parent; hoverEnabled: true }
+                }
                 Text { width: 100; height: parent.height; text: qsTr("Address"); color: "#00f5d4"; font.bold: true; font.pixelSize: 12; verticalAlignment: Text.AlignVCenter }
                 Text { width: 90; height: parent.height; text: qsTr("Source"); color: "#00f5d4"; font.bold: true; font.pixelSize: 12; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight }
                 Text { width: 40; height: parent.height; text: qsTr("Picture"); color: "#00f5d4"; font.bold: true; font.pixelSize: 11; verticalAlignment: Text.AlignVCenter; horizontalAlignment: Text.AlignHCenter }
@@ -1337,10 +1348,16 @@ Window {
                         color: modelData.kind !== "" ? "#eeeeee" : "#667788"; font.pixelSize: 12; verticalAlignment: Text.AlignVCenter
                     }
                     Text {
-                        width: parent.width - 478 - 100 - 80 - 90; height: parent.height
+                        width: parent.width - 478 - logWin.megaColumn - 100 - 80 - 90; height: parent.height
                         text: modelData.camera + (modelData.received !== "" ? "   (late)" : "")
                         color: modelData.received !== "" ? "#aa9966" : "#eeeeee"; font.pixelSize: 12
                         verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight
+                    }
+                    Text {
+                        width: logWin.megaColumn; height: parent.height
+                        text: modelData.reclassified ? qsTr("Yes") : ""
+                        color: "#c9a227"; font.pixelSize: 12; font.bold: true
+                        verticalAlignment: Text.AlignVCenter
                     }
                     Text {
                         width: 100; height: parent.height

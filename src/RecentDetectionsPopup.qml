@@ -101,7 +101,8 @@ Popup {
                     "entryIndex": i,
                     "target": e.target || "",
                     "box": (k === 0 && e.box && e.box.length >= 4) ? e.box : [],
-                    "caption": (e.time || "") + "   " + (e.target || "") + "   " + (e.kind || "") + "   " + (e.camera || "")
+                    "caption": (e.time || "") + "   " + (e.target || "") + "   " + (e.kind || "")
+                               + (e.reclassified ? "   " + qsTr("Mega detector") : "") + "   " + (e.camera || "")
                                + (pics.length > 1 ? "   (" + (k + 1) + "/" + pics.length + ")" : "")
                 });
             }

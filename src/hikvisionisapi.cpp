@@ -30,6 +30,7 @@
 #include "recordersecrets.h"
 #include "smartsearch.h"
 #include "pictureindex.h"
+#include "eventlog.h"
 #include "hikvisionsearchtime.h"
 #include "timelineauth.h"
 
@@ -1043,6 +1044,7 @@ void HikvisionISAPI::searchSmartTargets(const QVariantMap &recorderInfo, const Q
                 QStringList parts = text.split(QStringLiteral(", "));
                 if (!parts.isEmpty() && parts.last().startsWith(QStringLiteral("via ")))
                     parts.removeLast();
+                const bool reclassified = detectionLogTakeReclassified(&parts);
                 while (!parts.isEmpty() && (parts.last().startsWith(QStringLiteral("box "))
                                             || parts.last().startsWith(QStringLiteral("zone "))
                                             || parts.last().startsWith(QStringLiteral("poly "))
@@ -1109,7 +1111,7 @@ void HikvisionISAPI::searchSmartTargets(const QVariantMap &recorderInfo, const Q
                 row.when = when;
                 row.channel = logical;
                 row.name = parts.at(3);
-                row.detail = detail;
+                row.detail = reclassified ? detectionLogReclassifiedDetail(detail) : detail;
                 row.x = box.hasMatch() ? box.captured(1).toDouble() : 0;
                 row.y = box.hasMatch() ? box.captured(2).toDouble() : 0;
                 row.w = box.hasMatch() ? box.captured(3).toDouble() : 0;
