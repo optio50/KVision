@@ -19,6 +19,7 @@ All notable changes to this project will be documented in this file.
 * **The installer installs the Python virtual environment.** A computer that has Python but not the python3-venv package can create the picture service. A half-made folder from a failed attempt is replaced.
 
 ### Changed
+* **AI search has Update Index.** The button describes saved pictures that are not in the index yet. It does not ask a recorder. It waits while an index or a tool update is already running.
 * **AI search skips new pictures on earlier days.** Find indexes new pictures when the chosen days include today. A search of earlier days uses the descriptions already saved.
 * **Smart search draws a line under the last camera.** The pictures start below that line.
 * **The search calendar opens right away.** AI search marks a day from the saved picture file name and does not read the detection log. Smart search asks the recorder for the month summary. The older clip-by-clip lookup is used only when that summary is missing.

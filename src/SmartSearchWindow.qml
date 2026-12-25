@@ -26,6 +26,7 @@ Window {
     property var results: []
     property bool cropToTarget: true
     property bool savedSearch: false
+    property bool indexNote: false
     property bool pinPictures: false
     property bool openedOnce: false
     property bool resultsSpanDays: false
@@ -1198,6 +1199,17 @@ Window {
         }
 
         Text {
+            visible: smartWindow.savedSearch && smartWindow.indexNote && PictureIndex.note !== ""
+            Layout.fillWidth: true
+            color: "#00f5d4"
+            font.pixelSize: 12
+            wrapMode: Text.WordWrap
+            text: (PictureIndex.running && PictureIndex.note.indexOf("Next automatic run") === 0)
+                  ? qsTr("Indexing…")
+                  : PictureIndex.note
+        }
+
+        Text {
             visible: smartWindow.savedSearch
             Layout.fillWidth: true
             color: "#8898a6"
@@ -1822,12 +1834,33 @@ Window {
                 color: "#d5dee6"
                 font.pixelSize: 13
                 background: Rectangle { color: "#0f151b"; border.color: "#445566"; radius: 3 }
-                onAccepted: smartWindow.savedSearch ? smartWindow.searchSaved() : smartWindow.rankPictures()
+                onAccepted: {
+                    if (smartWindow.savedSearch) {
+                        if (!PictureIndex.running && !PictureIndex.updating)
+                            smartWindow.searchSaved();
+                    } else {
+                        smartWindow.rankPictures();
+                    }
+                }
             }
             Button {
                 text: smartWindow.ranking ? qsTr("Finding…") : qsTr("Find")
                 enabled: rankField.text.trim().length > 0 && !smartWindow.busy && !smartWindow.ranking
+                         && !(smartWindow.savedSearch && (PictureIndex.running || PictureIndex.updating))
                 onClicked: smartWindow.savedSearch ? smartWindow.searchSaved() : smartWindow.rankPictures()
+            }
+            Button {
+                visible: smartWindow.savedSearch
+                text: PictureIndex.running ? qsTr("Indexing…") : qsTr("Update Index")
+                implicitHeight: 30
+                enabled: !PictureIndex.running && !PictureIndex.updating && !smartWindow.ranking && !smartWindow.busy
+                onClicked: {
+                    smartWindow.indexNote = true;
+                    PictureIndex.indexNow();
+                }
+                ToolTip.delay: 400
+                ToolTip.visible: hovered
+                ToolTip.text: qsTr("Describe saved pictures that are not in the index yet. This does not ask a recorder.")
             }
         }
     }
