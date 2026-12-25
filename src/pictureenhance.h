@@ -4,6 +4,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QImage>
 #include <QMutex>
 #include <QObject>
 #include <QSet>
@@ -18,6 +19,8 @@
 // Enhance runs the Upscayl command on the whole frame at scale 4.
 // Standard is the everyday photo model. High fidelity keeps more detail.
 // Fast is the lighter model. The camera file is not written.
+// Enhance view crops to the part in the window, runs the same scale 4 model,
+// then scales the result back to the size that was on screen.
 
 inline QString upscaylStandardModel()
 {
@@ -253,6 +256,89 @@ inline EnhanceCrop enhanceCrop(int imageW, int imageH, double x, double y, doubl
     return crop;
 }
 
+// The visible window as fractions of the picture. No padding, and the rectangle
+// is not grown to a minimum size.
+inline EnhanceCrop viewCrop(int imageW, int imageH, double x, double y, double w, double h)
+{
+    EnhanceCrop crop;
+    if (imageW < 1 || imageH < 1 || !enhanceFinite(x) || !enhanceFinite(y) || !enhanceFinite(w) || !enhanceFinite(h))
+        return crop;
+    if (!(w > 0.0) || !(h > 0.0))
+        return crop;
+    double x0 = x;
+    double y0 = y;
+    double x1 = x + w;
+    double y1 = y + h;
+    if (x0 < 0.0)
+        x0 = 0.0;
+    if (y0 < 0.0)
+        y0 = 0.0;
+    if (x1 > 1.0)
+        x1 = 1.0;
+    if (y1 > 1.0)
+        y1 = 1.0;
+    if (!(x1 > x0) || !(y1 > y0))
+        return crop;
+    int ix = static_cast<int>(std::floor(x0 * imageW));
+    int iy = static_cast<int>(std::floor(y0 * imageH));
+    int ix1 = static_cast<int>(std::ceil(x1 * imageW));
+    int iy1 = static_cast<int>(std::ceil(y1 * imageH));
+    ix = std::max(0, std::min(ix, imageW - 1));
+    iy = std::max(0, std::min(iy, imageH - 1));
+    ix1 = std::max(ix + 1, std::min(ix1, imageW));
+    iy1 = std::max(iy + 1, std::min(iy1, imageH));
+    crop.x = ix;
+    crop.y = iy;
+    crop.w = ix1 - ix;
+    crop.h = iy1 - iy;
+    crop.ok = crop.w > 0 && crop.h > 0;
+    return crop;
+}
+
+// The enhanced view is kept at the size on screen, and never larger than 4096
+// on a side. A zero size is refused.
+inline bool viewOutputSize(int outW, int outH, int *w, int *h)
+{
+    if (!w || !h || outW < 1 || outH < 1)
+        return false;
+    *w = std::min(outW, 4096);
+    *h = std::min(outH, 4096);
+    return true;
+}
+
+inline QImage cropPicture(const QImage &image, double x, double y, double w, double h)
+{
+    if (image.isNull())
+        return QImage();
+    const EnhanceCrop crop = viewCrop(image.width(), image.height(), x, y, w, h);
+    if (!crop.ok)
+        return QImage();
+    return image.copy(crop.x, crop.y, crop.w, crop.h);
+}
+
+inline bool savePictureCrop(const QString &srcPath, const QString &destPath,
+                            double x, double y, double w, double h)
+{
+    const QImage cut = cropPicture(QImage(srcPath), x, y, w, h);
+    if (cut.isNull() || destPath.isEmpty())
+        return false;
+    const QFileInfo dest(destPath);
+    if (dest.absolutePath().isEmpty() || !QDir().mkpath(dest.absolutePath()))
+        return false;
+    return cut.save(dest.absoluteFilePath(), "JPEG", 95);
+}
+
+inline QImage scaleToView(const QImage &image, int outW, int outH)
+{
+    int w = 0;
+    int h = 0;
+    if (image.isNull() || !viewOutputSize(outW, outH, &w, &h))
+        return QImage();
+    if (image.width() == w && image.height() == h)
+        return image;
+    return image.scaled(w, h, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+}
+
 inline float enhanceClamp(float v, float lo, float hi)
 {
     return v < lo ? lo : (v > hi ? hi : v);
@@ -417,6 +503,13 @@ public:
     // Writes a JPEG whose name ends in _enhanced.jpg. The source file is not changed.
     Q_INVOKABLE void start(const QString &srcPath, double x, double y, double w, double h,
                            const QString &destPath, int token, const QString &modelName);
+    // Crops to the given fraction of the picture, enhances it, and writes a JPEG
+    // of outW by outH. The source file is not changed.
+    Q_INVOKABLE void startView(const QString &srcPath, double x, double y, double w, double h,
+                               int outW, int outH, const QString &destPath, int token, const QString &modelName);
+    // Writes the given fraction of srcPath into destPath. The source file is not changed.
+    Q_INVOKABLE bool saveCrop(const QString &srcPath, const QString &destPath,
+                              double x, double y, double w, double h);
     Q_INVOKABLE bool discard(const QString &path);
     // The copy is deleted when it arrives, and finished is not signaled.
     Q_INVOKABLE void cancel(const QString &path);

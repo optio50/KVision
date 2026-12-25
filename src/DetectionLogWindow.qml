@@ -342,6 +342,16 @@ Window {
             property string pendingSrc: ""
             property string pendingDest: ""
             property string pendingModel: ""
+            property bool pendingView: false
+            property bool viewResult: false
+            property string viewPath: ""
+            property string comparePath: ""
+            property string compareModel: ""
+            property bool compareZoomed: false
+            property bool framingPending: false
+            property real savedZoom: 1
+            property real savedX: 0
+            property real savedY: 0
             property string chosenModel: "upscayl-standard-4x"
             property string modelOnScreen: ""
             property int jobEpoch: 0
@@ -352,6 +362,12 @@ Window {
                 pv.enhancedPath = "";
                 pv.modelOnScreen = "";
                 pv.enhanceNote = "";
+                pv.viewResult = false;
+                pv.pendingView = false;
+                pv.comparePath = "";
+                pv.compareModel = "";
+                pv.compareZoomed = false;
+                pv.framingPending = false;
                 pv.updateFrame();
                 pv.resetZoom();
             }
@@ -380,31 +396,94 @@ Window {
                 return files && files[key] ? files[key] : "";
             }
             function showCopy(model, path) {
+                pv.framingPending = false;
+                pv.viewResult = false;
                 pv.chosenModel = model;
                 pv.modelOnScreen = model;
                 pv.enhancedPath = "";
                 pv.enhancedPath = path;
             }
-            function showOriginal() {
-                pv.enhancedPath = "";
-                pv.modelOnScreen = "";
+            function noteFraming() {
+                pv.savedZoom = pv.zoom;
+                pv.savedX = pic.x;
+                pv.savedY = pic.y;
             }
-            function toggleView() {
-                if (pv.enhancedPath !== "") {
-                    pv.showOriginal();
+            function applyFraming() {
+                pv.zoom = pv.savedZoom > 0 ? pv.savedZoom : 1;
+                pic.x = pv.savedX;
+                pic.y = pv.savedY;
+                if (pic.paintedWidth > 0 && pic.paintedHeight > 0)
+                    pv.clampPan();
+                marks.requestPaint();
+            }
+            function showOriginal() {
+                pv.viewResult = false;
+                pv.modelOnScreen = "";
+                pv.framingPending = true;
+                pv.enhancedPath = "";
+                pv.applyFraming();
+            }
+            // The part of the picture that is inside the window, as fractions of the picture,
+            // plus the size of that part on screen.
+            function windowView() {
+                var left = pic.x + pic.offX;
+                var top = pic.y + pic.offY;
+                var right = left + pic.shownW;
+                var bottom = top + pic.shownH;
+                var x0 = Math.max(0, left);
+                var y0 = Math.max(0, top);
+                var x1 = Math.min(view.width, right);
+                var y1 = Math.min(view.height, bottom);
+                if (pic.shownW < 1 || pic.shownH < 1 || x1 - x0 < 2 || y1 - y0 < 2)
+                    return null;
+                return {
+                    "x": (x0 - left) / pic.shownW,
+                    "y": (y0 - top) / pic.shownH,
+                    "w": (x1 - x0) / pic.shownW,
+                    "h": (y1 - y0) / pic.shownH,
+                    "pw": Math.round(x1 - x0),
+                    "ph": Math.round(y1 - y0)
+                };
+            }
+            function showView(path, model) {
+                pv.framingPending = false;
+                pv.viewResult = true;
+                pv.chosenModel = model;
+                pv.modelOnScreen = model;
+                pv.enhancedPath = "";
+                pv.enhancedPath = path;
+                pv.zoom = 1;
+                pic.x = 0;
+                pic.y = 0;
+            }
+            function rememberCompare(path, model, zoomed) {
+                pv.comparePath = path || "";
+                pv.compareModel = model || "";
+                pv.compareZoomed = zoomed === true;
+            }
+            function showEnhanced() {
+                if (pv.comparePath === "")
                     return;
-                }
-                pv.enhance(pv.chosenModel);
+                if (pv.compareZoomed)
+                    pv.showView(pv.comparePath, pv.compareModel);
+                else
+                    pv.showCopy(pv.compareModel, pv.comparePath);
             }
             function enhance(model) {
                 if (pv.items.length === 0 || !pv.items[pv.shown].path)
                     return;
                 if (!model)
                     model = pv.chosenModel;
+                pv.noteFraming();
+                if (pv.zoom > 1) {
+                    pv.enhanceZoomed(model);
+                    return;
+                }
                 var it = pv.items[pv.shown];
                 var hit = pv.cachedCopy(model);
                 if (hit !== "") {
                     pv.enhanceNote = "";
+                    pv.rememberCompare(hit, model, false);
                     pv.showCopy(model, hit);
                     return;
                 }
@@ -424,6 +503,7 @@ Window {
                     base = "picture";
                 pv.enhanceNote = "";
                 pv.enhancing = true;
+                pv.pendingView = false;
                 pv.enhanceToken = pv.enhanceToken + 1;
                 pv.pendingSrc = it.path;
                 pv.pendingModel = model;
@@ -432,6 +512,45 @@ Window {
                 pv.pendingDest = dir + "/" + base + "_" + pv.modelTag(model) + "_enhanced.jpg";
                 logWin.noteEnhanceJob(it.path, pv.pendingDest);
                 PictureEnhance.start(it.path, 0, 0, 1, 1, pv.pendingDest, pv.enhanceToken, model);
+            }
+            function enhanceZoomed(model) {
+                if (pv.items.length === 0 || pv.enhancing)
+                    return;
+                var it = pv.items[pv.shown];
+                var src = pv.enhancedPath !== "" ? pv.enhancedPath : it.path;
+                if (!src)
+                    return;
+                var box = pv.windowView();
+                if (!box) {
+                    pv.enhanceNote = qsTr("The picture could not be enhanced");
+                    return;
+                }
+                if (!model)
+                    model = pv.chosenModel || "upscayl-standard-4x";
+                var dir = Context.configDirPath() + "/logs/enhanced";
+                if (!Context.mkpath(dir)) {
+                    pv.enhanceNote = qsTr("The picture could not be enhanced");
+                    logWin.notice = pv.enhanceNote;
+                    return;
+                }
+                var base = String(it.path);
+                var slash = Math.max(base.lastIndexOf("/"), base.lastIndexOf("\\"));
+                base = base.substring(slash + 1).replace(/\.[^.]+$/, "");
+                base = base.replace(/[^A-Za-z0-9._-]/g, "_");
+                if (base === "")
+                    base = "picture";
+                pv.enhanceNote = "";
+                pv.enhancing = true;
+                pv.pendingView = true;
+                pv.enhanceToken = pv.enhanceToken + 1;
+                pv.pendingSrc = src;
+                pv.pendingModel = model;
+                pv.chosenModel = model;
+                pv.jobEpoch = logWin.enhanceEpoch;
+                pv.pendingDest = dir + "/" + base + "_view_" + pv.enhanceToken + "_enhanced.jpg";
+                logWin.noteEnhanceJob(src, pv.pendingDest);
+                PictureEnhance.startView(src, box.x, box.y, box.w, box.h, box.pw, box.ph,
+                                         pv.pendingDest, pv.enhanceToken, model);
             }
             function enhanceFinished(token, path) {
                 if (token !== pv.enhanceToken || path !== pv.pendingDest)
@@ -443,15 +562,35 @@ Window {
                     PictureEnhance.discard(path);
                     return;
                 }
+                if (pv.pendingView) {
+                    pv.pendingView = false;
+                    var current = pv.enhancedPath !== "" ? pv.enhancedPath
+                            : (pv.items.length > pv.shown ? pv.items[pv.shown].path : "");
+                    if (current !== pv.pendingSrc) {
+                        PictureEnhance.discard(path);
+                        return;
+                    }
+                    var oldView = pv.viewPath;
+                    pv.rememberCompare(path, pv.pendingModel, true);
+                    pv.showView(path, pv.pendingModel);
+                    pv.viewPath = path;
+                    if (oldView && oldView !== path)
+                        PictureEnhance.discard(oldView);
+                    logWin.rememberEnhanced(pv.pendingSrc + "\nview", path);
+                    return;
+                }
                 logWin.rememberEnhanced(pv.copyKey(pv.pendingSrc, pv.pendingModel), path);
                 var it = pv.items.length > pv.shown ? pv.items[pv.shown] : null;
-                if (it && it.path === pv.pendingSrc)
+                if (it && it.path === pv.pendingSrc) {
+                    pv.rememberCompare(path, pv.pendingModel, false);
                     pv.showCopy(pv.pendingModel, path);
+                }
             }
             function enhanceFailed(token, reason) {
                 if (!pv.enhancing || token !== pv.enhanceToken)
                     return;
                 pv.enhancing = false;
+                pv.pendingView = false;
                 if (logWin)
                     logWin.forgetEnhanceJob(pv.pendingDest);
                 var text = qsTr("The picture could not be enhanced");
@@ -501,7 +640,7 @@ Window {
             readonly property bool marksAvailable: pv.items.length > 0 && pv.hasFrame !== 1
                                                    && ((pv.items[pv.shown].box && pv.items[pv.shown].box.length >= 4)
                                                        || (pv.items[pv.shown].poly && pv.items[pv.shown].poly.length >= 6))
-            readonly property bool drawMarks: pv.showMarks && pv.marksAvailable
+            readonly property bool drawMarks: pv.showMarks && pv.marksAvailable && !pv.viewResult
             width: 960
             height: 600
             minimumWidth: 320
@@ -511,42 +650,41 @@ Window {
             flags: Qt.Window | Qt.WindowStaysOnTopHint
             onClosing: { pv.closed(); pv.destroy() }
 
-            // Saves the picture on screen in the snapshot folder (Settings), like the snapshot button of a live tile: a folder
-            // for the day, and a name made of the channel, camera, date and time. The kind of event is added to the name so
-            // two events in the same second keep their own file.
-            // zoomedOnly false saves the picture file as it is (the whole picture, nothing drawn on it). true saves what is on
-            // screen now: the zoomed part, with the target box and zone if they are shown, named with "_zoomed".
-            function saveSnapshot(zoomedOnly) {
-                if (pv.items.length === 0)
-                    return;
-                var it = pv.items[pv.shown];
+            // Saves into the snapshot folder (Settings): a folder for the day, and a name made of the channel,
+            // camera, date and time. The kind of event is added so two events in the same second keep their own file.
+            // "camera" is the file the camera took. "screen" is whatever is in the window, including the zoom and any
+            // box or zone that is drawn. "enhanced" is the last enhancement, the whole enhanced file.
+            function snapshotFile(it) {
                 var when = it.epochMs > 0 ? new Date(it.epochMs) : new Date();
                 var path = Utils.snapshotSavePath("", it.channel, it.camera, when);
                 var tag = String(it.kind || "").replace(/[^A-Za-z0-9]/g, "");
                 if (tag !== "")
                     path = path.replace(/(\.[^.\/]+)$/, "_" + tag + "$1");
-                if (zoomedOnly === true) {
+                return path;
+            }
+            function noteSnapshot(path, ok) {
+                saved.filePath = ok ? path : qsTr("(the picture could not be saved)");
+                saved.open();
+            }
+            function saveSnapshot(kind) {
+                if (pv.items.length === 0)
+                    return;
+                var it = pv.items[pv.shown];
+                var path = pv.snapshotFile(it);
+                if (kind === "screen") {
                     path = path.replace(/(\.[^.\/]+)$/, "_zoomed$1");
-                    // Keep the visible part at about the picture's own resolution (never more than 4 times the window).
                     var gain = Math.max(1, Math.min(4, pic.implicitWidth / Math.max(1, pic.paintedWidth)));
                     view.grabToImage(function(result) {
-                        if (result.saveToFile(path)) {
-                            saved.filePath = path;
-                            saved.open();
-                        } else {
-                            saved.filePath = qsTr("(the picture could not be saved)");
-                            saved.open();
-                        }
+                        pv.noteSnapshot(path, result.saveToFile(path));
                     }, Qt.size(Math.round(view.width * gain), Math.round(view.height * gain)));
                     return;
                 }
-                if (HikvisionEvents.copyPicture(it.path, path)) {
-                    saved.filePath = path;
-                    saved.open();
-                } else {
-                    saved.filePath = qsTr("(the picture could not be saved)");
-                    saved.open();
+                if (kind === "enhanced") {
+                    path = path.replace(/(\.[^.\/]+)$/, "_enhanced$1");
+                    pv.noteSnapshot(path, pv.comparePath !== "" && HikvisionEvents.copyPicture(pv.comparePath, path));
+                    return;
                 }
+                pv.noteSnapshot(path, HikvisionEvents.copyPicture(it.path, path));
             }
 
             SnapshotSavedDialog {
@@ -554,22 +692,25 @@ Window {
                 z: 99
             }
 
-            // Zoomed in: ask which one. At 100% there is only the whole picture, so it is saved at once.
             function snapshotClicked() {
-                if (pv.zoom > 1)
-                    snapshotChoiceMenu.popup();
-                else
-                    pv.saveSnapshot(false);
+                if (pv.items.length === 0)
+                    return;
+                snapshotChoiceMenu.popup();
             }
             Menu {
                 id: snapshotChoiceMenu
                 MenuItem {
-                    text: qsTr("Save full image")
-                    onTriggered: pv.saveSnapshot(false)
+                    text: qsTr("Camera picture")
+                    onTriggered: pv.saveSnapshot("camera")
                 }
                 MenuItem {
-                    text: qsTr("Save zoomed view")
-                    onTriggered: pv.saveSnapshot(true)
+                    text: qsTr("On screen")
+                    onTriggered: pv.saveSnapshot("screen")
+                }
+                MenuItem {
+                    text: qsTr("Enhanced picture")
+                    visible: pv.comparePath !== ""
+                    onTriggered: pv.saveSnapshot("enhanced")
                 }
             }
             Shortcut { sequence: "S"; onActivated: pv.snapshotClicked() }
@@ -647,8 +788,7 @@ Window {
                     implicitWidth: 34
                     onClicked: pv.snapshotClicked()
                     ToolTip.visible: hovered; ToolTip.delay: 500
-                    ToolTip.text: pv.zoom > 1 ? qsTr("Save this picture in the snapshot folder: the full image or the zoomed view (S key)")
-                                              : qsTr("Save this picture in the snapshot folder (S key)")
+                    ToolTip.text: qsTr("Save the camera picture, the view on screen, or the enhanced picture (S key)")
                     contentItem: Image {
                         sourceSize: Qt.size(20, 20)
                         fillMode: Image.PreserveAspectFit
@@ -705,17 +845,41 @@ Window {
                     ToolTip.text: qsTr("Quicker, a little softer")
                 }
                 Button {
-                    text: pv.enhancedPath !== "" ? qsTr("Original") : qsTr("Enhanced")
+                    text: qsTr("Original")
                     font.pixelSize: 12
                     padding: 6
-                    highlighted: pv.enhancedPath !== ""
-                    enabled: pv.items.length > 0 && (pv.enhancedPath !== "" || pv.cachedCopy(pv.chosenModel) !== "" || !pv.enhancing)
-                    onClicked: pv.toggleView()
+                    visible: pv.comparePath !== ""
+                    highlighted: pv.enhancedPath === ""
+                    onClicked: pv.showOriginal()
                     ToolTip.visible: hovered
                     ToolTip.delay: 400
-                    ToolTip.text: pv.enhancedPath !== "" ? qsTr("Show the camera's picture")
-                                                        : qsTr("Show the enhanced picture")
+                    ToolTip.text: qsTr("Show the camera's picture")
                 }
+                Button {
+                    text: qsTr("Enhanced")
+                    font.pixelSize: 12
+                    padding: 6
+                    visible: pv.comparePath !== ""
+                    highlighted: pv.enhancedPath !== ""
+                    onClicked: pv.showEnhanced()
+                    ToolTip.visible: hovered
+                    ToolTip.delay: 400
+                    ToolTip.text: qsTr("Show the enhanced picture")
+                }
+            }
+            Text {
+                id: enhanceHint
+                anchors.top: enhanceRow.bottom
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.leftMargin: 8
+                anchors.rightMargin: 8
+                height: 18
+                text: qsTr("Zoom to the item of interest before enhancing. That is faster.")
+                color: "#8aa0b4"
+                font.pixelSize: 12
+                verticalAlignment: Text.AlignVCenter
+                elide: Text.ElideRight
             }
             // Zoom: the mouse wheel (around the pointer), the - and + buttons or keys, double-click to zoom in on a spot and again to
             // go back. Drag the picture to move it when zoomed in. 100% is the whole picture fitted in the window. The target box
@@ -726,11 +890,8 @@ Window {
             // in one direction (at 100% in a window of another shape) it stays centred in that direction.
             function clampPan() {
                 var pw = pic.paintedWidth, ph = pic.paintedHeight;
-                if (pw <= 0 || ph <= 0) {
-                    pic.x = 0;
-                    pic.y = 0;
+                if (pw <= 0 || ph <= 0)
                     return;
-                }
                 var ox = (pic.width - pw) / 2, oy = (pic.height - ph) / 2;
                 pic.x = pw <= view.width ? (view.width - pw) / 2 - ox : Math.min(-ox, Math.max(view.width - pw - ox, pic.x));
                 pic.y = ph <= view.height ? (view.height - ph) / 2 - oy : Math.min(-oy, Math.max(view.height - ph - oy, pic.y));
@@ -761,7 +922,7 @@ Window {
 
             Item {
                 id: view
-                anchors.top: enhanceRow.bottom
+                anchors.top: enhanceHint.bottom
                 anchors.topMargin: 6
                 anchors.left: parent.left
                 anchors.right: parent.right
@@ -807,7 +968,13 @@ Window {
                         target: pic
                         onPaintedWidthChanged: marks.requestPaint()
                         onPaintedHeightChanged: marks.requestPaint()
-                        onStatusChanged: marks.requestPaint()
+                        onStatusChanged: {
+                        if (pic.status === Image.Ready && pv.framingPending && pv.enhancedPath === "") {
+                            pv.framingPending = false;
+                            pv.applyFraming();
+                        }
+                        marks.requestPaint();
+                    }
                         onXChanged: marks.requestPaint()
                         onYChanged: marks.requestPaint()
                     }
@@ -928,8 +1095,13 @@ Window {
                 }
                 MenuItem {
                     text: qsTr("Original")
-                    visible: pv.enhancedPath !== ""
+                    visible: pv.comparePath !== ""
                     onTriggered: pv.showOriginal()
+                }
+                MenuItem {
+                    text: qsTr("Enhanced")
+                    visible: pv.comparePath !== ""
+                    onTriggered: pv.showEnhanced()
                 }
             }
 
@@ -944,6 +1116,15 @@ Window {
     function targetColor(target) {
         var t = String(target).toLowerCase();
         return t === "human" ? "#ff5a36" : (t === "vehicle" ? "#2d8cff" : (t === "face" ? "#b45cff" : "#2ecc71"));
+    }
+
+    // The list shows the zone beside the type when the camera named one. The picture caption uses the same words.
+    function typeText(entry) {
+        var kind = entry && entry.kind ? entry.kind : "\u2013";
+        var zone = entry && entry.zone ? entry.zone : 0;
+        if (zone > 0 && kind !== "\u2013")
+            return kind + " (" + qsTr("zone %1").arg(zone) + ")";
+        return kind;
     }
 
     onVisibleChanged: {
@@ -1090,8 +1271,8 @@ Window {
                 anchors.leftMargin: 8
                 Text { width: 150; height: parent.height; text: qsTr("Time"); color: "#00f5d4"; font.bold: true; font.pixelSize: 12; verticalAlignment: Text.AlignVCenter }
                 Text { width: 80; height: parent.height; text: qsTr("Target"); color: "#00f5d4"; font.bold: true; font.pixelSize: 12; verticalAlignment: Text.AlignVCenter }
-                Text { width: 120; height: parent.height; text: qsTr("Type"); color: "#00f5d4"; font.bold: true; font.pixelSize: 12; verticalAlignment: Text.AlignVCenter }
-                Text { width: parent.width - 350 - 100 - 80 - 90; height: parent.height; text: qsTr("Camera"); color: "#00f5d4"; font.bold: true; font.pixelSize: 12; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight }
+                Text { width: 248; height: parent.height; text: qsTr("Type"); color: "#00f5d4"; font.bold: true; font.pixelSize: 12; verticalAlignment: Text.AlignVCenter }
+                Text { width: parent.width - 478 - 100 - 80 - 90; height: parent.height; text: qsTr("Camera"); color: "#00f5d4"; font.bold: true; font.pixelSize: 12; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight }
                 Text { width: 100; height: parent.height; text: qsTr("Address"); color: "#00f5d4"; font.bold: true; font.pixelSize: 12; verticalAlignment: Text.AlignVCenter }
                 Text { width: 90; height: parent.height; text: qsTr("Source"); color: "#00f5d4"; font.bold: true; font.pixelSize: 12; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight }
                 Text { width: 40; height: parent.height; text: qsTr("Picture"); color: "#00f5d4"; font.bold: true; font.pixelSize: 11; verticalAlignment: Text.AlignVCenter; horizontalAlignment: Text.AlignHCenter }
@@ -1150,12 +1331,13 @@ Window {
                         verticalAlignment: Text.AlignVCenter
                     }
                     Text {
-                        width: 120; height: parent.height
-                        text: modelData.kind !== "" ? modelData.kind : "\u2013"
+                        width: 248; height: parent.height
+                        text: logWin.typeText(modelData)
+                        clip: true
                         color: modelData.kind !== "" ? "#eeeeee" : "#667788"; font.pixelSize: 12; verticalAlignment: Text.AlignVCenter
                     }
                     Text {
-                        width: parent.width - 350 - 100 - 80 - 90; height: parent.height
+                        width: parent.width - 478 - 100 - 80 - 90; height: parent.height
                         text: modelData.camera + (modelData.received !== "" ? "   (late)" : "")
                         color: modelData.received !== "" ? "#aa9966" : "#eeeeee"; font.pixelSize: 12
                         verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight

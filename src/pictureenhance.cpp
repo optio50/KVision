@@ -6,6 +6,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QImage>
 #include <QMetaObject>
 #include <QPointer>
 #include <QProcess>
@@ -79,6 +80,84 @@ EnhanceOutcome writeEnhanced(const QString &srcPath, double x, double y, double 
     return out;
 }
 
+EnhanceOutcome writeViewEnhanced(const QString &srcPath, double x, double y, double w, double h,
+                                 int askedW, int askedH, const QString &destPath, const QString &modelName)
+{
+    EnhanceOutcome out;
+    auto fail = [&out](const QString &reason) {
+        out.ok = false;
+        out.reason = reason;
+        return out;
+    };
+    int outW = 0;
+    int outH = 0;
+    if (!viewOutputSize(askedW, askedH, &outW, &outH))
+        return fail(QStringLiteral("The picture could not be enhanced."));
+    if (!destAllowed(destPath))
+        return fail(QStringLiteral("The picture could not be enhanced."));
+    const QFileInfo srcInfo(srcPath);
+    const QFileInfo destInfo(destPath);
+    if (!srcInfo.exists() || !srcInfo.isFile())
+        return fail(QStringLiteral("The picture could not be enhanced."));
+    if (srcInfo.absoluteFilePath() == destInfo.absoluteFilePath())
+        return fail(QStringLiteral("The picture could not be enhanced."));
+    const QImage image(srcInfo.absoluteFilePath());
+    if (image.isNull())
+        return fail(QStringLiteral("The picture could not be enhanced."));
+    const EnhanceCrop crop = viewCrop(image.width(), image.height(), x, y, w, h);
+    if (!crop.ok)
+        return fail(QStringLiteral("The picture could not be enhanced."));
+    const QImage cut = image.copy(crop.x, crop.y, crop.w, crop.h);
+    const QString cropPath = destInfo.absolutePath() + QLatin1Char('/')
+            + destInfo.completeBaseName() + QStringLiteral("_src.jpg");
+    if (cut.isNull() || !cut.save(cropPath, "JPEG", 95))
+        return fail(QStringLiteral("The picture could not be enhanced."));
+    const UpscaylCommand cmd = upscaylCommand(
+        cropPath, destInfo.absoluteFilePath(),
+        QStandardPaths::findExecutable(QStringLiteral("upscayl-bin")),
+        QCoreApplication::applicationDirPath(), QDir::homePath(), modelName);
+    if (!cmd.ok()) {
+        QFile::remove(cropPath);
+        return fail(cmd.reason);
+    }
+    if (!QDir().mkpath(destInfo.absolutePath())) {
+        QFile::remove(cropPath);
+        return fail(QStringLiteral("The picture could not be enhanced."));
+    }
+
+    QProcess proc;
+    proc.setStandardOutputFile(QProcess::nullDevice());
+    proc.setStandardErrorFile(QProcess::nullDevice());
+    proc.start(cmd.binary, cmd.arguments);
+    if (!proc.waitForStarted(15000)) {
+        QFile::remove(cropPath);
+        return fail(upscaylMissingToolReason());
+    }
+    if (!proc.waitForFinished(5 * 60 * 1000)) {
+        proc.kill();
+        proc.waitForFinished(5000);
+        QFile::remove(cropPath);
+        QFile::remove(destInfo.absoluteFilePath());
+        return fail(QStringLiteral("The picture could not be enhanced."));
+    }
+    QFile::remove(cropPath);
+    if (proc.exitStatus() != QProcess::NormalExit || proc.exitCode() != 0) {
+        QFile::remove(destInfo.absoluteFilePath());
+        return fail(QStringLiteral("The picture could not be enhanced."));
+    }
+    const QImage enlarged(destInfo.absoluteFilePath());
+    const QImage fitted = scaleToView(enlarged, outW, outH);
+    if (fitted.isNull() || !fitted.save(destInfo.absoluteFilePath(), "JPEG", 95)) {
+        QFile::remove(destInfo.absoluteFilePath());
+        return fail(QStringLiteral("The picture could not be enhanced."));
+    }
+    const QFileInfo written(destInfo.absoluteFilePath());
+    if (!written.isFile() || written.size() < 32)
+        return fail(QStringLiteral("The picture could not be enhanced."));
+    out.ok = true;
+    return out;
+}
+
 class EnhanceJob : public QRunnable
 {
 public:
@@ -89,12 +168,17 @@ public:
     double y = 0;
     double w = 0;
     double h = 0;
+    int outW = 0;
+    int outH = 0;
+    bool view = false;
     int token = 0;
     QString model;
 
     void run() override
     {
-        const EnhanceOutcome outcome = writeEnhanced(src, x, y, w, h, dest, model);
+        const EnhanceOutcome outcome = view
+                ? writeViewEnhanced(src, x, y, w, h, outW, outH, dest, model)
+                : writeEnhanced(src, x, y, w, h, dest, model);
         if (!owner)
             return;
         const QString path = dest;
@@ -120,6 +204,12 @@ public:
 PictureEnhance::PictureEnhance(QObject *parent)
     : QObject(parent)
 {
+}
+
+bool PictureEnhance::saveCrop(const QString &srcPath, const QString &destPath,
+                              double x, double y, double w, double h)
+{
+    return savePictureCrop(srcPath, destPath, x, y, w, h);
 }
 
 bool PictureEnhance::discard(const QString &path)
@@ -159,6 +249,26 @@ void PictureEnhance::start(const QString &srcPath, double x, double y, double w,
     job->y = y;
     job->w = w;
     job->h = h;
+    job->token = token;
+    job->setAutoDelete(true);
+    QThreadPool::globalInstance()->start(job);
+}
+
+void PictureEnhance::startView(const QString &srcPath, double x, double y, double w, double h,
+                               int outW, int outH, const QString &destPath, int token, const QString &modelName)
+{
+    auto *job = new EnhanceJob;
+    job->owner = this;
+    job->src = srcPath;
+    job->dest = destPath;
+    job->model = modelName;
+    job->x = x;
+    job->y = y;
+    job->w = w;
+    job->h = h;
+    job->outW = outW;
+    job->outH = outH;
+    job->view = true;
     job->token = token;
     job->setAutoDelete(true);
     QThreadPool::globalInstance()->start(job);

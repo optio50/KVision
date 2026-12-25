@@ -442,6 +442,50 @@ TEST(PictureEnhance, HighFidelityAndFastCanBeChosen)
     EXPECT_FALSE(drawing.arguments.contains(QStringLiteral("digital-art-4x")));
 }
 
+TEST(PictureEnhance, WindowCropIsTheVisiblePart)
+{
+    const EnhanceCrop crop = viewCrop(1000, 500, 0.25, 0.0, 0.5, 0.4);
+    ASSERT_TRUE(crop.ok);
+    EXPECT_EQ(crop.x, 250);
+    EXPECT_EQ(crop.y, 0);
+    EXPECT_GE(crop.w, 500);
+    EXPECT_LE(crop.w, 501);
+    EXPECT_GE(crop.h, 200);
+    EXPECT_LE(crop.h, 201);
+
+    const EnhanceCrop edge = viewCrop(1000, 500, -0.2, 0.0, 0.3, 0.1);
+    ASSERT_TRUE(edge.ok);
+    EXPECT_EQ(edge.x, 0);
+    EXPECT_EQ(edge.w, 100);
+
+    const EnhanceCrop tiny = viewCrop(1000, 500, 0.0, 0.0, 0.008, 0.008);
+    ASSERT_TRUE(tiny.ok);
+    EXPECT_GT(tiny.w, 0);
+    EXPECT_LT(tiny.w, 16);
+    EXPECT_LT(tiny.h, 16);
+
+    int w = 0;
+    int h = 0;
+    EXPECT_TRUE(viewOutputSize(900, 500, &w, &h));
+    EXPECT_EQ(w, 900);
+    EXPECT_EQ(h, 500);
+    EXPECT_TRUE(viewOutputSize(9000, 50, &w, &h));
+    EXPECT_EQ(w, 4096);
+    EXPECT_EQ(h, 50);
+    EXPECT_FALSE(viewOutputSize(0, 10, &w, &h));
+
+    const QImage part = cropPicture(QImage(100, 40, QImage::Format_RGB32), 0.5, 0.0, 0.5, 1.0);
+    ASSERT_FALSE(part.isNull());
+    EXPECT_GE(part.width(), 49);
+    EXPECT_LE(part.width(), 51);
+    EXPECT_EQ(part.height(), 40);
+
+    const QImage fitted = scaleToView(QImage(40, 20, QImage::Format_RGB32), 10, 8);
+    ASSERT_FALSE(fitted.isNull());
+    EXPECT_EQ(fitted.width(), 10);
+    EXPECT_EQ(fitted.height(), 8);
+}
+
 TEST(PlaybackStorage, NoCardAndNoRemoteStopsTheSearch)
 {
     const QByteArray emptyCard = QByteArray(

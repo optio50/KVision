@@ -21,7 +21,13 @@ All notable changes to this project will be documented in this file.
 ### Changed
 * **AI search has Update Index.** The button describes saved pictures that are not in the index yet. It does not ask a recorder. It waits while an index or a tool update is already running.
 * **AI search skips new pictures on earlier days.** Find indexes new pictures when the chosen days include today. A search of earlier days uses the descriptions already saved.
+* **The detection picture says to zoom before enhancing.** Zooming to the item of interest first makes the enhancement faster.
+* **The detection snapshot asks which picture to save.** Camera picture is the file the camera took. On screen is the view in the window. Enhanced picture is the last enhancement, and that choice appears after one has been made.
+* **Original returns to where enhance was clicked.** Original shows the camera picture at that zoom and position. Enhanced shows the enhanced picture.
+* **Original and Enhanced switch the detection picture.** After Standard, High fidelity, or Fast finishes, Original and Enhanced appear. Each shows that picture. Neither runs the enhancement again.
+* **A zoomed detection picture enhances that view.** Standard, High fidelity, and Fast cut out the part in the window when the picture is zoomed, and that crop is enhanced. The result stays the size on screen. At 100% those buttons still enhance the whole picture. The camera's file is unchanged.
 * **Smart search draws a line under the last camera.** The pictures start below that line.
+* **Detection events shows the zone beside the type.** A row the camera named with a zone shows that number next to the type, such as Line crossing (zone 1). A row with no zone is unchanged.
 * **The search calendar opens right away.** AI search marks a day from the saved picture file name and does not read the detection log. Smart search asks the recorder for the month summary. The older clip-by-clip lookup is used only when that summary is missing.
 * **The new-picture line leaves when that check finishes.** It does not stay up while the described pictures are put in order. It still leaves when there are no new pictures.
 * **AI search can use a start and end day.** Each says All until a day is chosen. All searches every day. A chosen day is included, and one side can stay All. Pictures outside those days are still added to the database. The highest ranking pictures in the chosen days come first. Smart search still uses its own days.
