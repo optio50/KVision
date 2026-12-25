@@ -27,10 +27,30 @@ struct PictureBox {
 QString pictureFileKey(const QString &fileName, bool crop);
 QString pictureNvrKey(const QString &ip, int channel, qint64 timeMs, const QString &kind, bool crop);
 
-// The next 3:00 in the computer's own zone. A time that is already past waits
-// until the next night, so a computer that was off at 3:00 does not start the
-// job in the middle of the day.
-QDateTime nextPictureIndexAt(const QDateTime &now);
+// The first automatic pass waits one minute. Each later pass waits fifteen
+// minutes. There is no 3:00 run.
+constexpr int kPictureIndexFirstWaitMs = 60 * 1000;
+constexpr int kPictureIndexGapMs = 15 * 60 * 1000;
+// One pass describes this many pictures. A crop is described with its picture
+// and does not count as another picture. A by-hand run uses 0, which means no cap.
+constexpr int kPictureIndexPassCap = 200;
+
+int pictureIndexWaitMs(bool first);
+
+// A pass starts only when nothing else is using natural language picture search.
+bool pictureIndexPassMayStart(bool running, bool updating, bool searchBusy);
+
+// A picture that still needs a description. Newest file time goes first.
+// A file with no time sorts after files that have one.
+struct PicturePassChoice {
+    QString name;
+    qint64 timeMs = 0;
+    bool needsWhole = false;
+    bool needsCrop = false;
+};
+
+// cap of 0 or less keeps every picture that still needs a description.
+QVector<PicturePassChoice> pictureIndexPassFiles(QVector<PicturePassChoice> files, int cap);
 
 // file: keys whose picture is gone, and nvr: keys older than eight days.
 QStringList pictureIndexDroppedKeys(const QStringList &keys, const QSet<QString> &fileNames, qint64 nowMs);
@@ -102,7 +122,7 @@ QString pictureIndexHeartbeat(qint64 elapsedMs, int at, int total);
 struct PictureStore;
 
 // Describes saved event pictures, and keeps descriptions Find can reuse.
-// The night run and the Settings button do not ask a recorder.
+// The regular pass and the Settings button do not ask a recorder.
 class PictureIndex : public QObject
 {
     Q_OBJECT
@@ -111,19 +131,33 @@ class PictureIndex : public QObject
     Q_PROPERTY(bool updating READ updating NOTIFY updatingChanged)
     Q_PROPERTY(bool upscaylInstalled READ upscaylInstalled NOTIFY toolsChanged)
     Q_PROPERTY(bool pictureServiceInstalled READ pictureServiceInstalled NOTIFY toolsChanged)
+    Q_PROPERTY(bool otherScoreInstalled READ otherScoreInstalled NOTIFY toolsChanged)
     Q_PROPERTY(bool canUpdateTools READ canUpdateTools NOTIFY toolsChanged)
+    Q_PROPERTY(QString updatingTool READ updatingTool NOTIFY updatingChanged)
 
 public:
     explicit PictureIndex(QObject *parent = nullptr);
     ~PictureIndex() override;
 
     void setConfigFile(const QString &path);
-    // The model AI search and the night index ask for.
+    // The model AI search and the picture index ask for.
     QString modelName() const;
     void startScheduler();
 
     Q_INVOKABLE void indexNow();
-    Q_INVOKABLE void updateTools();
+    // True while AI search is describing pictures. The regular pass waits.
+    void setSearchBusy(bool busy);
+    bool searchBusy() const { return m_searchBusy; }
+    // The picture-service lock, shared with the program that stays up when
+    // this window is closed. False when a pass or a search already holds it.
+    bool claimDescription();
+    void releaseDescription();
+    Q_INVOKABLE void updateUpscayl();
+    Q_INVOKABLE void updatePictureService();
+    Q_INVOKABLE void updateOtherScore();
+    Q_INVOKABLE void installUpscayl();
+    Q_INVOKABLE void installPictureService();
+    Q_INVOKABLE void installOtherScore();
     Q_INVOKABLE void refreshTools();
     Q_INVOKABLE void setNote(const QString &text);
     // A display copy of the detection rectangle. It is not written into the
@@ -135,7 +169,9 @@ public:
     bool updating() const { return m_updating; }
     bool upscaylInstalled() const { return m_upscaylInstalled; }
     bool pictureServiceInstalled() const { return m_pictureServiceInstalled; }
-    bool canUpdateTools() const { return m_upscaylInstalled || m_pictureServiceInstalled; }
+    bool otherScoreInstalled() const { return m_otherScoreInstalled; }
+    bool canUpdateTools() const { return m_upscaylInstalled || m_pictureServiceInstalled || m_otherScoreInstalled; }
+    QString updatingTool() const { return m_updatingTool; }
 
     bool vectorFor(const QString &key, QVector<float> *vector) const;
     bool remember(const QString &key, const QVector<float> &vector);
@@ -160,11 +196,13 @@ signals:
     void toolsChanged();
 
 private:
-    void startJob(const QString &how);
-    void armTimer(bool announce);
-    void onNight();
+    bool startJob(const QString &how, int cap);
+    void armTimer(bool first);
+    void onPass();
+    void runWaitingPass();
     void ensureBoxes();
     QString installerScript() const;
+    void runTool(const QString &which, bool install);
 
     std::shared_ptr<PictureStore> m_store;
     std::shared_ptr<std::atomic<bool>> m_stop;
@@ -180,8 +218,12 @@ private:
     QStringList m_updateLines;
     bool m_running = false;
     bool m_updating = false;
+    bool m_searchBusy = false;
+    bool m_passDue = false;
     bool m_upscaylInstalled = false;
     bool m_pictureServiceInstalled = false;
+    bool m_otherScoreInstalled = false;
+    QString m_updatingTool;
 };
 
 #endif

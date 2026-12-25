@@ -23,6 +23,7 @@ Window {
     property int rankToken: 0
     property int selectedIndex: -1
     property string note: ""
+    property string gapNote: ""
     property var results: []
     property bool cropToTarget: true
     property bool savedSearch: false
@@ -293,7 +294,57 @@ Window {
     function stopRank() {
         ClipRank.cancel();
         ranking = false;
+        gapNote = "";
         rankToken = rankToken + 1;
+    }
+
+    function applySavedHits(hits, finished) {
+        var keepKey = "";
+        var keepRect = false;
+        if (selectedIndex >= 0 && selectedIndex < results.length) {
+            keepKey = results[selectedIndex].indexKey || "";
+            keepRect = results[selectedIndex].showRectangle === true;
+        }
+        var hadPicture = results.length > 0 && !!results[0].image;
+        var list = [];
+        var newIndex = -1;
+        var i;
+        for (i = 0; i < hits.length; ++i) {
+            var src = hits[i];
+            list.push({
+                "image": src.image || "",
+                "timeMs": src.timeMs || 0,
+                "kind": src.kind || "",
+                "detail": src.detail || "",
+                "cameraName": src.cameraName || "",
+                "channelId": src.channelId || 0,
+                "recorderIp": src.recorderIp || "",
+                "indexKey": src.indexKey || "",
+                "indexKeyFull": src.indexKeyFull || "",
+                "logNote": src.logNote || "",
+                "showRectangle": src.showRectangle === true
+            });
+            if (keepKey !== "" && (src.indexKey || "") === keepKey
+                    && (src.showRectangle === true) === keepRect)
+                newIndex = list.length - 1;
+        }
+        results = list;
+        resultsSpanDays = true;
+        if (newIndex >= 0)
+            selectedIndex = newIndex;
+        else if (!hadPicture && list.length > 0) {
+            selectedIndex = -1;
+            showFirstPicture();
+        } else if (finished && newIndex < 0)
+            selectedIndex = -1;
+        if (list.length > 0)
+            note = savedResultNote();
+        else if (gapNote.length > 0)
+            note = "";
+        else if (finished)
+            note = qsTr("No saved pictures have a description yet.");
+        if (finished)
+            ranking = false;
     }
 
     function useRecorderSearch() {
@@ -399,9 +450,8 @@ Window {
             next.setDate(next.getDate() + 1);
             endMs = next.getTime();
         }
-        note = ClipRank.indexesNewPictures(startMs, endMs)
-                ? qsTr("Checking for new pictures and adding them to the database.")
-                : qsTr("Searching saved pictures.");
+        note = qsTr("Searching saved pictures.");
+        gapNote = "";
         ClipRank.rankSaved(words, rankToken, startMs, endMs);
     }
 
@@ -421,7 +471,7 @@ Window {
         }
         ranking = true;
         rankToken = rankToken + 1;
-        note = qsTr("Asking the picture service…");
+        note = qsTr("Asking natural language picture search…");
         ClipRank.rank(words, paths, keys, rankToken);
     }
 
@@ -1215,7 +1265,7 @@ Window {
             color: "#8898a6"
             font.pixelSize: 12
             wrapMode: Text.WordWrap
-            text: qsTr("Find checks for pictures saved since the last index when the chosen days include today, then searches. A search of earlier days uses the descriptions already saved. Start and End choose the days. All searches every day. Cameras and tags are not used. The highest ranking pictures come first.")
+            text: qsTr("Find shows the pictures already described, highest ranking first. When the chosen days include today, up to 200 pictures still waiting are described newest first, and then Find stops. A line under the list names how many are not in the search yet and the times they cover. The Find button says Find again when that list is done. A search of earlier days uses the descriptions already saved. Start and End choose the days. All searches every day. Cameras and tags are not used.")
         }
 
         ColumnLayout {
@@ -1813,7 +1863,7 @@ Window {
         id: rankRow
         anchors.left: parent.left
         anchors.right: parent.right
-        anchors.bottom: noteBar.top
+        anchors.bottom: gapBar.top
         anchors.leftMargin: 12
         anchors.rightMargin: 12
         height: visible ? 40 : 0
@@ -1835,18 +1885,15 @@ Window {
                 font.pixelSize: 13
                 background: Rectangle { color: "#0f151b"; border.color: "#445566"; radius: 3 }
                 onAccepted: {
-                    if (smartWindow.savedSearch) {
-                        if (!PictureIndex.running && !PictureIndex.updating)
-                            smartWindow.searchSaved();
-                    } else {
+                    if (smartWindow.savedSearch)
+                        smartWindow.searchSaved();
+                    else
                         smartWindow.rankPictures();
-                    }
                 }
             }
             Button {
                 text: smartWindow.ranking ? qsTr("Finding…") : qsTr("Find")
                 enabled: rankField.text.trim().length > 0 && !smartWindow.busy && !smartWindow.ranking
-                         && !(smartWindow.savedSearch && (PictureIndex.running || PictureIndex.updating))
                 onClicked: smartWindow.savedSearch ? smartWindow.searchSaved() : smartWindow.rankPictures()
             }
             Button {
@@ -1862,6 +1909,33 @@ Window {
                 ToolTip.visible: hovered
                 ToolTip.text: qsTr("Describe saved pictures that are not in the index yet. This does not ask a recorder.")
             }
+        }
+    }
+
+    Rectangle {
+        id: gapBar
+        z: 2
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: noteBar.top
+        height: smartWindow.savedSearch && smartWindow.gapNote.length > 0
+                ? Math.min(48, gapLabel.implicitHeight + 12) : 0
+        color: "#151d24"
+        border.width: height > 0 ? 1 : 0
+        border.color: "#2a3540"
+
+        Text {
+            id: gapLabel
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.top: parent.top
+            anchors.margins: 6
+            text: smartWindow.gapNote
+            wrapMode: Text.WordWrap
+            elide: Text.ElideRight
+            maximumLineCount: 2
+            color: "#d5dee6"
+            font.pixelSize: 12
         }
     }
 
@@ -1899,15 +1973,21 @@ Window {
     Connections {
         target: ClipRank
         onProgress: {
-            if (token !== smartWindow.rankToken || !smartWindow.ranking)
+            if (token !== smartWindow.rankToken || !smartWindow.ranking || smartWindow.savedSearch)
                 return;
-            if (smartWindow.savedSearch) {
-                smartWindow.note = (total <= 0 || done >= total)
-                        ? ""
-                        : ClipRank.catchUpNote(done, total);
-                return;
-            }
             smartWindow.note = qsTr("Looking at picture %1 of %2.").arg(done).arg(total);
+        }
+        onGapChanged: {
+            if (token !== smartWindow.rankToken || !smartWindow.savedSearch)
+                return;
+            smartWindow.gapNote = line || "";
+            if (smartWindow.results.length === 0 || !smartWindow.results[0].image)
+                smartWindow.note = smartWindow.gapNote.length > 0 ? "" : smartWindow.note;
+        }
+        onSavedUpdated: {
+            if (token !== smartWindow.rankToken || !smartWindow.savedSearch)
+                return;
+            smartWindow.applySavedHits(hits, false);
         }
         onFinished: {
             if (token !== smartWindow.rankToken)
@@ -1928,31 +2008,7 @@ Window {
         onSavedFinished: {
             if (token !== smartWindow.rankToken)
                 return;
-            smartWindow.ranking = false;
-            smartWindow.note = hits.length
-                    ? smartWindow.savedResultNote()
-                    : qsTr("No saved pictures have a description yet.");
-            var list = [];
-            for (var i = 0; i < hits.length; ++i) {
-                var src = hits[i];
-                list.push({
-                    "image": src.image || "",
-                    "timeMs": src.timeMs || 0,
-                    "kind": src.kind || "",
-                    "detail": src.detail || "",
-                    "cameraName": src.cameraName || "",
-                    "channelId": src.channelId || 0,
-                    "recorderIp": src.recorderIp || "",
-                    "indexKey": src.indexKey || "",
-                    "indexKeyFull": src.indexKeyFull || "",
-                    "logNote": src.logNote || "",
-                    "showRectangle": src.showRectangle === true
-                });
-            }
-            smartWindow.results = list;
-            smartWindow.selectedIndex = -1;
-            smartWindow.resultsSpanDays = true;
-            smartWindow.showFirstPicture();
+            smartWindow.applySavedHits(hits, true);
         }
         onFailed: {
             if (token !== smartWindow.rankToken)

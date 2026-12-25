@@ -11,6 +11,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QJsonValue>
+#include <QLocale>
 #include <QMetaObject>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
@@ -74,6 +75,100 @@ QString savedFindCatchUpNote(int done, int total)
     return QStringLiteral("Checking for new pictures and adding them to the database.");
 }
 
+namespace {
+
+QString gapClock(const QDateTime &when, bool withDate)
+{
+    const QLocale locale = QLocale::c();
+    if (withDate)
+        return locale.toString(when, QStringLiteral("MMM d, h:mm AP"));
+    return locale.toString(when, QStringLiteral("h:mm AP"));
+}
+
+} // namespace
+
+SavedPictureGap savedPictureGap(const QVector<qint64> &timesMs, qint64 startMs, qint64 endMs)
+{
+    SavedPictureGap gap;
+    for (qint64 timeMs : timesMs) {
+        if (!savedHitInRange(timeMs, startMs, endMs))
+            continue;
+        ++gap.count;
+        if (timeMs <= 0)
+            continue;
+        if (gap.earliestMs <= 0 || timeMs < gap.earliestMs)
+            gap.earliestMs = timeMs;
+        if (timeMs > gap.latestMs)
+            gap.latestMs = timeMs;
+    }
+    return gap;
+}
+
+QString savedPictureGapLine(const SavedPictureGap &gap)
+{
+    if (gap.count <= 0)
+        return QString();
+    const QString noun = gap.count == 1 ? QStringLiteral("picture") : QStringLiteral("pictures");
+    const QString verb = gap.count == 1 ? QStringLiteral("is") : QStringLiteral("are");
+    if (gap.earliestMs <= 0 || gap.latestMs <= 0)
+        return QStringLiteral("%1 %2 %3 not in this search yet.").arg(gap.count).arg(noun).arg(verb);
+    const QDateTime early = QDateTime::fromMSecsSinceEpoch(gap.earliestMs);
+    const QDateTime late = QDateTime::fromMSecsSinceEpoch(gap.latestMs);
+    const bool dated = early.date() != late.date();
+    const QString earlyText = gapClock(early, dated);
+    const QString lateText = gapClock(late, dated);
+    if (gap.earliestMs == gap.latestMs)
+        return QStringLiteral("%1 %2 at %3 %4 not in this search yet.").arg(gap.count).arg(noun).arg(earlyText).arg(verb);
+    return QStringLiteral("%1 %2 from %3 to %4 %5 not in this search yet.")
+        .arg(gap.count)
+        .arg(noun)
+        .arg(earlyText)
+        .arg(lateText)
+        .arg(verb);
+}
+
+QString savedSearchGapLine(bool indexesNew, const SavedPictureGap &gap)
+{
+    if (!indexesNew)
+        return QString();
+    return savedPictureGapLine(gap);
+}
+
+QStringList savedSearchDescribeOrder(const QStringList &paths, qint64 startMs, qint64 endMs,
+                                     bool indexesNew, int cap)
+{
+    if (!indexesNew)
+        return QStringList();
+    struct Item {
+        QString path;
+        qint64 timeMs = 0;
+    };
+    QVector<Item> items;
+    items.reserve(paths.size());
+    for (const QString &path : paths) {
+        const qint64 timeMs = savedPictureFileMs(QFileInfo(path).fileName());
+        if (!savedHitInRange(timeMs, startMs, endMs))
+            continue;
+        items.append(Item{path, timeMs});
+    }
+    std::stable_sort(items.begin(), items.end(), [](const Item &a, const Item &b) {
+        const bool aTimed = a.timeMs > 0;
+        const bool bTimed = b.timeMs > 0;
+        if (aTimed != bTimed)
+            return aTimed;
+        if (aTimed && a.timeMs != b.timeMs)
+            return a.timeMs > b.timeMs;
+        return false;
+    });
+    if (cap > 0 && items.size() > cap)
+        items.resize(cap);
+    QStringList out;
+    out.reserve(items.size());
+    for (const Item &item : items)
+        out.append(item.path);
+    return out;
+}
+
 QVector<int> orderByScore(const QVector<ClipScore> &scores)
 {
     QVector<int> order;
@@ -132,13 +227,27 @@ ClipRank::ClipRank(QObject *parent)
 
 void ClipRank::setPictureIndex(PictureIndex *index)
 {
+    if (m_pictures == index)
+        return;
+    if (m_pictures)
+        disconnect(m_pictures, nullptr, this, nullptr);
     m_pictures = index;
+    if (!m_pictures)
+        return;
+    connect(m_pictures, &PictureIndex::runningChanged, this, &ClipRank::onPictureServiceFree);
+    connect(m_pictures, &PictureIndex::updatingChanged, this, &ClipRank::onPictureServiceFree);
 }
 
 void ClipRank::cancel()
 {
     ++m_generation;
     m_catchUp = false;
+    m_wantDescribe = false;
+    m_resumeDescribe = false;
+    m_describeRetryArmed = false;
+    m_refreshQueued = false;
+    m_settleAfterRefresh = false;
+    m_lastHits.clear();
     if (m_reply) {
         QNetworkReply *reply = m_reply;
         m_reply = nullptr;
@@ -146,8 +255,11 @@ void ClipRank::cancel()
     }
     // A description learned before this stop stays on disk. The window cache
     // is separate and is cleared only by discard().
-    if (m_pictures)
+    if (m_pictures) {
         m_pictures->save();
+        m_pictures->releaseDescription();
+        m_pictures->setSearchBusy(false);
+    }
 }
 
 void ClipRank::discard()
@@ -293,12 +405,13 @@ void ClipRank::postPredict(const QByteArray &entries, const QByteArray &text, co
             bool parsed = false;
             const QVector<float> text = clipVectorFromPredict(body, &parsed);
             if (!httpOk || !parsed) {
-                failJob(tr("The picture service did not accept the words."));
+                failJob(tr("Natural language picture search did not accept the words."));
                 return;
             }
             m_text = text;
             if (m_savedSearch) {
-                startSavedCatchUp();
+                m_wantDescribe = indexesNewPictures(m_rangeStartMs, m_rangeEndMs);
+                requestSavedRefresh();
                 return;
             }
             startNextImage();
@@ -323,7 +436,10 @@ void ClipRank::postPredict(const QByteArray &entries, const QByteArray &text, co
             }
         }
         ++m_index;
-        emit progress(m_token, m_index, m_paths.size());
+        if (!m_catchUp)
+            emit progress(m_token, m_index, m_paths.size());
+        else if (parsed && !std::isnan(score))
+            requestSavedRefresh();
         startNextImage();
     });
 }
@@ -350,7 +466,7 @@ void ClipRank::startPing()
             return;
         const QByteArray body = reply->readAll().trimmed();
         if (reply->error() != QNetworkReply::NoError || body != "pong") {
-            failJob(tr("The Immich picture service is not running."));
+            failJob(tr("Natural language picture search is not running."));
             return;
         }
         startText();
@@ -404,21 +520,135 @@ void ClipRank::startNextImage()
     finishJob();
 }
 
-void ClipRank::startSavedCatchUp()
+void ClipRank::requestSavedRefresh()
 {
-    m_catchUp = false;
-    // New pictures are from today. A search of earlier days already has its
-    // descriptions from the 3:00 index.
-    if (!m_pictures || m_pictures->running() || m_pictures->updating()
-        || !indexesNewPictures(m_rangeStartMs, m_rangeEndMs)) {
-        finishSavedLater();
+    if (!m_pictures || m_text.isEmpty()) {
+        if (m_settleAfterRefresh && !m_catchUp) {
+            m_settleAfterRefresh = false;
+            emit savedFinished(m_token, m_lastHits);
+        }
         return;
     }
-    const QStringList paths = m_pictures->undescribedPicturePaths();
+    if (m_refreshing) {
+        m_refreshQueued = true;
+        return;
+    }
+    m_refreshing = true;
+    const int generation = m_generation;
+    const int token = m_token;
+    const qint64 startMs = m_rangeStartMs;
+    const qint64 endMs = m_rangeEndMs;
+    const bool indexes = indexesNewPictures(startMs, endMs);
+    PictureIndex *pictures = m_pictures;
+    auto text = std::make_shared<QVector<float>>(m_text);
+    text->detach();
+    QPointer<ClipRank> self(this);
+    std::thread([self, generation, token, text, startMs, endMs, indexes, pictures]() {
+        const SavedRankResult result = rankSavedPictures(pictures, *text, startMs, endMs);
+        SavedPictureGap gap;
+        if (indexes) {
+            QVector<qint64> times;
+            const QStringList paths = pictures->undescribedPicturePaths();
+            times.reserve(paths.size());
+            for (const QString &path : paths)
+                times.append(savedPictureFileMs(QFileInfo(path).fileName()));
+            gap = savedPictureGap(times, startMs, endMs);
+        }
+        if (!self)
+            return;
+        QMetaObject::invokeMethod(self.data(), [self, generation, token, result, gap, indexes]() {
+            if (!self || self->m_generation != generation)
+                return;
+            self->deliverSavedRefresh(token, result, gap, indexes);
+        }, Qt::QueuedConnection);
+    }).detach();
+}
+
+void ClipRank::deliverSavedRefresh(int token, const SavedRankResult &result, const SavedPictureGap &gap, bool indexes)
+{
+    m_refreshing = false;
+    const bool queued = m_refreshQueued;
+    m_refreshQueued = false;
+    const bool ready = result.status == SavedRankStatus::Ready;
+    if (ready)
+        m_lastHits = result.hits;
+
+    if (!indexes) {
+        emit gapChanged(token, QString());
+        if (!ready) {
+            failJob(savedRankReason(result.status));
+            return;
+        }
+        emit savedUpdated(token, result.hits);
+        emit savedFinished(token, result.hits);
+        return;
+    }
+
+    const bool waiting = gap.count > 0;
+    if (!ready && !waiting) {
+        emit gapChanged(token, QString());
+        if (!m_lastHits.isEmpty() && m_settleAfterRefresh && !m_catchUp) {
+            m_settleAfterRefresh = false;
+            emit savedFinished(token, m_lastHits);
+            return;
+        }
+        if (m_lastHits.isEmpty()) {
+            failJob(savedRankReason(result.status));
+            return;
+        }
+    } else {
+        emit gapChanged(token, savedSearchGapLine(true, gap));
+        emit savedUpdated(token, ready ? result.hits : QVariantList());
+    }
+
+    if (queued) {
+        requestSavedRefresh();
+        return;
+    }
+    if (m_wantDescribe) {
+        m_wantDescribe = false;
+        beginCatchUp();
+        return;
+    }
+    // A pass that is still running does not keep Find on Finding.
+    if (m_settleAfterRefresh && !m_catchUp) {
+        m_settleAfterRefresh = false;
+        emit savedFinished(token, m_lastHits);
+    }
+}
+
+void ClipRank::beginCatchUp()
+{
+    if (!m_savedSearch || !m_pictures || !indexesNewPictures(m_rangeStartMs, m_rangeEndMs)) {
+        emit savedFinished(m_token, m_lastHits);
+        return;
+    }
+    if (m_pictures->running() || m_pictures->updating()) {
+        m_resumeDescribe = true;
+        return;
+    }
+    const QStringList paths = savedSearchDescribeOrder(m_pictures->undescribedPicturePaths(),
+                                                       m_rangeStartMs, m_rangeEndMs, true,
+                                                       kPictureIndexPassCap);
     if (paths.isEmpty()) {
-        finishSavedLater();
+        emit savedFinished(m_token, m_lastHits);
         return;
     }
+    if (!m_pictures->claimDescription()) {
+        m_resumeDescribe = true;
+        if (!m_describeRetryArmed) {
+            m_describeRetryArmed = true;
+            const int generation = m_generation;
+            QTimer::singleShot(2000, this, [this, generation]() {
+                m_describeRetryArmed = false;
+                if (!current(generation))
+                    return;
+                retryDescribe();
+            });
+        }
+        return;
+    }
+    m_pictures->setSearchBusy(true);
     m_catchUp = true;
     m_paths = paths;
     m_keys.clear();
@@ -427,8 +657,25 @@ void ClipRank::startSavedCatchUp()
     m_scores = QVector<ClipScore>(paths.size());
     m_index = 0;
     m_savedSinceFlush = 0;
-    emit progress(m_token, 0, paths.size());
     startNextImage();
+}
+
+void ClipRank::retryDescribe()
+{
+    if (!m_resumeDescribe || !m_savedSearch || m_catchUp || !m_pictures)
+        return;
+    if (m_pictures->running() || m_pictures->updating())
+        return;
+    m_resumeDescribe = false;
+    m_wantDescribe = true;
+    requestSavedRefresh();
+}
+
+void ClipRank::onPictureServiceFree()
+{
+    if (!m_pictures || m_pictures->running() || m_pictures->updating())
+        return;
+    retryDescribe();
 }
 
 void ClipRank::finishJob()
@@ -438,9 +685,16 @@ void ClipRank::finishJob()
         m_paths.clear();
         m_keys.clear();
         m_scores.clear();
-        if (m_pictures)
+        if (m_pictures) {
             m_pictures->save();
-        finishSavedLater();
+            m_pictures->releaseDescription();
+            m_pictures->setSearchBusy(false);
+        }
+        const bool serviceBusy = m_pictures && (m_pictures->running() || m_pictures->updating());
+        const SavedSearchClose close = savedSearchClose(serviceBusy);
+        m_resumeDescribe = close.lookAgain;
+        m_settleAfterRefresh = !close.finding;
+        requestSavedRefresh();
         return;
     }
     bool any = false;
@@ -451,7 +705,7 @@ void ClipRank::finishJob()
         }
     }
     if (!any) {
-        failJob(tr("The picture service did not describe these pictures."));
+        failJob(tr("Natural language picture search did not describe these pictures."));
         return;
     }
     const QVector<int> order = orderByScore(m_scores);
@@ -533,51 +787,13 @@ SavedRankResult rankSavedPictures(PictureIndex *pictures, const QVector<float> &
     return result;
 }
 
-void ClipRank::finishSavedLater()
-{
-    // (0, 0) means no new pictures are left to add. Ordering the pictures
-    // already described happens off this thread, so the window can drop that
-    // line before the cards are ready.
-    emit progress(m_token, 0, 0);
-    const int generation = m_generation;
-    const int token = m_token;
-    const qint64 startMs = m_rangeStartMs;
-    const qint64 endMs = m_rangeEndMs;
-    PictureIndex *pictures = m_pictures;
-    auto text = std::make_shared<QVector<float>>(m_text);
-    text->detach();
-    m_text.clear();
-    QPointer<ClipRank> self(this);
-    std::thread([self, generation, token, text, startMs, endMs, pictures]() {
-        const SavedRankResult result = rankSavedPictures(pictures, *text, startMs, endMs);
-        if (!self)
-            return;
-        QMetaObject::invokeMethod(self.data(), [self, generation, token, result]() {
-            if (!self || self->m_generation != generation)
-                return;
-            self->applySavedRank(token, result);
-        }, Qt::QueuedConnection);
-    }).detach();
-}
-
-void ClipRank::applySavedRank(int token, const SavedRankResult &result)
-{
-    m_savedSearch = false;
-    m_scores.clear();
-    if (result.status != SavedRankStatus::Ready) {
-        failJob(savedRankReason(result.status));
-        return;
-    }
-    emit savedFinished(token, result.hits);
-}
-
 QString ClipRank::savedRankReason(SavedRankStatus status) const
 {
     switch (status) {
     case SavedRankStatus::NoneInDays:
         return tr("No saved pictures in those days.");
     case SavedRankStatus::NoneScored:
-        return tr("The picture service did not describe these pictures.");
+        return tr("Natural language picture search did not describe these pictures.");
     case SavedRankStatus::NoneDescribed:
     case SavedRankStatus::Ready:
         break;

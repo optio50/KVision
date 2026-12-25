@@ -24,9 +24,9 @@ QVector<int> orderByScore(const QVector<ClipScore> &scores);
 QString savedFindCatchUpNote(int done, int total);
 
 // New pictures are today's. A search that stops before today uses the
-// descriptions the 3:00 index already saved. 0 on a side leaves that side
-// open, so All still includes today. endMs is the first instant after the
-// end day. A broken today range still indexes.
+// descriptions already saved. 0 on a side leaves that side open, so All
+// still includes today. endMs is the first instant after the end day.
+// A broken today range still indexes.
 inline bool savedSearchIndexesNewPictures(qint64 startMs, qint64 endMs,
                                            qint64 todayStartMs, qint64 tomorrowStartMs)
 {
@@ -51,6 +51,44 @@ inline bool savedHitInRange(qint64 timeMs, qint64 startMs, qint64 endMs)
     if (endMs > 0 && timeMs >= endMs)
         return false;
     return true;
+}
+
+// Pictures in the chosen days that are not in the search yet.
+struct SavedPictureGap {
+    int count = 0;
+    qint64 earliestMs = 0;
+    qint64 latestMs = 0;
+};
+
+SavedPictureGap savedPictureGap(const QVector<qint64> &timesMs, qint64 startMs, qint64 endMs);
+
+// Empty when nothing is waiting. One picture says "is". A single time says "at".
+// A span that crosses midnight includes the date.
+QString savedPictureGapLine(const SavedPictureGap &gap);
+
+// Empty when this search does not describe new pictures, or nothing is waiting.
+QString savedSearchGapLine(bool indexesNew, const SavedPictureGap &gap);
+
+// Undescribed pictures to add, newest first, at most cap pictures.
+// cap of 0 or less means no limit. Empty when the search does not describe
+// new pictures. A file with no time stays only when both sides are open.
+QStringList savedSearchDescribeOrder(const QStringList &paths, qint64 startMs, qint64 endMs,
+                                     bool indexesNew, int cap);
+
+// Find has described the pictures it listed, at most 200. finding stays false
+// so the button returns to Find. lookAgain stays false: this search does not
+// describe another batch when a pass is still running.
+struct SavedSearchClose {
+    bool finding = false;
+    bool lookAgain = false;
+};
+
+inline SavedSearchClose savedSearchClose(bool)
+{
+    SavedSearchClose close;
+    close.finding = false;
+    close.lookAgain = false;
+    return close;
 }
 
 class PictureIndex;
@@ -92,9 +130,9 @@ public:
     explicit ClipRank(QObject *parent = nullptr);
 
     Q_INVOKABLE void rank(const QString &query, const QStringList &paths, const QStringList &keys, int token);
-    // Describes saved pictures the night index has not reached when the chosen
-    // days include today, then scores every saved picture that has a description
-    // and falls in the day range. Earlier days use the descriptions already saved.
+    // Scores saved pictures that already have a description, then describes at
+    // most 200 pictures the chosen days are still missing when those days
+    // include today. Earlier days use the descriptions already saved.
     // startMs and endMs of 0 leave that side open. Does not ask a recorder.
     Q_INVOKABLE void rankSaved(const QString &query, int token, qint64 startMs, qint64 endMs);
     // True when this search should describe pictures saved since the last index.
@@ -115,6 +153,10 @@ signals:
     void progress(int token, int done, int total);
     void finished(int token, const QVariantList &order);
     void savedFinished(int token, const QVariantList &hits);
+    // The list so far. Find stays busy until savedFinished.
+    void savedUpdated(int token, const QVariantList &hits);
+    // Pictures in the chosen days that are not in the list yet. Empty when none are.
+    void gapChanged(int token, const QString &line);
     void failed(int token, const QString &reason);
 
 private:
@@ -131,6 +173,13 @@ private:
     class PictureIndex *m_pictures = nullptr;
     bool m_savedSearch = false;
     bool m_catchUp = false;
+    bool m_refreshing = false;
+    bool m_refreshQueued = false;
+    bool m_wantDescribe = false;
+    bool m_resumeDescribe = false;
+    bool m_describeRetryArmed = false;
+    bool m_settleAfterRefresh = false;
+    QVariantList m_lastHits;
     qint64 m_rangeStartMs = 0;
     qint64 m_rangeEndMs = 0;
     int m_index = 0;
@@ -139,12 +188,13 @@ private:
     QString searchModel() const;
     void startPing();
     void startText();
-    void startSavedCatchUp();
     void startNextImage();
     void finishJob();
-    // Clears the new-picture line, then orders described pictures away from the UI thread.
-    void finishSavedLater();
-    void applySavedRank(int token, const SavedRankResult &result);
+    void requestSavedRefresh();
+    void deliverSavedRefresh(int token, const SavedRankResult &result, const SavedPictureGap &gap, bool indexes);
+    void beginCatchUp();
+    void retryDescribe();
+    void onPictureServiceFree();
     QString savedRankReason(SavedRankStatus status) const;
     void failJob(const QString &reason);
     bool current(int generation) const;

@@ -1,6 +1,7 @@
 #include "pictureindex.h"
 
 #include "cliprank.h"
+#include "otherscore.h"
 #include "eventlog.h"
 #include "pictureenhance.h"
 #include "picturepath.h"
@@ -34,7 +35,9 @@
 #include <QTimer>
 #include <QUrl>
 
+#include <algorithm>
 #include <functional>
+#include <utility>
 
 namespace {
 
@@ -170,12 +173,36 @@ QString pictureNvrKey(const QString &ip, int channel, qint64 timeMs, const QStri
     return key;
 }
 
-QDateTime nextPictureIndexAt(const QDateTime &now)
+int pictureIndexWaitMs(bool first)
 {
-    QDateTime at(now.date(), QTime(3, 0), now.timeSpec());
-    if (now < at)
-        return at;
-    return at.addDays(1);
+    return first ? kPictureIndexFirstWaitMs : kPictureIndexGapMs;
+}
+
+bool pictureIndexPassMayStart(bool running, bool updating, bool searchBusy)
+{
+    return !running && !updating && !searchBusy;
+}
+
+QVector<PicturePassChoice> pictureIndexPassFiles(QVector<PicturePassChoice> files, int cap)
+{
+    QVector<PicturePassChoice> waiting;
+    waiting.reserve(files.size());
+    for (const PicturePassChoice &file : files) {
+        if (file.needsWhole || file.needsCrop)
+            waiting.append(file);
+    }
+    std::stable_sort(waiting.begin(), waiting.end(), [](const PicturePassChoice &a, const PicturePassChoice &b) {
+        const bool aTimed = a.timeMs > 0;
+        const bool bTimed = b.timeMs > 0;
+        if (aTimed != bTimed)
+            return aTimed;
+        if (aTimed && a.timeMs != b.timeMs)
+            return a.timeMs > b.timeMs;
+        return false;
+    });
+    if (cap > 0 && waiting.size() > cap)
+        waiting.resize(cap);
+    return waiting;
 }
 
 QStringList pictureIndexDroppedKeys(const QStringList &keys, const QSet<QString> &fileNames, qint64 nowMs)
@@ -322,6 +349,7 @@ QHash<QString, PictureBox> pictureBoxesFromLog(const QString &logText, const QSt
             continue;
         if (parts.last().startsWith(QStringLiteral("via ")))
             parts.removeLast();
+        detectionLogTakeReclassified(&parts);
         QString where;
         while (!parts.isEmpty() && (parts.last().startsWith(QStringLiteral("box "))
                                     || parts.last().startsWith(QStringLiteral("zone "))
@@ -436,6 +464,7 @@ struct DetectionLine {
     qint64 secs = 0;
     QString recorderIp;
     int channel = 0;
+    bool reclassified = false;
 };
 
 DetectionLine parseDetectionLine(const QString &raw)
@@ -446,6 +475,7 @@ DetectionLine parseDetectionLine(const QString &raw)
         return line;
     if (parts.last().startsWith(QStringLiteral("via ")))
         parts.removeLast();
+    line.reclassified = detectionLogTakeReclassified(&parts);
     while (!parts.isEmpty() && (parts.last().startsWith(QStringLiteral("box "))
                                 || parts.last().startsWith(QStringLiteral("zone "))
                                 || parts.last().startsWith(QStringLiteral("poly "))))
@@ -613,7 +643,7 @@ QHash<QString, SavedPictureFacts> pictureFactsFromLog(const QString &logText, co
         SavedPictureFacts facts;
         facts.cameraName = line.cameraName;
         facts.kind = line.kind;
-        facts.detail = line.eventName;
+        facts.detail = line.reclassified ? detectionLogReclassifiedDetail(line.eventName) : line.eventName;
         facts.timeMs = line.timeMs;
         facts.recorderIp = line.recorderIp;
         facts.channel = line.channel;
@@ -788,13 +818,31 @@ QStringList PictureIndex::undescribedPicturePaths() const
         return out;
     const QDir pictureDir(m_configDir + QStringLiteral("/logs/pictures"));
     const QStringList files = pictureDir.entryList({QStringLiteral("*.jpg"), QStringLiteral("*.JPG")}, QDir::Files, QDir::Name);
-    QMutexLocker lock(&m_store->mu);
-    for (const QString &name : files) {
-        const QString key = pictureFileKey(name, false);
-        if (key.isEmpty() || m_store->rows.contains(key))
-            continue;
-        out.append(pictureDir.filePath(name));
+    struct TimedPath {
+        QString path;
+        qint64 timeMs = 0;
+    };
+    QVector<TimedPath> pending;
+    {
+        QMutexLocker lock(&m_store->mu);
+        for (const QString &name : files) {
+            const QString key = pictureFileKey(name, false);
+            if (key.isEmpty() || m_store->rows.contains(key))
+                continue;
+            pending.append(TimedPath{pictureDir.filePath(name), savedPictureFileMs(name)});
+        }
     }
+    std::stable_sort(pending.begin(), pending.end(), [](const TimedPath &a, const TimedPath &b) {
+        const bool aTimed = a.timeMs > 0;
+        const bool bTimed = b.timeMs > 0;
+        if (aTimed != bTimed)
+            return aTimed;
+        if (aTimed && a.timeMs != b.timeMs)
+            return a.timeMs > b.timeMs;
+        return false;
+    });
+    for (const TimedPath &picture : pending)
+        out.append(picture.path);
     return out;
 }
 
@@ -916,11 +964,15 @@ void PictureIndex::refreshTools()
                                               fromPath, QCoreApplication::applicationDirPath(), QDir::homePath());
     const bool upscayl = cmd.ok();
     const QString python = QDir::homePath() + QStringLiteral("/.local/share/kvision/immich-ml/venv/bin/python");
-    const bool service = QFileInfo(python).isExecutable();
-    if (upscayl == m_upscaylInstalled && service == m_pictureServiceInstalled)
+    const QString servicePip = QDir::homePath() + QStringLiteral("/.local/share/kvision/immich-ml/venv/bin/pip");
+    // A half-made environment has python and no pip. That is not installed.
+    const bool service = QFileInfo(python).isExecutable() && QFileInfo(servicePip).isExecutable();
+    const bool other = QFileInfo(otherScorePythonPath()).isExecutable() && QFileInfo(otherScorePipPath()).isExecutable();
+    if (upscayl == m_upscaylInstalled && service == m_pictureServiceInstalled && other == m_otherScoreInstalled)
         return;
     m_upscaylInstalled = upscayl;
     m_pictureServiceInstalled = service;
+    m_otherScoreInstalled = other;
     emit toolsChanged();
 }
 
@@ -942,71 +994,105 @@ void PictureIndex::startScheduler()
         return;
     m_timer = new QTimer(this);
     m_timer->setSingleShot(true);
-    connect(m_timer, &QTimer::timeout, this, &PictureIndex::onNight);
+    connect(m_timer, &QTimer::timeout, this, &PictureIndex::onPass);
     armTimer(true);
 }
 
-void PictureIndex::armTimer(bool announce)
+void PictureIndex::armTimer(bool first)
 {
     if (!m_timer)
         return;
-    const QDateTime when = nextPictureIndexAt(QDateTime::currentDateTime());
-    qint64 ms = QDateTime::currentDateTime().msecsTo(when);
+    int ms = pictureIndexWaitMs(first);
     if (ms < 1000)
         ms = 1000;
-    if (ms > 2147483647LL)
-        ms = 2147483647LL;
-    m_timer->start(int(ms));
-    if (!announce)
+    m_timer->start(ms);
+    if (!first)
         return;
-    const QString line = QStringLiteral("Next automatic run at %1.").arg(when.toString(QStringLiteral("yyyy-MM-dd h:mm AP")));
+    const QString line = QStringLiteral("Saved pictures are described every 15 minutes, newest first. The first pass is in about a minute.");
     pictureStatus(line);
     if (!m_running)
         setNote(line);
 }
 
-void PictureIndex::onNight()
+void PictureIndex::onPass()
 {
-    if (!m_running && !m_updating)
-        startJob(QStringLiteral("the night run"));
-    else
-        pictureStatus(QStringLiteral("The night run waited because indexing is already running."));
     armTimer(false);
+    if (!pictureIndexPassMayStart(m_running, m_updating, m_searchBusy)) {
+        m_passDue = true;
+        pictureStatus(QStringLiteral("The picture pass waited because natural language picture search is in use."));
+        return;
+    }
+    m_passDue = false;
+    if (!startJob(QStringLiteral("the regular pass"), kPictureIndexPassCap))
+        m_passDue = true;
+}
+
+void PictureIndex::runWaitingPass()
+{
+    if (!m_passDue)
+        return;
+    if (!pictureIndexPassMayStart(m_running, m_updating, m_searchBusy))
+        return;
+    m_passDue = false;
+    if (!startJob(QStringLiteral("the regular pass"), kPictureIndexPassCap))
+        m_passDue = true;
+}
+
+void PictureIndex::setSearchBusy(bool busy)
+{
+    if (m_searchBusy == busy)
+        return;
+    m_searchBusy = busy;
+    if (!busy)
+        runWaitingPass();
+}
+
+bool PictureIndex::claimDescription()
+{
+    if (m_configDir.isEmpty())
+        return false;
+    if (!m_lock)
+        m_lock = new QLockFile(m_configDir + QStringLiteral("/logs/picture-index.lock"));
+    m_lock->setStaleLockTime(0);
+    return m_lock->tryLock(100);
+}
+
+void PictureIndex::releaseDescription()
+{
+    if (m_lock && m_lock->isLocked())
+        m_lock->unlock();
 }
 
 void PictureIndex::indexNow()
 {
-    startJob(QStringLiteral("by hand"));
+    startJob(QStringLiteral("by hand"), 0);
 }
 
-void PictureIndex::startJob(const QString &how)
+bool PictureIndex::startJob(const QString &how, int cap)
 {
     if (m_configDir.isEmpty()) {
         const QString line = tr("The picture folder is not ready.");
         pictureStatus(line);
         setNote(line);
-        return;
+        return false;
     }
     if (m_running) {
         const QString line = tr("Indexing is already running.");
         pictureStatus(line);
         setNote(line);
-        return;
+        return false;
     }
     if (m_updating) {
         const QString line = tr("The picture tools are updating.");
         pictureStatus(line);
         setNote(line);
-        return;
+        return false;
     }
-    if (!m_lock)
-        m_lock = new QLockFile(m_configDir + QStringLiteral("/logs/picture-index.lock"));
-    m_lock->setStaleLockTime(0);
-    if (!m_lock->tryLock(100)) {
+    if (!claimDescription()) {
         const QString line = tr("Indexing is already running.");
         pictureStatus(line);
         setNote(line);
-        return;
+        return false;
     }
 
     m_running = true;
@@ -1018,7 +1104,7 @@ void PictureIndex::startJob(const QString &how)
     const std::shared_ptr<PictureStore> store = m_store;
     const std::shared_ptr<std::atomic<bool>> stop = m_stop;
     QPointer<PictureIndex> self(this);
-    QThread *worker = QThread::create([self, store, stop, how, configDir, note, model]() {
+    QThread *worker = QThread::create([self, store, stop, how, configDir, note, model, cap]() {
         auto status = [&](const QString &line) {
             pictureStatus(line);
             *note = line;
@@ -1045,24 +1131,43 @@ void PictureIndex::startJob(const QString &how)
         };
         QVector<Job> jobs;
         int already = 0;
+        bool moreWaiting = false;
         {
             QMutexLocker lock(&store->mu);
+            QVector<PicturePassChoice> pending;
             for (const QString &name : files) {
                 const QString fullKey = pictureFileKey(name, false);
                 if (fullKey.isEmpty())
                     continue;
-                if (store->rows.contains(fullKey))
+                const bool hasBox = boxes.contains(name);
+                const bool wholeDone = store->rows.contains(fullKey);
+                const bool cropDone = hasBox && store->rows.contains(pictureFileKey(name, true));
+                if (wholeDone)
                     ++already;
-                else
-                    jobs.append(Job{fullKey, pictureDir.filePath(name), false, PictureBox()});
-                const auto box = boxes.constFind(name);
+                if (cropDone)
+                    ++already;
+                if (wholeDone && (!hasBox || cropDone))
+                    continue;
+                PicturePassChoice choice;
+                choice.name = name;
+                choice.timeMs = savedPictureFileMs(name);
+                choice.needsWhole = !wholeDone;
+                choice.needsCrop = hasBox && !cropDone;
+                pending.append(choice);
+            }
+            const int waitingFiles = pending.size();
+            pending = pictureIndexPassFiles(std::move(pending), cap);
+            moreWaiting = cap > 0 && waitingFiles > pending.size();
+            for (const PicturePassChoice &choice : pending) {
+                const QString path = pictureDir.filePath(choice.name);
+                if (choice.needsWhole)
+                    jobs.append(Job{pictureFileKey(choice.name, false), path, false, PictureBox()});
+                if (!choice.needsCrop)
+                    continue;
+                const auto box = boxes.constFind(choice.name);
                 if (box == boxes.constEnd())
                     continue;
-                const QString cropKey = pictureFileKey(name, true);
-                if (store->rows.contains(cropKey))
-                    ++already;
-                else
-                    jobs.append(Job{cropKey, pictureDir.filePath(name), true, box.value()});
+                jobs.append(Job{pictureFileKey(choice.name, true), path, true, box.value()});
             }
         }
 
@@ -1099,6 +1204,8 @@ void PictureIndex::startJob(const QString &how)
                 line = QStringLiteral("Finished. %1 new descriptions. %2 were already described.").arg(fresh).arg(already);
             if (dropped > 0)
                 line += QStringLiteral(" Removed %1 for pictures that are gone.").arg(dropped);
+            if (moreWaiting && extra.isEmpty())
+                line += QStringLiteral(" More pictures are still waiting.");
             status(line);
         };
 
@@ -1117,12 +1224,17 @@ void PictureIndex::startJob(const QString &how)
             return;
         }
 
-        // One picture at a time, off the window thread. The picture service is
+        // One picture at a time, off the window thread. Natural language picture search is
         // left at its normal priority: this user can lower that priority and
         // cannot put it back.
         QNetworkAccessManager net;
         if (!serviceAnswers(&net, stop)) {
-            const QString line = QStringLiteral("The Immich picture service is not running.");
+            const int dropped = droppedCount();
+            if (self)
+                self->save();
+            QString line = QStringLiteral("Natural language picture search is not running.");
+            if (dropped > 0)
+                line += QStringLiteral(" Removed %1 for pictures that are gone.").arg(dropped);
             status(line);
             return;
         }
@@ -1166,7 +1278,7 @@ void PictureIndex::startJob(const QString &how)
             if (job.crop)
                 bytes = cropJpeg(bytes, job.box);
             if (bytes.isEmpty()) {
-                // A target crop that does not fit is left for the next night.
+                // A target crop that does not fit is left for the next pass.
                 if (!job.crop)
                     report(QStringLiteral("Could not read %1.").arg(name));
                 continue;
@@ -1203,7 +1315,7 @@ void PictureIndex::startJob(const QString &how)
         if (stopped)
             finishLine(fresh, dropped, QStringLiteral("Stopped. %1 new descriptions were kept.").arg(fresh));
         else if (serviceFailed)
-            finishLine(fresh, dropped, QStringLiteral("The picture service stopped. %1 new descriptions were kept.").arg(fresh));
+            finishLine(fresh, dropped, QStringLiteral("Natural language picture search stopped. %1 new descriptions were kept.").arg(fresh));
         else
             finishLine(fresh, dropped, QString());
     });
@@ -1212,15 +1324,46 @@ void PictureIndex::startJob(const QString &how)
         if (m_worker == worker)
             m_worker = nullptr;
         worker->deleteLater();
-        if (m_lock && m_lock->isLocked())
-            m_lock->unlock();
+        releaseDescription();
         m_running = false;
         emit runningChanged();
+        runWaitingPass();
     });
     worker->start();
+    return true;
 }
 
-void PictureIndex::updateTools()
+void PictureIndex::updateUpscayl()
+{
+    runTool(QStringLiteral("upscayl"), false);
+}
+
+void PictureIndex::updatePictureService()
+{
+    runTool(QStringLiteral("picture"), false);
+}
+
+void PictureIndex::updateOtherScore()
+{
+    runTool(QStringLiteral("other"), false);
+}
+
+void PictureIndex::installUpscayl()
+{
+    runTool(QStringLiteral("upscayl"), true);
+}
+
+void PictureIndex::installPictureService()
+{
+    runTool(QStringLiteral("picture"), true);
+}
+
+void PictureIndex::installOtherScore()
+{
+    runTool(QStringLiteral("other"), true);
+}
+
+void PictureIndex::runTool(const QString &which, bool install)
 {
     if (m_running) {
         const QString line = tr("Indexing is already running.");
@@ -1231,10 +1374,49 @@ void PictureIndex::updateTools()
     if (m_updating)
         return;
     refreshTools();
-    if (!canUpdateTools()) {
-        const QString line = tr("Upscayl and the picture service are not installed.");
-        toolsStatus(line);
-        setNote(line);
+    QString check;
+    QString blocked;
+    QString starting;
+    bool present = false;
+    if (which == QLatin1String("upscayl")) {
+        present = m_upscaylInstalled;
+        if (install) {
+            check = QStringLiteral("install-upscayl");
+            blocked = tr("Upscayl is already installed.");
+            starting = tr("Installing Upscayl.");
+        } else {
+            check = QStringLiteral("update-upscayl");
+            blocked = tr("Upscayl is not installed.");
+            starting = tr("Updating Upscayl.");
+        }
+    } else if (which == QLatin1String("picture")) {
+        present = m_pictureServiceInstalled;
+        if (install) {
+            check = QStringLiteral("install-picture");
+            blocked = tr("Natural language picture search is already installed.");
+            starting = tr("Installing natural language picture search.");
+        } else {
+            check = QStringLiteral("update-picture");
+            blocked = tr("Natural language picture search is not installed.");
+            starting = tr("Updating natural language picture search.");
+        }
+    } else if (which == QLatin1String("other")) {
+        present = m_otherScoreInstalled;
+        if (install) {
+            check = QStringLiteral("install-other");
+            blocked = tr("The \"Other\" picture detector is already installed.");
+            starting = tr("Installing the \"Other\" picture detector.");
+        } else {
+            check = QStringLiteral("update-other");
+            blocked = tr("The \"Other\" picture detector is not installed.");
+            starting = tr("Updating the \"Other\" picture detector.");
+        }
+    } else {
+        return;
+    }
+    if (install == present) {
+        toolsStatus(blocked);
+        setNote(blocked);
         return;
     }
     const QString script = installerScript();
@@ -1246,6 +1428,7 @@ void PictureIndex::updateTools()
     }
 
     m_updating = true;
+    m_updatingTool = which;
     emit updatingChanged();
     m_updateLines.clear();
     auto *proc = new QProcess(this);
@@ -1253,10 +1436,12 @@ void PictureIndex::updateTools()
     proc->setProgram(QStringLiteral("/bin/bash"));
     proc->setArguments({script});
     QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
-    env.insert(QStringLiteral("KVISION_CHECK"), QStringLiteral("update-tools"));
+    env.insert(QStringLiteral("KVISION_CHECK"), check);
     env.remove(QStringLiteral("KVISION_PICTURE_SERVICE"));
     env.remove(QStringLiteral("KVISION_INSTALL_EXTRAS"));
     env.remove(QStringLiteral("KVISION_UPSCAYL_FORCE"));
+    env.remove(QStringLiteral("KVISION_OTHER_SCORE"));
+    env.remove(QStringLiteral("KVISION_OTHER_FORCE"));
     proc->setProcessEnvironment(env);
     proc->setWorkingDirectory(QFileInfo(script).absolutePath());
     proc->setProcessChannelMode(QProcess::MergedChannels);
@@ -1273,23 +1458,27 @@ void PictureIndex::updateTools()
         }
         setNote(m_updateLines.join(QLatin1Char('\n')));
     });
+    const bool installing = install;
     connect(proc, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished),
-            this, [this, proc](int code, QProcess::ExitStatus) {
+            this, [this, proc, installing](int code, QProcess::ExitStatus) {
         if (m_update == proc)
             m_update = nullptr;
         proc->deleteLater();
         m_updating = false;
+        m_updatingTool.clear();
         emit updatingChanged();
+        runWaitingPass();
         refreshTools();
-        const QString end = code == 0 ? tr("Update finished.") : tr("Update did not finish.");
+        const QString end = code == 0
+                ? (installing ? tr("Install finished.") : tr("Update finished."))
+                : (installing ? tr("Install did not finish.") : tr("Update did not finish."));
         toolsStatus(end);
         m_updateLines.append(end);
         while (m_updateLines.size() > 20)
             m_updateLines.removeFirst();
         setNote(m_updateLines.join(QLatin1Char('\n')));
     });
-    const QString line = tr("Updating Upscayl and the picture service.");
-    toolsStatus(line);
-    setNote(line);
+    toolsStatus(starting);
+    setNote(starting);
     proc->start();
 }

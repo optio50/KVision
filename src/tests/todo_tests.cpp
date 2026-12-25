@@ -1195,14 +1195,138 @@ TEST(ClipRank, ASavedPictureScoresANewSentence)
     EXPECT_FALSE(rank.pictureVector(QStringLiteral("/shirt.jpg"), &saved));
 }
 
-TEST(PictureIndex, NextRunIsThreeInTheMorning)
+TEST(PictureIndex, NextPassIsFifteenMinutes)
 {
-    const QDateTime before(QDate(2026, 12, 23), QTime(2, 15), Qt::LocalTime);
-    EXPECT_EQ(nextPictureIndexAt(before), QDateTime(QDate(2026, 12, 23), QTime(3, 0), Qt::LocalTime));
-    const QDateTime atThree(QDate(2026, 12, 23), QTime(3, 0), Qt::LocalTime);
-    EXPECT_EQ(nextPictureIndexAt(atThree), QDateTime(QDate(2026, 12, 24), QTime(3, 0), Qt::LocalTime));
-    const QDateTime afternoon(QDate(2026, 12, 23), QTime(15, 0), Qt::LocalTime);
-    EXPECT_EQ(nextPictureIndexAt(afternoon), QDateTime(QDate(2026, 12, 24), QTime(3, 0), Qt::LocalTime));
+    EXPECT_EQ(kPictureIndexFirstWaitMs, 60 * 1000);
+    EXPECT_EQ(kPictureIndexGapMs, 15 * 60 * 1000);
+    EXPECT_EQ(kPictureIndexPassCap, 200);
+    EXPECT_EQ(pictureIndexWaitMs(true), kPictureIndexFirstWaitMs);
+    EXPECT_EQ(pictureIndexWaitMs(false), kPictureIndexGapMs);
+}
+
+TEST(PictureIndex, APassWaitsWhileThePictureServiceIsInUse)
+{
+    EXPECT_TRUE(pictureIndexPassMayStart(false, false, false));
+    EXPECT_FALSE(pictureIndexPassMayStart(true, false, false));
+    EXPECT_FALSE(pictureIndexPassMayStart(false, true, false));
+    EXPECT_FALSE(pictureIndexPassMayStart(false, false, true));
+}
+
+TEST(PictureIndex, APassTakesTheNewestTwoHundred)
+{
+    QVector<PicturePassChoice> files;
+    for (int i = 1; i <= 250; ++i) {
+        PicturePassChoice choice;
+        choice.name = QStringLiteral("cam_%1-motion.jpg").arg(i);
+        choice.timeMs = i;
+        choice.needsWhole = true;
+        files.append(choice);
+    }
+    PicturePassChoice done;
+    done.name = QStringLiteral("done.jpg");
+    done.timeMs = 9999;
+    files.append(done);
+    PicturePassChoice cropOnly;
+    cropOnly.name = QStringLiteral("crop.jpg");
+    cropOnly.timeMs = 240;
+    cropOnly.needsCrop = true;
+    files.append(cropOnly);
+
+    const QVector<PicturePassChoice> pass = pictureIndexPassFiles(files, kPictureIndexPassCap);
+    ASSERT_EQ(pass.size(), kPictureIndexPassCap);
+    EXPECT_EQ(pass.first().timeMs, 250);
+    EXPECT_EQ(pass.last().timeMs, 52);
+    bool sawCrop = false;
+    bool sawDone = false;
+    for (const PicturePassChoice &choice : pass) {
+        if (choice.name == QStringLiteral("crop.jpg"))
+            sawCrop = true;
+        if (choice.name == QStringLiteral("done.jpg"))
+            sawDone = true;
+        EXPECT_GE(choice.timeMs, 52);
+    }
+    EXPECT_TRUE(sawCrop);
+    EXPECT_FALSE(sawDone);
+
+    const QVector<PicturePassChoice> all = pictureIndexPassFiles(files, 0);
+    EXPECT_EQ(all.size(), 251);
+    EXPECT_EQ(all.first().timeMs, 250);
+    EXPECT_EQ(all.last().timeMs, 1);
+}
+
+TEST(PictureIndex, TheGapLineNamesTheWaitingPictures)
+{
+    const QDateTime early(QDate(2026, 12, 24), QTime(11, 4), Qt::LocalTime);
+    const QDateTime late(QDate(2026, 12, 24), QTime(14, 10), Qt::LocalTime);
+    SavedPictureGap gap;
+    gap.count = 428;
+    gap.earliestMs = early.toMSecsSinceEpoch();
+    gap.latestMs = late.toMSecsSinceEpoch();
+    EXPECT_EQ(savedPictureGapLine(gap),
+              QStringLiteral("428 pictures from 11:04 AM to 2:10 PM are not in this search yet."));
+    EXPECT_EQ(savedSearchGapLine(true, gap), savedPictureGapLine(gap));
+    EXPECT_TRUE(savedSearchGapLine(false, gap).isEmpty());
+
+    gap.count = 1;
+    gap.latestMs = gap.earliestMs;
+    EXPECT_EQ(savedPictureGapLine(gap),
+              QStringLiteral("1 picture at 11:04 AM is not in this search yet."));
+
+    const QDateTime night(QDate(2026, 12, 24), QTime(23, 40), Qt::LocalTime);
+    const QDateTime morning(QDate(2026, 12, 25), QTime(0, 10), Qt::LocalTime);
+    gap.count = 2;
+    gap.earliestMs = night.toMSecsSinceEpoch();
+    gap.latestMs = morning.toMSecsSinceEpoch();
+    EXPECT_EQ(savedPictureGapLine(gap),
+              QStringLiteral("2 pictures from Dec 24, 11:40 PM to Dec 25, 12:10 AM are not in this search yet."));
+
+    const qint64 outside = early.addDays(-2).toMSecsSinceEpoch();
+    const SavedPictureGap counted = savedPictureGap(
+        {outside, early.toMSecsSinceEpoch(), late.toMSecsSinceEpoch()},
+        early.toMSecsSinceEpoch(), late.addSecs(60).toMSecsSinceEpoch());
+    EXPECT_EQ(counted.count, 2);
+    EXPECT_EQ(counted.earliestMs, early.toMSecsSinceEpoch());
+    EXPECT_EQ(counted.latestMs, late.toMSecsSinceEpoch());
+    EXPECT_TRUE(savedPictureGapLine(SavedPictureGap()).isEmpty());
+}
+
+TEST(ClipRank, FindFinishesWhileAPicturePassRuns)
+{
+    const SavedSearchClose during = savedSearchClose(true);
+    EXPECT_FALSE(during.finding);
+    EXPECT_FALSE(during.lookAgain);
+    const SavedSearchClose idle = savedSearchClose(false);
+    EXPECT_FALSE(idle.finding);
+    EXPECT_FALSE(idle.lookAgain);
+}
+
+TEST(ClipRank, FindDescribesAtMostTwoHundred)
+{
+    QStringList paths;
+    paths.reserve(250);
+    for (int i = 1; i <= 250; ++i)
+        paths.append(QStringLiteral("/tmp/cam_%1-motion.jpg").arg(1700000000LL + i));
+    const QStringList order = savedSearchDescribeOrder(paths, 0, 0, true, kPictureIndexPassCap);
+    ASSERT_EQ(order.size(), 200);
+    EXPECT_EQ(order.first(), QStringLiteral("/tmp/cam_1700000250-motion.jpg"));
+    EXPECT_EQ(order.last(), QStringLiteral("/tmp/cam_1700000051-motion.jpg"));
+    EXPECT_TRUE(savedSearchDescribeOrder(paths, 0, 0, false, kPictureIndexPassCap).isEmpty());
+}
+
+TEST(PictureIndex, FindDescribesNewestFirstInsideTheChosenDays)
+{
+    const qint64 older = 1700001000LL * 1000;
+    const qint64 middle = 1700002000LL * 1000;
+    const qint64 newer = 1700003000LL * 1000;
+    const QString olderPath = QStringLiteral("/tmp/cam_%1-motion.jpg").arg(older / 1000);
+    const QString middlePath = QStringLiteral("/tmp/cam_%1-motion.jpg").arg(middle / 1000);
+    const QString newerPath = QStringLiteral("/tmp/cam_%1-motion.jpg").arg(newer / 1000);
+    const QStringList order = savedSearchDescribeOrder(
+        {olderPath, middlePath, newerPath}, middle, newer + 1000, true, kPictureIndexPassCap);
+    ASSERT_EQ(order.size(), 2);
+    EXPECT_EQ(order.at(0), newerPath);
+    EXPECT_EQ(order.at(1), middlePath);
+    EXPECT_TRUE(savedSearchDescribeOrder({newerPath}, middle, newer + 1000, false, kPictureIndexPassCap).isEmpty());
 }
 
 TEST(PictureIndex, KeysNameThePictureFindWillRank)
@@ -1584,6 +1708,27 @@ TEST(PictureIndex, AskedPictureNamesTheCameraThatTookIt)
     EXPECT_EQ(namedHit.value(QStringLiteral("kind")).toString(), QStringLiteral("human"));
     EXPECT_EQ(namedHit.value(QStringLiteral("channelId")).toInt(), 14);
     EXPECT_EQ(namedHit.value(QStringLiteral("timeMs")).toLongLong(), when.toMSecsSinceEpoch());
+}
+
+TEST(PictureIndex, AReclassifiedLineKeepsItsBoxAndNamesTheDetector)
+{
+    const QString config = QStringLiteral("/tmp/kvision-index-test");
+    const QString line = QStringLiteral(
+        "10 Nov 2026 08:52:24, Human detected, Line crossing, Yard, 10.0.0.17, recorder 10.0.0.2 ch 17, box 0.10/0.20/0.30/0.40, reclassified, via NVR");
+    const QHash<QString, PictureBox> boxes = pictureBoxesFromLog(line, config);
+    QDateTime when = QLocale::c().toDateTime(QStringLiteral("10 Nov 2026 08:52:24"), QStringLiteral("dd MMM yyyy HH:mm:ss"));
+    when.setTimeSpec(Qt::LocalTime);
+    ASSERT_TRUE(when.isValid());
+    const QString name = QFileInfo(savedPicturePath(config, QStringLiteral("10.0.0.17"), when.toSecsSinceEpoch(), 0,
+                                                    QStringLiteral("Line crossing"))).fileName();
+    ASSERT_TRUE(boxes.contains(name));
+    EXPECT_DOUBLE_EQ(boxes.value(name).x, 0.10);
+    EXPECT_DOUBLE_EQ(boxes.value(name).w, 0.30);
+    const QHash<QString, SavedPictureFacts> facts = pictureFactsFromLog(line, config);
+    ASSERT_TRUE(facts.contains(name));
+    EXPECT_EQ(facts.value(name).kind, QStringLiteral("human"));
+    EXPECT_EQ(facts.value(name).detail, QStringLiteral("Line crossing  ·  Mega detector"));
+    EXPECT_EQ(facts.value(name).channel, 17);
 }
 
 TEST(PictureIndex, OldSavedPictureSaysTheLogIsGone)
