@@ -292,6 +292,7 @@ Window {
         // closing windows and every hour) would remove it while it is open, so it is kept in a list until it closes.
         var w = pictureViewer.createObject(null, { "items": items, "shown": start });
         if (w) {
+            logWin.placeEventPicture(w);
             logWin.viewers.push(w);
             w.shownChanged.connect(function() {
                 var it = w.items[w.shown];
@@ -305,6 +306,13 @@ Window {
             });
             if (items[start])
                 logWin.selectEntry(items[start].entryIndex);
+            // Place before the window is shown so it maps where it belongs. An uncaught
+            // error skips the rest of this function, which is why the last attempt never
+            // opened the picture. Catch that and show the window anyway.
+            try {
+                logWin.placeEventPicture(w);
+            } catch (err) {
+            }
             w.show();
             // Cinnamon keeps the events window in front of a new always-on-top window unless this one
             // asks to be raised after it is on screen. MATE already puts the new window in front.
@@ -313,10 +321,56 @@ Window {
             Qt.callLater(function() {
                 if (!w)
                     return;
+                try {
+                    logWin.placeEventPicture(w);
+                } catch (err) {
+                }
                 w.raise();
                 w.requestActivate();
             });
         }
+    }
+
+    // Qt 5.15's screen object has virtualX, virtualY, width and height. It has no
+    // availableGeometry. Reading that throws, and the picture then never opens.
+    function workArea() {
+        var s = logWin.screen;
+        if (s && s.width > 100 && s.height > 100) {
+            // The shorter usable height is the panel. Qt 5.15 does not say which edge
+            // it is on. Keep the title bar below a top panel, and still allow the
+            // picture to reach the bottom of the screen so the last list row is covered.
+            var top = s.virtualY;
+            if (s.desktopAvailableHeight > 100 && s.desktopAvailableHeight < s.height)
+                top = s.virtualY + (s.height - s.desktopAvailableHeight);
+            return { "x": s.virtualX, "y": top, "width": s.width,
+                     "height": s.virtualY + s.height - top };
+        }
+        return { "x": 0, "y": 0,
+                 "width": Screen.width > 100 ? Screen.width : Screen.desktopAvailableWidth,
+                 "height": Screen.height > 100 ? Screen.height : Screen.desktopAvailableHeight };
+    }
+
+    // The picture used to open on top of Detection events and stop one row short of that
+    // window, so the row underneath read as a caption for the photo. Sit the picture
+    // on the bottom edge instead, and keep the whole window on the screen.
+    function placeEventPicture(w) {
+        if (!w)
+            return;
+        var geo = logWin.workArea();
+        var ww = w.width >= 320 ? w.width : 960;
+        var wh = w.height >= 240 ? w.height : 600;
+        var x = logWin.x;
+        var y = logWin.y + logWin.height - wh + 16;
+        if (x + ww > geo.x + geo.width)
+            x = geo.x + geo.width - ww;
+        if (y + wh > geo.y + geo.height)
+            y = geo.y + geo.height - wh;
+        if (x < geo.x)
+            x = geo.x;
+        if (y < geo.y)
+            y = geo.y;
+        w.x = x;
+        w.y = y;
     }
 
     // The row of the picture on screen. Contain leaves a row that is already visible where it is.
