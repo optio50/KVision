@@ -204,7 +204,11 @@ QString OtherPictureScore::scoreJob(const Job &job, QProcess *&proc)
     QTemporaryFile temp(QDir::tempPath() + QStringLiteral("/kvision-other-XXXXXX.jpg"));
     temp.setAutoRemove(true);
     const QString send = cropForScore(job.path, job.hasRect, job.rect, &temp);
-    return askOne(proc, send);
+    const bool usedCrop = send != job.path;
+    const QString first = askOne(proc, send);
+    if (first.isEmpty() || m_stop.load() || !otherScoreRetryFull(usedCrop, first))
+        return first;
+    return askOne(proc, job.path);
 }
 
 QString OtherPictureScore::askOne(QProcess *proc, const QString &path)

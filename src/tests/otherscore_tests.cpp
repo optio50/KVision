@@ -24,6 +24,16 @@ TEST(OtherScore, HighestScoreBecomesTheTag)
     EXPECT_EQ(otherScoreTarget({{QStringLiteral("Vehicle"), 0.50}}), QStringLiteral("vehicle"));
 }
 
+TEST(OtherScore, AFailedCropIsScoredAgainOnTheWholePicture)
+{
+    EXPECT_TRUE(otherScoreRetryFull(true, QStringLiteral("other")));
+    EXPECT_FALSE(otherScoreRetryFull(true, QStringLiteral("human")));
+    EXPECT_FALSE(otherScoreRetryFull(true, QStringLiteral("vehicle")));
+    EXPECT_FALSE(otherScoreRetryFull(true, QStringLiteral("animal")));
+    EXPECT_FALSE(otherScoreRetryFull(false, QStringLiteral("other")));
+    EXPECT_FALSE(otherScoreRetryFull(true, QString()));
+}
+
 TEST(OtherScore, ASmallCropUsesTheWholePicture)
 {
     EXPECT_FALSE(otherScoreUsesCrop(QSize()));
