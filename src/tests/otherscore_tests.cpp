@@ -4,6 +4,7 @@
 
 #include <QDir>
 #include <QFile>
+#include <QImage>
 #include <QTemporaryDir>
 
 TEST(OtherScore, HighestScoreBecomesTheTag)
@@ -44,6 +45,41 @@ TEST(OtherScore, ASmallCropUsesTheWholePicture)
     EXPECT_TRUE(otherScoreUsesCrop(QSize(288, 153)));
     EXPECT_TRUE(otherScoreUsesCrop(QSize(672, 281)));
     EXPECT_TRUE(otherScoreUsesCrop(QSize(202, 616)));
+}
+
+TEST(OtherScore, ALargeBoxScoresTheCameraRectangle)
+{
+    const QSize size(1920, 1080);
+    const QRect box = otherScoreBoxToScore(size, 0.141, 0.293, 0.057, 0.072);
+    EXPECT_EQ(box, QRect(262, 308, 125, 93));
+    const QRect expanded = smartFittedTarget(size, 0.141, 0.293, 0.057, 0.072);
+    EXPECT_NE(box, expanded);
+    EXPECT_TRUE(otherScoreUsesCrop(expanded.size()));
+    EXPECT_FALSE(otherScoreBoxToScore(size, 0.10, 0.10, 0.02, 0.02).isValid());
+    EXPECT_FALSE(otherScoreBoxToScore(size, 0, 0, 0, 0).isValid());
+    const QRect edge = otherScoreBoxToScore(size, 0.0, 0.2, 0.1, 0.2);
+    EXPECT_EQ(edge.x(), 0);
+    EXPECT_EQ(edge.width(), 200);
+}
+
+TEST(OtherScore, TheRedStrokeIsTakenOffTheBox)
+{
+    QImage image(30, 20, QImage::Format_RGB32);
+    image.fill(qRgb(10, 20, 80));
+    for (int x = 0; x < image.width(); ++x) {
+        image.setPixel(x, 0, qRgb(255, 0, 0));
+        image.setPixel(x, image.height() - 1, qRgb(255, 0, 0));
+    }
+    for (int y = 0; y < image.height(); ++y) {
+        image.setPixel(0, y, qRgb(255, 0, 0));
+        image.setPixel(image.width() - 1, y, qRgb(255, 0, 0));
+    }
+    const QImage stripped = otherScoreStripFrame(image);
+    EXPECT_EQ(stripped.size(), image.size());
+    EXPECT_EQ(stripped.pixel(0, 0), qRgb(140, 140, 140));
+    EXPECT_EQ(stripped.pixel(15, 0), qRgb(140, 140, 140));
+    EXPECT_EQ(stripped.pixel(15, 19), qRgb(140, 140, 140));
+    EXPECT_EQ(stripped.pixel(15, 10), qRgb(10, 20, 80));
 }
 
 TEST(OtherScore, OnlyOtherWithAPictureIsHeld)

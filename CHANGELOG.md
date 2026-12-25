@@ -28,6 +28,7 @@ All notable changes to this project will be documented in this file.
 * **The installer installs the Python virtual environment.** A computer that has Python but not the python3-venv package can create natural language picture search. A half-made folder from a failed attempt is replaced.
 
 ### Changed
+* **A target box is scored with the camera's red stroke removed.** The "Other" detector scores the camera's rectangle plus 8 pixels on each side when that box is large enough, after the red stroke is taken off. Human, Vehicle, or Animal from that rectangle is kept, and the whole picture is not scored again. When the rectangle stays Other, the whole picture is scored. A box that is too small, and a picture with no box, are still scored as the whole picture.
 * **A crop that stays "Other" is scored again on the whole picture.** The "Other" detector still scores a large enough target crop first. When that crop stays Other, the whole picture is scored. A crop that becomes Human, Vehicle, or Animal is kept.
 * **Save on the PTZ pad asks for a preset name.** Type a number and press Save. The name starts as that number. Press Enter to store this view. The line under the pad says how. Escape puts the name away and does not store the view.
 * **The PTZ button is only on the lens that pans.** The panoramic lens of a two-lens camera keeps the 3D button and does not show the PTZ button. The close-up lens shows both. A fixed camera shows neither. The tile asks once, the first time the pointer reaches it.

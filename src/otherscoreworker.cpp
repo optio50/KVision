@@ -1,7 +1,6 @@
 #include "otherscoreworker.h"
 
 #include "otherscore.h"
-#include "smartsearch.h"
 
 #include <QCoreApplication>
 #include <QDateTime>
@@ -43,13 +42,13 @@ QString cropForScore(const QString &path, bool hasRect, const QRectF &rect, QTem
     const QSize size = reader.size();
     if (!size.isValid())
         return path;
-    const QRect crop = smartFittedTarget(size, rect.x(), rect.y(), rect.width(), rect.height());
-    if (!otherScoreUsesCrop(crop.size()))
+    const QRect box = otherScoreBoxToScore(size, rect.x(), rect.y(), rect.width(), rect.height());
+    if (!box.isValid())
         return path;
     QImage image(path);
     if (image.isNull())
         return path;
-    const QImage cut = image.copy(crop);
+    const QImage cut = otherScoreStripFrame(image.copy(box));
     if (cut.isNull())
         return path;
     if (!temp->open())

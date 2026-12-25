@@ -1,8 +1,11 @@
 #ifndef OTHERSCORE_H
 #define OTHERSCORE_H
 
+#include "smartsearch.h"
+
 #include <QDir>
 #include <QFileInfo>
+#include <QImage>
 #include <QString>
 #include <QSize>
 #include <QVector>
@@ -37,11 +40,81 @@ inline int otherScorePictureWaitMs()
     return 30000;
 }
 
-// The shorter side of the expanded target box. A smaller box is scored on the whole picture.
+// The half-box expansion. Both sides at least 150 use the 8 px crop.
+// A smaller expansion is scored on the whole picture.
 inline bool otherScoreUsesCrop(const QSize &crop)
 {
     const int side = otherScoreCropSide();
     return crop.width() >= side && crop.height() >= side;
+}
+
+// The camera's own target rectangle, clipped to the picture. A recorder box may be 0..1 or 0..10000.
+inline QRect otherScoreCameraRect(const QSize &size, double x, double y, double w, double h)
+{
+    if (!(w > 0.0 && h > 0.0) || size.isEmpty())
+        return QRect();
+    double sx = x, sy = y, sw = w, sh = h;
+    if (sx > 1.5 || sy > 1.5 || sw > 1.5 || sh > 1.5) {
+        sx /= 10000.0;
+        sy /= 10000.0;
+        sw /= 10000.0;
+        sh /= 10000.0;
+    }
+    const QRect raw(int(sx * size.width()), int(sy * size.height()),
+                    qMax(1, int(sw * size.width())), qMax(1, int(sh * size.height())));
+    const QRect fitted = raw.intersected(QRect(QPoint(0, 0), size));
+    if (fitted.width() < 8 || fitted.height() < 8)
+        return QRect();
+    return fitted;
+}
+
+// Extra picture kept around a box that is already large enough. A wider margin scored worse.
+inline int otherScoreBoxMargin()
+{
+    return 8;
+}
+
+// Empty means score the whole picture. A large enough box is the camera's rectangle
+// plus 8 pixels on each side. The half-box expansion is only the size check.
+inline QRect otherScoreBoxToScore(const QSize &size, double x, double y, double w, double h)
+{
+    const QRect raw = otherScoreCameraRect(size, x, y, w, h);
+    if (!raw.isValid())
+        return QRect();
+    const QRect expanded = smartFittedTarget(size, x, y, w, h);
+    if (!otherScoreUsesCrop(expanded.size()))
+        return QRect();
+    const int margin = otherScoreBoxMargin();
+    const QRect padded(raw.x() - margin, raw.y() - margin,
+                       raw.width() + margin * 2, raw.height() + margin * 2);
+    return padded.intersected(QRect(QPoint(0, 0), size));
+}
+
+// The red the camera draws around its target.
+inline bool otherScoreFrameRed(QRgb p)
+{
+    const int r = qRed(p);
+    const int g = qGreen(p);
+    const int b = qBlue(p);
+    return r > 150 && r - g > 90 && r - b > 90;
+}
+
+// The camera's red stroke is covered with a flat gray. Filling those pixels from
+// the picture beside them left the box under the floor.
+inline QImage otherScoreStripFrame(const QImage &source)
+{
+    if (source.isNull())
+        return source;
+    QImage out = source.convertToFormat(QImage::Format_RGB32);
+    const int w = out.width();
+    const int h = out.height();
+    for (int y = 0; y < h; ++y) {
+        for (int x = 0; x < w; ++x) {
+            if (otherScoreFrameRed(out.pixel(x, y)))
+                out.setPixel(x, y, qRgb(140, 140, 140));
+        }
+    }
+    return out;
 }
 
 // A crop that stays Other is scored again on the whole picture. A crop that already
