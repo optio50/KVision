@@ -33,6 +33,7 @@ All notable changes to this project will be documented in this file.
 * **The installer installs the Python virtual environment.** A computer that has Python but not the python3-venv package can create natural language picture search. A half-made folder from a failed attempt is replaced.
 
 ### Changed
+* **A search picture steps to the next result.** Right-click Open picture on a Smart search or AI search result opens that picture with arrows for the previous and next result. The window stays open. The Left and Right keys do the same. The highlighted result follows the picture. A play button on that window starts the recording five seconds before the picture, and the picture stays open. Closing playback puts that picture back on top.
 * **The options window is called Options.** The gear tooltip says Options, and the window title is KVision - Options. Playback still calls its camera list a sidebar.
 * **The settings gear has coarser teeth.** The toolbar settings button is a filled gear with broad teeth and a round hole.
 * **A very small target is scored on a wider piece of the picture.** The detector is not given that tiny rectangle. The piece is more of the original picture around the box. If that piece stays Other, the whole picture is scored. A box that is already large enough still uses the camera's rectangle plus 8 pixels. A picture with no box is still the whole picture.

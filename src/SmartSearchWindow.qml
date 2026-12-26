@@ -48,6 +48,8 @@ Window {
     property var monthFetching: ({})
     property int calendarRev: 0
     property var pictureViewers: []
+    // The picture that started the recording. Closing playback brings it forward.
+    property var playbackPicture: null
     property bool aiStartSet: false
     property bool aiEndSet: false
     property date aiStartDay: new Date()
@@ -774,20 +776,61 @@ Window {
 
     function playHit(hit) {
         if (!hit || typeof rootWindow === "undefined" || !rootWindow)
-            return;
+            return false;
         if (hit.logNote) {
             note = hit.logNote;
-            return;
+            return false;
         }
         var ip = hit.recorderIp || "";
         var channel = hit.channelId || 0;
         var when = hit.timeMs || 0;
         if (!ip || channel <= 0 || !when) {
             note = qsTr("This picture does not name a recorder.");
-            return;
+            return false;
         }
-        if (!rootWindow.openPlaybackAt(ip, channel, when - 5000))
+        if (!rootWindow.openPlaybackAt(ip, channel, when - 5000)) {
             note = qsTr("This camera's recorder is not in the saved list");
+            return false;
+        }
+        return true;
+    }
+
+    function clearPlaybackPicture(view) {
+        if (playbackPicture === view)
+            playbackPicture = null;
+    }
+
+    // Playback closed. The picture that opened it comes back to the front.
+    function raisePlaybackPicture() {
+        var view = playbackPicture;
+        playbackPicture = null;
+        if (!view || pictureViewers.indexOf(view) < 0)
+            return;
+        Qt.callLater(function() {
+            if (pictureViewers.indexOf(view) < 0)
+                return;
+            view.flags = Qt.Window | Qt.WindowStaysOnTopHint;
+            view.raise();
+            view.requestActivate();
+        });
+    }
+
+    // The large picture moved. The card in the results follows it.
+    function followOpenedPicture(index) {
+        if (index < 0 || index >= results.length)
+            return;
+        selectedIndex = index;
+        if (!openedResultIsVisible(index))
+            revealResult(index);
+    }
+
+    function openedResultIsVisible(index) {
+        if (index < 0 || !grid.visible)
+            return false;
+        var row = Math.floor(index / Math.max(1, grid.resultCols));
+        var top = pageCol.implicitHeight + row * grid.cellHeight;
+        var bottom = top + grid.cellHeight;
+        return top >= pageFlick.contentY && bottom <= pageFlick.contentY + pageFlick.height;
     }
 
     // The path the card shows. A rectangle card uses the temporary crop.
@@ -862,13 +905,31 @@ Window {
     function openResultPicture(index) {
         if (index < 0 || index >= results.length)
             return;
-        var path = resultOpenPath(results[index]);
-        if (!path)
+        var items = [];
+        var start = 0;
+        for (var i = 0; i < results.length; ++i) {
+            var path = resultOpenPath(results[i]);
+            if (!path)
+                continue;
+            if (i === index)
+                start = items.length;
+            var title = resultCaption(results[i]).split("\n").join("  ·  ");
+            var row = results[i];
+            items.push({
+                "path": path,
+                "title": title !== "" ? title : qsTr("Picture"),
+                "resultIndex": i,
+                "recorderIp": row.recorderIp || "",
+                "channelId": row.channelId || 0,
+                "timeMs": row.timeMs || 0,
+                "logNote": row.logNote || ""
+            });
+        }
+        if (items.length === 0 || !resultOpenPath(results[index]))
             return;
-        var title = resultCaption(results[index]).split("\n").join("  ·  ");
         var w = pictureWindow.createObject(null, {
-            "picturePath": path,
-            "pictureTitle": title !== "" ? title : qsTr("Picture")
+            "items": items,
+            "shown": start
         });
         if (!w)
             return;
@@ -878,6 +939,7 @@ Window {
             if (at >= 0)
                 pictureViewers.splice(at, 1);
         });
+        followOpenedPicture(index);
         w.show();
         w.raise();
         w.requestActivate();
@@ -972,6 +1034,15 @@ Window {
         else if (top > limit)
             top = limit;
         pageFlick.contentY = top;
+    }
+
+    Connections {
+        target: (typeof rootWindow !== "undefined") ? rootWindow : null
+        onIsPlaybackWindowOpenChanged: {
+            if (typeof rootWindow === "undefined" || !rootWindow || rootWindow.isPlaybackWindowOpen)
+                return;
+            smartWindow.raisePlaybackPicture();
+        }
     }
 
     Connections {
@@ -1662,17 +1733,53 @@ Window {
         id: pictureWindow
         Window {
             id: pictureView
-            property string picturePath: ""
-            property string pictureTitle: ""
+            property var items: []
+            property int shown: 0
             signal closed()
             width: 960
             height: 600
             minimumWidth: 320
             minimumHeight: 240
             color: "#0f151b"
-            title: pictureTitle
+            title: (items.length > shown && items[shown].title) ? items[shown].title : qsTr("Picture")
             flags: Qt.Window | Qt.WindowStaysOnTopHint
-            onClosing: { pictureView.closed(); pictureView.destroy() }
+            onClosing: {
+                smartWindow.clearPlaybackPicture(pictureView);
+                pictureView.closed();
+                pictureView.destroy();
+            }
+
+            function showAt(n) {
+                if (n < 0 || n >= items.length || n === shown)
+                    return;
+                shown = n;
+                resetZoom();
+                var it = items[n];
+                if (it)
+                    smartWindow.followOpenedPicture(it.resultIndex);
+            }
+            function canPlayShown() {
+                if (items.length <= shown)
+                    return false;
+                var it = items[shown];
+                return !it.logNote && !!it.recorderIp && it.channelId > 0 && !!it.timeMs;
+            }
+            function playShown() {
+                if (!canPlayShown())
+                    return;
+                var it = items[shown];
+                if (!smartWindow.playHit({
+                    "recorderIp": it.recorderIp,
+                    "channelId": it.channelId,
+                    "timeMs": it.timeMs,
+                    "logNote": it.logNote || ""
+                }))
+                    return;
+                // The picture no longer covers the recording. Closing playback brings it back.
+                smartWindow.playbackPicture = pictureView;
+                pictureView.flags = Qt.Window;
+                pictureView.lower();
+            }
 
             // 100% fits the whole picture. The wheel zooms around the pointer, and a double-click
             // zooms in on that spot and again returns to the whole picture.
@@ -1712,11 +1819,65 @@ Window {
             Shortcut { sequence: "="; onActivated: pictureView.zoomAt(1.4, view.width / 2, view.height / 2) }
             Shortcut { sequence: "-"; onActivated: pictureView.zoomAt(1 / 1.4, view.width / 2, view.height / 2) }
             Shortcut { sequence: "0"; onActivated: pictureView.resetZoom() }
+            Shortcut { sequence: "Left"; enabled: pictureView.shown > 0; onActivated: pictureView.showAt(pictureView.shown - 1) }
+            Shortcut { sequence: "Right"; enabled: pictureView.shown < pictureView.items.length - 1; onActivated: pictureView.showAt(pictureView.shown + 1) }
+
+            Row {
+                id: stepRow
+                anchors.top: parent.top
+                anchors.right: parent.right
+                anchors.margins: 6
+                spacing: 6
+                height: implicitHeight
+                Button {
+                    text: "\u25B6"
+                    enabled: pictureView.items.length > pictureView.shown
+                             && !pictureView.items[pictureView.shown].logNote
+                             && pictureView.items[pictureView.shown].recorderIp
+                             && pictureView.items[pictureView.shown].channelId > 0
+                             && pictureView.items[pictureView.shown].timeMs
+                    onClicked: pictureView.playShown()
+                    ToolTip.visible: hovered
+                    ToolTip.delay: 500
+                    ToolTip.text: qsTr("Play the recording 5 seconds before this picture")
+                }
+                Button {
+                    visible: pictureView.items.length > 1
+                    text: "\u2039"
+                    enabled: pictureView.shown > 0
+                    onClicked: pictureView.showAt(pictureView.shown - 1)
+                    ToolTip.visible: hovered
+                    ToolTip.delay: 500
+                    ToolTip.text: qsTr("Previous picture (Left key)")
+                }
+                Text {
+                    visible: pictureView.items.length > 1
+                    text: (pictureView.shown + 1) + " / " + pictureView.items.length
+                    color: "#cccccc"
+                    font.pixelSize: 13
+                    anchors.verticalCenter: parent.verticalCenter
+                }
+                Button {
+                    visible: pictureView.items.length > 1
+                    text: "\u203a"
+                    enabled: pictureView.shown < pictureView.items.length - 1
+                    onClicked: pictureView.showAt(pictureView.shown + 1)
+                    ToolTip.visible: hovered
+                    ToolTip.delay: 500
+                    ToolTip.text: qsTr("Next picture (Right key)")
+                }
+            }
 
             Item {
                 id: view
-                anchors.fill: parent
-                anchors.margins: 8
+                anchors.top: stepRow.bottom
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.bottom: parent.bottom
+                anchors.leftMargin: 8
+                anchors.rightMargin: 8
+                anchors.bottomMargin: 8
+                anchors.topMargin: stepRow.visible ? 0 : 8
                 clip: true
 
                 Image {
@@ -1725,7 +1886,7 @@ Window {
                     y: 0
                     width: view.width * pictureView.zoom
                     height: view.height * pictureView.zoom
-                    source: pictureView.picturePath
+                    source: (pictureView.items.length > pictureView.shown) ? pictureView.items[pictureView.shown].path : ""
                     fillMode: Image.PreserveAspectFit
                     asynchronous: true
                     cache: false
