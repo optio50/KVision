@@ -384,30 +384,41 @@ FocusScope {
         zoomY = Math.max(0, Math.min(1 - zoomHeight, zoomY - dZoomY));
     }
 
-    // Zoom the ROI (box) zoom in/out with the mouse wheel, keeping the point under the cursor fixed.
-    // px/py are in this item's coordinates. Zooming out to the full picture clears the zoom.
+    // Zoom in and out with the mouse wheel, keeping the point under the cursor fixed.
+    // px/py are in this item's coordinates. The full picture is the starting view, so the
+    // wheel works before a box is drawn. Zooming out to the full picture clears the zoom.
+    // The magnifying-glass tool stays on, so a box can still be drawn.
     function zoomByWheel(angleDeltaY, px, py) {
-        if (!isZoomed || angleDeltaY === 0) return;
+        if (angleDeltaY === 0)
+            return false;
         var fr = fittedVideoRect();
         var u = Math.max(0, Math.min(1, (px - fr.x) / Math.max(1, fr.width)));
         var v = Math.max(0, Math.min(1, (py - fr.y) / Math.max(1, fr.height)));
+        var curW = isZoomed ? zoomWidth : 1;
+        var curH = isZoomed ? zoomHeight : 1;
+        var curX = isZoomed ? zoomX : 0;
+        var curY = isZoomed ? zoomY : 0;
         var factor = Math.pow(0.75, angleDeltaY / 120); // wheel up => smaller visible region => zoom in
-        var newW = Math.max(0.05, Math.min(1, zoomWidth * factor));
-        var newH = Math.max(0.05, Math.min(1, zoomHeight * factor));
+        var newW = Math.max(0.05, Math.min(1, curW * factor));
+        var newH = Math.max(0.05, Math.min(1, curH * factor));
         if (newW >= 0.999 && newH >= 0.999) {
+            if (!isZoomed)
+                return false;
             isZoomed = false;
             zoomX = 0;
             zoomY = 0;
             zoomWidth = 1;
             zoomHeight = 1;
-            return;
+            return true;
         }
-        var vx = zoomX + u * zoomWidth;
-        var vy = zoomY + v * zoomHeight;
+        var vx = curX + u * curW;
+        var vy = curY + v * curH;
         zoomWidth = newW;
         zoomHeight = newH;
         zoomX = Math.max(0, Math.min(1 - newW, vx - u * newW));
         zoomY = Math.max(0, Math.min(1 - newH, vy - v * newH));
+        isZoomed = true;
+        return true;
     }
 
     property bool isQuickPlayback: false

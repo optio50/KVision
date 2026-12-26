@@ -1057,7 +1057,7 @@
         <message>
             <location filename="../src/PlaybackWindow.qml" line="2495" />
             <source>LNG_00152</source>
-            <translation>Select area to zoom</translation>
+            <translation>Drag a box to zoom. The wheel zooms in and out.</translation>
         </message>
         <message>
             <location filename="../src/PlaybackWindow.qml" line="2495" />
@@ -1383,7 +1383,7 @@
         <message>
             <location filename="../src/Player.qml" line="1738" />
             <source>LNG_00190</source>
-            <translation>Click and drag on camera feed to zoom</translation>
+            <translation>Click and drag on the camera to zoom. The wheel zooms in and out.</translation>
         </message>
         <message>
             <location filename="../src/Player.qml" line="1738" />

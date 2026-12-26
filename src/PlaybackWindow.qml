@@ -2998,12 +2998,13 @@ Window {
                                         }
                                     }
 
-                                    // Mouse wheel zooms in/out while a box (ROI) zoom is active
+                                    // The magnifying glass and an existing box zoom take the wheel. The point
+                                    // under the pointer stays put. The tool stays on, so a box can still be drawn.
                                     MouseArea {
                                         id: zoomWheelMouseArea
                                         anchors.fill: parent
                                         acceptedButtons: Qt.NoButton
-                                        enabled: tileContainer.isZoomed && !tileContainer.isOneToOne
+                                        enabled: (tileContainer.isZoomSelectionMode || tileContainer.isZoomed) && !tileContainer.isOneToOne
                                         onWheel: {
                                             if (parent.width <= 0 || parent.height <= 0 || wheel.angleDelta.y === 0) {
                                                 wheel.accepted = true;
@@ -3011,22 +3012,29 @@ Window {
                                             }
                                             var u = Math.max(0, Math.min(1, wheel.x / parent.width));
                                             var v = Math.max(0, Math.min(1, wheel.y / parent.height));
+                                            var curW = tileContainer.isZoomed ? tileContainer.zoomWidth : 1;
+                                            var curH = tileContainer.isZoomed ? tileContainer.zoomHeight : 1;
+                                            var curX = tileContainer.isZoomed ? tileContainer.zoomX : 0;
+                                            var curY = tileContainer.isZoomed ? tileContainer.zoomY : 0;
                                             var factor = Math.pow(0.75, wheel.angleDelta.y / 120);
-                                            var newW = Math.max(0.05, Math.min(1, tileContainer.zoomWidth * factor));
-                                            var newH = Math.max(0.05, Math.min(1, tileContainer.zoomHeight * factor));
+                                            var newW = Math.max(0.05, Math.min(1, curW * factor));
+                                            var newH = Math.max(0.05, Math.min(1, curH * factor));
                                             if (newW >= 0.999 && newH >= 0.999) {
-                                                tileContainer.isZoomed = false;
-                                                tileContainer.zoomX = 0;
-                                                tileContainer.zoomY = 0;
-                                                tileContainer.zoomWidth = 1.0;
-                                                tileContainer.zoomHeight = 1.0;
+                                                if (tileContainer.isZoomed) {
+                                                    tileContainer.isZoomed = false;
+                                                    tileContainer.zoomX = 0;
+                                                    tileContainer.zoomY = 0;
+                                                    tileContainer.zoomWidth = 1.0;
+                                                    tileContainer.zoomHeight = 1.0;
+                                                }
                                             } else {
-                                                var vx = tileContainer.zoomX + u * tileContainer.zoomWidth;
-                                                var vy = tileContainer.zoomY + v * tileContainer.zoomHeight;
+                                                var vx = curX + u * curW;
+                                                var vy = curY + v * curH;
                                                 tileContainer.zoomWidth = newW;
                                                 tileContainer.zoomHeight = newH;
                                                 tileContainer.zoomX = Math.max(0, Math.min(1 - newW, vx - u * newW));
                                                 tileContainer.zoomY = Math.max(0, Math.min(1 - newH, vy - v * newH));
+                                                tileContainer.isZoomed = true;
                                             }
                                             wheel.accepted = true;
                                         }

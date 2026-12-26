@@ -1878,11 +1878,11 @@ FocusScope {
                                 wheel.accepted = true;
                                 return;
                             }
-                            // A maximized camera's wheel moves to the next camera. Only a tile that is
-                            // still in the grid uses the wheel to tighten a box zoom.
-                            if (viewport.player && viewport.player.isZoomed && !viewport.fullScreen &&
-                                !(wheel.modifiers & (Qt.AltModifier | Qt.MetaModifier)) &&
-                                !((wheel.modifiers & Qt.ControlModifier) && wheel.angleDelta.y < 0 && viewport.zoomScale > 1.0)) {
+                            // The magnifying glass, or a picture already zoomed that way, takes the
+                            // wheel. Ctrl still zooms the other way. A maximized camera with the tool
+                            // off still moves to the next camera.
+                            if (viewport.player && (viewport.player.isZoomSelectionMode || viewport.player.isZoomed) &&
+                                !(wheel.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier))) {
                                 var pp = viewport.player.mapFromItem(viewportMouseArea, wheel.x, wheel.y);
                                 viewport.player.zoomByWheel(wheel.angleDelta.y, pp.x, pp.y);
                                 wheel.accepted = true;
@@ -3563,23 +3563,18 @@ FocusScope {
         return true;
     }
 
-    // If the tile under (x, y) (in this layout's coordinates) is box-zoomed, zoom it with the wheel.
-    // Returns true when the wheel event was consumed.
-    // A maximized camera ignores this: its wheel moves to the next camera in the layout.
+    // If the camera under the pointer has the magnifying glass selected, or is already
+    // box-zoomed, the wheel zooms that picture. A maximized camera with the tool off
+    // still uses the wheel to move to the next camera.
     function boxZoomWheelAt(x, y, angleDeltaY, modifiers) {
-        if (d.fullScreenIndex >= 0)
+        if (modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier))
             return false;
-        if (modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)) {
+        var idx = d.fullScreenIndex >= 0 ? d.fullScreenIndex : indexAt(x, y);
+        if (idx < 0)
             return false;
-        }
-        var idx = indexAt(x, y);
-        if (idx < 0) {
-            return false;
-        }
         var p = playerPool.activePlayersMap[idx];
-        if (!p || !p.isZoomed) {
+        if (!p || (!p.isZoomed && !p.isZoomSelectionMode))
             return false;
-        }
         var pp = p.mapFromItem(root, x, y);
         p.zoomByWheel(angleDeltaY, pp.x, pp.y);
         return true;

@@ -40,6 +40,7 @@ All notable changes to this project will be documented in this file.
 * **Installer downloads hide curl's progress meter.** A failed download still prints the error, including an HTTP 503 and its retry.
 * **A no during setup does not print picture-tool install steps.** It says to install them later from Settings, Detection, Picture tools. A failed install still prints those steps.
 * **The installer names Smart Search AI Find.** When natural language picture search is missing, the installer says Smart Search AI Find is not installed.
+* **The magnifying glass zooms with the wheel.** With that tool selected on a camera tile, the wheel zooms in and out around the pointer. A left-drag still draws a box, and Shift-drag still draws the matched box. The same wheel works on a playback picture.
 * **A search picture steps to the next result.** Right-click Open picture on a Smart search or AI search result opens that picture with arrows for the previous and next result. The window stays open. The Left and Right keys do the same. The highlighted result follows the picture. A play button on that window starts the recording five seconds before the picture, and the picture stays open. Closing playback puts that picture back on top.
 * **The options window is called Options.** The gear tooltip says Options, and the window title is KVision - Options. Playback still calls its camera list a sidebar.
 * **The settings gear has coarser teeth.** The toolbar settings button is a filled gear with broad teeth and a round hole.

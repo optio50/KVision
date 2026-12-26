@@ -1758,7 +1758,7 @@
         </message>
         <message>
             <source>LNG_00152</source>
-            <translation>Select area to zoom</translation>
+            <translation>Drag a box to zoom. The wheel zooms in and out.</translation>
         </message>
         <message>
             <source>LNG_00151</source>
@@ -2093,7 +2093,7 @@
         </message>
         <message>
             <source>LNG_00190</source>
-            <translation>Click and drag on camera feed to zoom</translation>
+            <translation>Click and drag on the camera to zoom. The wheel zooms in and out.</translation>
         </message>
         <message>
             <source>LNG_00189</source>
