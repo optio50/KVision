@@ -4,9 +4,14 @@
 #   ./install.sh              install dependencies, build, add yt-dlp for YouTube, add a menu entry
 #   ./install.sh --update     pull the latest version, start this script again if it changed, rebuild, update KVision's yt-dlp, refresh the menu entry, restart the background logger
 #   ./install.sh --uninstall  remove the menu entry, KVision's yt-dlp, and the build (keeps this folder and your settings)
+#   ./install.sh --remove-upscayl   remove Upscayl only (keeps KVision, settings, saved pictures, and the other tools)
+#   ./install.sh --remove-picture  remove natural language picture search only
+#   ./install.sh --remove-other    remove the "Other" picture detector only
 #   ./install.sh --no-youtube skip the yt-dlp download (can be combined with --update)
 #
-# Only the dependency step uses sudo. KVision itself is installed for the current user.
+# Installing packages uses sudo. KVision itself is installed for the current user.
+# Removing a picture-tool file this user cannot delete also uses sudo. From a
+# terminal, the password is typed at the prompt. Settings asks in a dialog.
 # A yt-dlp you already have is left alone. The download is the official standalone
 # binary in ~/.local/share/kvision/. If that download fails, KVision still installs.
 # The mpv library is only for YouTube in Watch TV. If it cannot be installed,
@@ -16,10 +21,12 @@
 # After KVision is installed, Upscayl, the natural language picture search, and the
 # "Other" picture detector are offered when they are missing. The detector is
 # offered so pictures are not left labeled "Other". Answering yes installs the
-# missing ones. A no, a run that cannot ask, or a failed install prints the
-# manual steps. Cameras still install. The graphics driver is not installed.
-# Settings updates each installed tool on its own. A missing tool stays missing
-# until Settings installs that one tool. An update does not install a missing tool.
+# missing ones. A no, or a run that cannot ask, leaves them out and says to
+# install them later from Settings, Detection, Picture tools. A failed install
+# prints the manual steps. Cameras still install. The graphics driver is not installed.
+# Settings updates each installed tool on its own, and removes each one on its own.
+# A missing tool stays missing until Settings installs that one tool.
+# An update does not install a missing tool. A removal does not remove the other tools.
 # Hold to talk keeps the tile audible with libwebrtc-audio-processing.
 # The runtime library and the development package are both installed.
 # If that library is missing, the tile is silenced while you talk.
@@ -182,10 +189,28 @@ ytdlp_asset_name() {
     esac
 }
 
+# Curl 8 prints the progress meter even when the output is not a terminal.
+# The meter uses carriage returns, which the Picture tools result wraps into
+# broken columns. Errors, including a retry after HTTP 503, stay visible.
+curl_get() {
+    if [ -z "${KVISION_CURL_NO_METER:-}" ]; then
+        if curl --help all 2>/dev/null | grep -q -- '--no-progress-meter'; then
+            KVISION_CURL_NO_METER=1
+        else
+            KVISION_CURL_NO_METER=0
+        fi
+    fi
+    if [ "$KVISION_CURL_NO_METER" = 1 ]; then
+        curl --no-progress-meter "$@"
+    else
+        curl -sS "$@"
+    fi
+}
+
 fetch_url() {
     local url=$1 dest=$2
     if command -v curl >/dev/null 2>&1; then
-        curl -fL --retry 3 --retry-delay 2 --connect-timeout 20 -o "$dest" "$url"
+        curl_get -fL --retry 3 --retry-delay 2 --connect-timeout 20 -o "$dest" "$url"
     else
         wget -q -O "$dest" "$url"
     fi
@@ -660,7 +685,6 @@ confirm_picture_install() {
         no|n|N) return 1 ;;
     esac
     if [ ! -t 0 ]; then
-        printf 'Run ./install.sh again in a terminal and answer yes to install them.\n'
         return 1
     fi
     local answer
@@ -677,7 +701,7 @@ confirm_picture_install() {
 fetch_url_named() {
     local url=$1 dest=$2
     if command -v curl >/dev/null 2>&1; then
-        curl -fL --retry 3 --retry-delay 2 --connect-timeout 20 -A 'KVision-installer' -o "$dest" "$url"
+        curl_get -fL --retry 3 --retry-delay 2 --connect-timeout 20 -A 'KVision-installer' -o "$dest" "$url"
     else
         wget -q -O "$dest" --user-agent='KVision-installer' "$url"
     fi
@@ -1392,8 +1416,9 @@ offer_picture_model() {
 }
 
 # Runs after KVision itself is installed. A missing tool is offered, then
-# installed on a yes. Failure and a no both print the manual steps.
-# A picture model is chosen once natural language picture search is installed.
+# installed on a yes. A no leaves them for Settings. A failed install prints
+# the manual steps. A picture model is chosen once natural language picture
+# search is installed.
 offer_picture_tools() {
     local need_up=0 need_im=0 need_other=0 why=""
     if ! upscayl_ready; then
@@ -1417,11 +1442,11 @@ offer_picture_tools() {
     printf '\n\033[1;33mPicture tools\033[0m\n'
     printf 'KVision is installed. '
     if [ "$need_up" -eq 1 ] && [ "$need_im" -eq 1 ]; then
-        printf 'Upscayl and the natural language picture search are not installed, so Enhance and Smart search Find stay off.\n'
+        printf 'Upscayl and the natural language picture search are not installed, so Enhance stays off and Smart Search AI Find is not installed.\n'
     elif [ "$need_up" -eq 1 ]; then
         printf 'Upscayl is not installed, so Enhance on a detection picture stays off.\n'
     elif [ "$need_im" -eq 1 ]; then
-        printf 'The natural language picture search is not installed, so Smart search Find stays off.\n'
+        printf 'The natural language picture search is not installed, so Smart Search AI Find is not installed.\n'
     elif [ "$need_other" -eq 1 ]; then
         printf 'The "Other" picture detector is not installed.\n'
     else
@@ -1466,16 +1491,7 @@ offer_picture_tools() {
             fi
         fi
     else
-        printf 'Left for a manual install.\n'
-        if [ "$need_up" -eq 1 ]; then
-            remember_upscayl "Detection picture enhancement will not be available. $why"
-        fi
-        if [ "$need_im" -eq 1 ]; then
-            remember_immich "The natural language picture search is not running."
-        fi
-        if [ "$need_other" -eq 1 ]; then
-            remember_other "Install it to keep pictures from being labeled \"Other\"."
-        fi
+        printf 'Install them later from Settings, Detection, Picture tools.\n'
     fi
     if immich_ready; then
         offer_picture_model
@@ -1555,6 +1571,204 @@ do_update() {
     finish
 }
 
+# True when $1 is one picture-tool directory this uninstaller is allowed to delete.
+# A symlink that points somewhere else is refused. Settings and saved pictures are not in this list.
+picture_tool_dest_ok() {
+    local dest=$1 real home cache creal
+    [ -n "${HOME:-}" ] || return 1
+    home=$(readlink -f "$HOME" 2>/dev/null || true)
+    [ -n "$home" ] && [ "$home" != "/" ] || return 1
+    case "$dest" in
+        "$HOME"/.local/share/kvision/upscayl|\
+        "$HOME"/.local/share/kvision/immich-ml|\
+        "$HOME"/.local/share/kvision/other-score|\
+        "${XDG_CACHE_HOME:-$HOME/.cache}/immich_ml")
+            ;;
+        *)
+            return 1
+            ;;
+    esac
+    if [ ! -e "$dest" ] && [ ! -L "$dest" ]; then
+        return 0
+    fi
+    real=$(readlink -f "$dest" 2>/dev/null || true)
+    [ -n "$real" ] && [ "$real" != "/" ] && [ "$real" != "$home" ] || return 1
+    case "$real" in
+        "$home"/.local/share/kvision/upscayl|"$home"/.local/share/kvision/upscayl/*|\
+        "$home"/.local/share/kvision/immich-ml|"$home"/.local/share/kvision/immich-ml/*|\
+        "$home"/.local/share/kvision/other-score|"$home"/.local/share/kvision/other-score/*)
+            return 0
+            ;;
+    esac
+    cache=${XDG_CACHE_HOME:-$HOME/.cache}
+    creal=$(readlink -f "$cache" 2>/dev/null || true)
+    [ -n "$creal" ] && [ "$creal" != "/" ] || return 1
+    case "$real" in
+        "$creal"/immich_ml|"$creal"/immich_ml/*) return 0 ;;
+    esac
+    return 1
+}
+
+# Asks for administrator permission for the files in "$@".
+# A terminal run uses sudo's own prompt. Settings sets KVISION_REMOVE_GUI and,
+# after its dialog, KVISION_SUDO_STDIN. The password is sudo's input, not an argument.
+# This does not open a dialog program.
+picture_sudo() {
+    local pass rc=0
+    if ! command -v sudo >/dev/null 2>&1; then
+        echo "sudo is not available, so this picture tool was left in place."
+        return 1
+    fi
+    if [ "${KVISION_SUDO_STDIN:-}" = 1 ]; then
+        IFS= read -r pass || true
+        if [ -z "${pass:-}" ]; then
+            echo "The password was not entered. This picture tool was left in place."
+            return 1
+        fi
+        printf '%s\n' "$pass" | sudo -S -p '' -- "$@" || rc=$?
+        pass=
+        return "$rc"
+    fi
+    if [ "${KVISION_REMOVE_GUI:-}" = 1 ]; then
+        echo "PICTURE_TOOLS_NEED_PASSWORD"
+        echo "Administrator permission is needed to remove the remaining files."
+        return 1
+    fi
+    if [ -t 0 ]; then
+        printf '%s\n' "Some files can only be removed with administrator permission. Enter your password at the prompt. KVision, your settings, and your saved pictures stay."
+        sudo -- "$@" || return $?
+        return 0
+    fi
+    echo "Some files need administrator permission. Run this again in a terminal and enter the password there."
+    return 1
+}
+
+# Removes the directories named in "$@". Sets REMOVE_FOUND and REMOVE_LEFT.
+remove_listed_dirs() {
+    local dest prior=${REMOVE_FOUND:-0} prior_left=${REMOVE_LEFT:-0}
+    local -a stuck safe
+    REMOVE_FOUND=0
+    REMOVE_LEFT=0
+    stuck=()
+    for dest in "$@"; do
+        if [ -e "$dest" ] || [ -L "$dest" ]; then
+            REMOVE_FOUND=1
+        fi
+        if ! picture_tool_dest_ok "$dest"; then
+            echo "Refusing to remove $dest."
+            if [ -e "$dest" ] || [ -L "$dest" ]; then
+                REMOVE_LEFT=1
+            fi
+            continue
+        fi
+        if [ ! -e "$dest" ] && [ ! -L "$dest" ]; then
+            continue
+        fi
+        rm -rf -- "$dest" 2>/dev/null || true
+        if [ -e "$dest" ] || [ -L "$dest" ]; then
+            stuck+=("$dest")
+        fi
+    done
+    if [ "$prior" -eq 1 ]; then
+        REMOVE_FOUND=1
+    fi
+    if [ "$prior_left" -eq 1 ]; then
+        REMOVE_LEFT=1
+    fi
+    if [ "${#stuck[@]}" -eq 0 ]; then
+        return 0
+    fi
+    safe=()
+    for dest in "${stuck[@]}"; do
+        if picture_tool_dest_ok "$dest"; then
+            safe+=("$dest")
+        fi
+    done
+    if [ "${#safe[@]}" -gt 0 ]; then
+        picture_sudo rm -rf -- "${safe[@]}" || true
+    fi
+    for dest in "${stuck[@]}"; do
+        if [ -e "$dest" ] || [ -L "$dest" ]; then
+            REMOVE_LEFT=1
+        fi
+    done
+}
+
+kill_picture_processes() {
+    local pid exe
+    for pid in $(pgrep -f 'immich_ml.main:app' 2>/dev/null || true); do
+        exe=$(readlink -f "/proc/$pid/exe" 2>/dev/null || true)
+        case "$exe" in
+            "$IMMICH_VENV"/bin/python|"$IMMICH_VENV"/bin/python3)
+                kill "$pid" 2>/dev/null || true
+                ;;
+        esac
+    done
+}
+
+remove_upscayl_tool() {
+    REMOVE_FOUND=0
+    REMOVE_LEFT=0
+    remove_listed_dirs "$UPSCAYL_HOME"
+    if [ "$REMOVE_FOUND" -eq 0 ]; then
+        echo "Upscayl is not installed."
+        return 0
+    fi
+    if [ "$REMOVE_LEFT" -eq 1 ]; then
+        echo "Upscayl could not be removed."
+        return 1
+    fi
+    echo "Upscayl was removed. KVision, your settings, and your saved pictures were left alone."
+}
+
+remove_picture_search_tool() {
+    local stopped=0
+    REMOVE_FOUND=0
+    REMOVE_LEFT=0
+    if [ -f "$PICTURE_UNIT" ] && grep -q 'immich_ml.main:app' "$PICTURE_UNIT"; then
+        stopped=1
+        if command -v systemctl >/dev/null 2>&1; then
+            systemctl --user disable --now kvision-picture.service >/dev/null 2>&1 || true
+        fi
+        rm -f -- "$PICTURE_UNIT" 2>/dev/null || true
+        if [ -f "$PICTURE_UNIT" ]; then
+            echo "Natural language picture search is still registered."
+            REMOVE_LEFT=1
+        else
+            echo "Natural language picture search was stopped."
+        fi
+    fi
+    kill_picture_processes
+    remove_listed_dirs "$IMMICH_HOME" "${XDG_CACHE_HOME:-$HOME/.cache}/immich_ml"
+    if [ "$stopped" -eq 1 ]; then
+        REMOVE_FOUND=1
+    fi
+    if [ "$REMOVE_FOUND" -eq 0 ]; then
+        echo "Natural language picture search is not installed."
+        return 0
+    fi
+    if [ "$REMOVE_LEFT" -eq 1 ] || { [ "$stopped" -eq 1 ] && [ -f "$PICTURE_UNIT" ]; }; then
+        echo "Natural language picture search could not be removed."
+        return 1
+    fi
+    echo "Natural language picture search was removed. KVision, your settings, and your saved pictures were left alone."
+}
+
+remove_other_tool() {
+    REMOVE_FOUND=0
+    REMOVE_LEFT=0
+    remove_listed_dirs "$OTHER_HOME"
+    if [ "$REMOVE_FOUND" -eq 0 ]; then
+        echo "The \"Other\" picture detector is not installed."
+        return 0
+    fi
+    if [ "$REMOVE_LEFT" -eq 1 ]; then
+        echo "The \"Other\" picture detector could not be removed."
+        return 1
+    fi
+    echo "The \"Other\" picture detector was removed. KVision, your settings, and your saved pictures were left alone."
+}
+
 do_uninstall() {
     say "Removing the menu entry and build files"
     rm -f "$DESKTOP_FILE" "$ICON_FILE"
@@ -1563,6 +1777,7 @@ do_uninstall() {
     command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "$(dirname "$DESKTOP_FILE")" 2>/dev/null || true
     stop_picture_service
     echo "Removed. This folder and your settings (~/.config/KVision) were left alone."
+    echo "Picture tools stay as they are. Settings, Detection, Picture tools removes one tool at a time. From a terminal: ./install.sh --remove-upscayl, ./install.sh --remove-picture, or ./install.sh --remove-other."
     echo "To remove KVision completely, delete this folder too."
 }
 
@@ -1570,7 +1785,7 @@ action=
 for arg in "$@"; do
     case "$arg" in
         --no-youtube) NO_YOUTUBE=1 ;;
-        --update|--uninstall|-h|--help)
+        --update|--uninstall|--remove-upscayl|--remove-picture|--remove-other|-h|--help)
             [ -z "$action" ] || { usage; exit 2; }
             action=$arg
             ;;
@@ -1614,10 +1829,25 @@ if [ "${KVISION_CHECK:-}" = "install-other" ]; then
     install_missing_other
     exit 0
 fi
+if [ "${KVISION_CHECK:-}" = "remove-upscayl" ]; then
+    remove_upscayl_tool || exit $?
+    exit 0
+fi
+if [ "${KVISION_CHECK:-}" = "remove-picture" ]; then
+    remove_picture_search_tool || exit $?
+    exit 0
+fi
+if [ "${KVISION_CHECK:-}" = "remove-other" ]; then
+    remove_other_tool || exit $?
+    exit 0
+fi
 
 case "$action" in
     "")          check_system; install_dependencies; warn_nvidia_decode; build; ensure_ytdlp install; add_menu_entry; offer_picture_tools; finish ;;
     --update)    do_update ;;
     --uninstall) do_uninstall ;;
+    --remove-upscayl) check_system; remove_upscayl_tool ;;
+    --remove-picture) check_system; remove_picture_search_tool ;;
+    --remove-other)   check_system; remove_other_tool ;;
     -h|--help)   usage ;;
 esac

@@ -37,6 +37,7 @@
 
 #include <algorithm>
 #include <functional>
+#include <memory>
 #include <utility>
 
 namespace {
@@ -739,6 +740,51 @@ void PictureIndex::setNote(const QString &text)
     emit noteChanged();
 }
 
+void PictureIndex::clearToolLog()
+{
+    if (m_updating)
+        return;
+    if (m_toolLog.isEmpty() && m_updateLines.isEmpty())
+        return;
+    m_toolLog.clear();
+    m_updateLines.clear();
+    emit toolLogChanged();
+}
+
+void PictureIndex::beginToolLog(const QString &line)
+{
+    m_updateLines.clear();
+    rememberToolLine(line);
+}
+
+void PictureIndex::rememberToolLine(const QString &line)
+{
+    const QString trimmed = line.trimmed();
+    if (trimmed.isEmpty())
+        return;
+    if (trimmed.contains(QLatin1String("PICTURE_TOOLS_NEED_PASSWORD"))) {
+        m_removeSawPassword = true;
+        return;
+    }
+    toolsStatus(trimmed);
+    m_updateLines.append(trimmed);
+    const QString earlier = tr("Earlier lines are not shown.");
+    const int cap = 2000;
+    if (m_updateLines.size() > cap) {
+        while (m_updateLines.size() > cap - 1)
+            m_updateLines.removeFirst();
+        if (m_updateLines.isEmpty() || m_updateLines.first() != earlier)
+            m_updateLines.prepend(earlier);
+        while (m_updateLines.size() > cap)
+            m_updateLines.removeAt(1);
+    }
+    const QString text = m_updateLines.join(QLatin1Char('\n'));
+    if (m_toolLog == text)
+        return;
+    m_toolLog = text;
+    emit toolLogChanged();
+}
+
 void PictureIndex::ensureBoxes()
 {
     const QString path = m_configDir + QStringLiteral("/logs/Detection.log");
@@ -1365,10 +1411,10 @@ void PictureIndex::installOtherScore()
 
 void PictureIndex::runTool(const QString &which, bool install)
 {
+    if (m_removePasswordWaiting)
+        return;
     if (m_running) {
-        const QString line = tr("Indexing is already running.");
-        toolsStatus(line);
-        setNote(line);
+        beginToolLog(tr("Indexing is already running."));
         return;
     }
     if (m_updating)
@@ -1415,15 +1461,12 @@ void PictureIndex::runTool(const QString &which, bool install)
         return;
     }
     if (install == present) {
-        toolsStatus(blocked);
-        setNote(blocked);
+        beginToolLog(blocked);
         return;
     }
     const QString script = installerScript();
     if (script.isEmpty()) {
-        const QString line = tr("The installer script was not found.");
-        toolsStatus(line);
-        setNote(line);
+        beginToolLog(tr("The installer script was not found."));
         return;
     }
 
@@ -1448,15 +1491,8 @@ void PictureIndex::runTool(const QString &which, bool install)
     connect(proc, &QProcess::readyRead, this, [this, proc]() {
         const QString chunk = QString::fromLocal8Bit(proc->readAll());
         const QStringList lines = chunk.split(QLatin1Char('\n'));
-        for (const QString &line : lines) {
-            if (line.trimmed().isEmpty())
-                continue;
-            toolsStatus(line);
-            m_updateLines.append(line);
-            while (m_updateLines.size() > 20)
-                m_updateLines.removeFirst();
-        }
-        setNote(m_updateLines.join(QLatin1Char('\n')));
+        for (const QString &line : lines)
+            rememberToolLine(line);
     });
     const bool installing = install;
     connect(proc, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished),
@@ -1464,21 +1500,176 @@ void PictureIndex::runTool(const QString &which, bool install)
         if (m_update == proc)
             m_update = nullptr;
         proc->deleteLater();
+        const QString pending = QString::fromLocal8Bit(proc->readAll());
+        const QStringList pendingLines = pending.split(QLatin1Char('\n'));
+        for (const QString &line : pendingLines)
+            rememberToolLine(line);
+        const QString end = code == 0
+                ? (installing ? tr("Install finished.") : tr("Update finished."))
+                : (installing ? tr("Install did not finish.") : tr("Update did not finish."));
+        rememberToolLine(end);
         m_updating = false;
         m_updatingTool.clear();
         emit updatingChanged();
         runWaitingPass();
         refreshTools();
-        const QString end = code == 0
-                ? (installing ? tr("Install finished.") : tr("Update finished."))
-                : (installing ? tr("Install did not finish.") : tr("Update did not finish."));
-        toolsStatus(end);
-        m_updateLines.append(end);
-        while (m_updateLines.size() > 20)
-            m_updateLines.removeFirst();
-        setNote(m_updateLines.join(QLatin1Char('\n')));
     });
-    toolsStatus(starting);
-    setNote(starting);
+    beginToolLog(starting);
+    proc->start();
+}
+
+void PictureIndex::removeUpscayl()
+{
+    refreshTools();
+    if (!m_upscaylInstalled) {
+        beginToolLog(tr("Upscayl is not installed."));
+        return;
+    }
+    startRemove(QStringLiteral("remove-upscayl"), QStringLiteral("remove-upscayl"),
+                tr("Removing Upscayl."), tr("Upscayl"), false, QString());
+}
+
+void PictureIndex::removePictureService()
+{
+    refreshTools();
+    if (!m_pictureServiceInstalled) {
+        beginToolLog(tr("Natural language picture search is not installed."));
+        return;
+    }
+    startRemove(QStringLiteral("remove-picture"), QStringLiteral("remove-picture"),
+                tr("Removing natural language picture search."),
+                tr("natural language picture search"), false, QString());
+}
+
+void PictureIndex::removeOtherScore()
+{
+    refreshTools();
+    if (!m_otherScoreInstalled) {
+        beginToolLog(tr("The \"Other\" picture detector is not installed."));
+        return;
+    }
+    startRemove(QStringLiteral("remove-other"), QStringLiteral("remove-other"),
+                tr("Removing the \"Other\" picture detector."),
+                tr("\"Other\" picture detector"), false, QString());
+}
+
+void PictureIndex::cancelRemovePassword()
+{
+    if (!m_removePasswordWaiting && m_pendingRemoveCheck.isEmpty())
+        return;
+    m_removePasswordWaiting = false;
+    m_pendingRemoveCheck.clear();
+    m_pendingRemoveId.clear();
+    emit removePasswordWaitingChanged();
+    rememberToolLine(tr("The password was not entered. This picture tool was left in place."));
+}
+
+void PictureIndex::submitRemovePassword(const QString &password)
+{
+    if (!m_removePasswordWaiting || m_pendingRemoveCheck.isEmpty())
+        return;
+    if (password.isEmpty()) {
+        cancelRemovePassword();
+        return;
+    }
+    const QString check = m_pendingRemoveCheck;
+    const QString id = m_pendingRemoveId;
+    const QString tool = m_removePasswordTool;
+    m_removePasswordWaiting = false;
+    m_pendingRemoveCheck.clear();
+    m_pendingRemoveId.clear();
+    emit removePasswordWaitingChanged();
+    startRemove(check, id, tr("Removing the remaining files."), tool, true, password);
+}
+
+void PictureIndex::startRemove(const QString &check, const QString &toolId, const QString &starting,
+                               const QString &toolName, bool withPassword, const QString &password)
+{
+    if (m_running || m_update)
+        return;
+    if (!withPassword && (m_updating || m_removePasswordWaiting))
+        return;
+    const QString script = installerScript();
+    if (script.isEmpty()) {
+        beginToolLog(tr("The installer script was not found."));
+        return;
+    }
+
+    m_updating = true;
+    m_updatingTool = toolId;
+    m_removeSawPassword = false;
+    emit updatingChanged();
+    m_updateLines.clear();
+    auto *proc = new QProcess(this);
+    m_update = proc;
+    proc->setProgram(QStringLiteral("/bin/bash"));
+    proc->setArguments({script});
+    QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+    env.insert(QStringLiteral("KVISION_CHECK"), check);
+    env.insert(QStringLiteral("KVISION_REMOVE_GUI"), QStringLiteral("1"));
+    if (withPassword)
+        env.insert(QStringLiteral("KVISION_SUDO_STDIN"), QStringLiteral("1"));
+    else
+        env.remove(QStringLiteral("KVISION_SUDO_STDIN"));
+    env.remove(QStringLiteral("KVISION_PICTURE_SERVICE"));
+    env.remove(QStringLiteral("KVISION_INSTALL_EXTRAS"));
+    env.remove(QStringLiteral("KVISION_UPSCAYL_FORCE"));
+    env.remove(QStringLiteral("KVISION_OTHER_SCORE"));
+    env.remove(QStringLiteral("KVISION_OTHER_FORCE"));
+    proc->setProcessEnvironment(env);
+    proc->setWorkingDirectory(QFileInfo(script).absolutePath());
+    proc->setProcessChannelMode(QProcess::MergedChannels);
+    if (withPassword) {
+        // The password stays off the command line. It is wiped after sudo reads it.
+        const auto secret = std::make_shared<QByteArray>(password.toUtf8());
+        const auto spent = std::make_shared<bool>(false);
+        const auto wipe = [secret, spent]() {
+            if (*spent)
+                return;
+            *spent = true;
+            secret->fill('\0');
+        };
+        connect(proc, &QProcess::started, proc, [proc, secret, wipe]() {
+            proc->write(*secret);
+            proc->write("\n", 1);
+            wipe();
+            proc->closeWriteChannel();
+        });
+        connect(proc, &QProcess::errorOccurred, proc, [wipe](QProcess::ProcessError) { wipe(); });
+    }
+    connect(proc, &QProcess::readyRead, this, [this, proc]() {
+        const QString chunk = QString::fromLocal8Bit(proc->readAll());
+        const QStringList lines = chunk.split(QLatin1Char('\n'));
+        for (const QString &line : lines)
+            rememberToolLine(line);
+    });
+    connect(proc, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished),
+            this, [this, proc, withPassword, check, toolId, toolName](int, QProcess::ExitStatus) {
+        if (m_update == proc)
+            m_update = nullptr;
+        proc->deleteLater();
+        const QString pending = QString::fromLocal8Bit(proc->readAll());
+        const QStringList pendingLines = pending.split(QLatin1Char('\n'));
+        for (const QString &line : pendingLines)
+            rememberToolLine(line);
+        if (m_updateLines.isEmpty())
+            rememberToolLine(tr("Remove finished."));
+        m_updating = false;
+        m_updatingTool.clear();
+        emit updatingChanged();
+        runWaitingPass();
+        refreshTools();
+        if (m_removeSawPassword && !withPassword) {
+            m_pendingRemoveCheck = check;
+            m_pendingRemoveId = toolId;
+            m_removePasswordTool = toolName;
+            m_removePasswordWaiting = true;
+            emit removePasswordWaitingChanged();
+            rememberToolLine(tr("Administrator permission is needed to remove the remaining files."));
+            emit removePasswordNeeded();
+            return;
+        }
+    });
+    beginToolLog(starting);
     proc->start();
 }

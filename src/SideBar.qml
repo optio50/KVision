@@ -3168,6 +3168,15 @@ FocusScope {
                                 }
 
                                 Text {
+                                    visible: PictureIndex.note !== ""
+                                    text: PictureIndex.note
+                                    color: "#00f5d4"
+                                    font.pixelSize: 11
+                                    wrapMode: Text.Wrap
+                                    Layout.fillWidth: true
+                                }
+
+                                Text {
                                     visible: !PictureIndex.upscaylInstalled || !PictureIndex.pictureServiceInstalled || !PictureIndex.otherScoreInstalled
                                     text: qsTr("Install extras")
                                     color: "#00f5d4"
@@ -3178,7 +3187,7 @@ FocusScope {
 
                                 Text {
                                     visible: !PictureIndex.upscaylInstalled || !PictureIndex.pictureServiceInstalled || !PictureIndex.otherScoreInstalled
-                                    text: qsTr("Each button installs only that tool. If Python's virtual environment is missing, the install says which package to add and does not leave a half-made folder.")
+                                    text: qsTr("Each button changes only that tool. If Python's virtual environment is missing, the install says which package to add and does not leave a half-made folder.")
                                     color: "#8898a6"
                                     font.pixelSize: 11
                                     wrapMode: Text.Wrap
@@ -3186,87 +3195,312 @@ FocusScope {
                                 }
 
                                 Text {
-                                    visible: !PictureIndex.upscaylInstalled
-                                    text: qsTr("Enhance on a detection picture stays off until Upscayl is installed.")
+                                    visible: PictureIndex.upscaylInstalled || PictureIndex.pictureServiceInstalled || PictureIndex.otherScoreInstalled
+                                    text: qsTr("Remove takes only that tool. KVision, your settings, and your saved pictures stay.")
                                     color: "#8898a6"
                                     font.pixelSize: 11
                                     wrapMode: Text.Wrap
                                     Layout.fillWidth: true
                                 }
 
-                                Button {
-                                    visible: !PictureIndex.upscaylInstalled
-                                    text: PictureIndex.updatingTool === "upscayl" ? qsTr("Installing…") : qsTr("Install Upscayl")
-                                    enabled: !PictureIndex.updating && !PictureIndex.running
+                                RowLayout {
                                     Layout.fillWidth: true
-                                    onClicked: PictureIndex.installUpscayl()
+                                    spacing: 8
+
+                                    ColumnLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 2
+                                        Text {
+                                            text: qsTr("Upscayl")
+                                            color: "white"
+                                            font.pixelSize: 12
+                                            font.bold: true
+                                            Layout.fillWidth: true
+                                            elide: Text.ElideRight
+                                        }
+                                        Text {
+                                            visible: !PictureIndex.upscaylInstalled
+                                            text: qsTr("Enhance on a detection picture stays off until this is installed.")
+                                            color: "#8898a6"
+                                            font.pixelSize: 11
+                                            wrapMode: Text.Wrap
+                                            Layout.fillWidth: true
+                                        }
+                                    }
+
+                                    Button {
+                                        visible: !PictureIndex.upscaylInstalled
+                                        text: PictureIndex.updatingTool === "upscayl" ? qsTr("Installing…") : qsTr("Install")
+                                        Accessible.name: qsTr("Install Upscayl")
+                                        ToolTip.visible: hovered
+                                        ToolTip.text: qsTr("Install Upscayl")
+                                        enabled: !PictureIndex.updating && !PictureIndex.running && !PictureIndex.removePasswordWaiting
+                                        Layout.alignment: Qt.AlignVCenter
+                                        Layout.preferredHeight: 28
+                                        padding: 4
+                                        leftPadding: 12
+                                        rightPadding: 12
+                                        onClicked: PictureIndex.installUpscayl()
+                                    }
+                                    Button {
+                                        visible: PictureIndex.upscaylInstalled
+                                        text: PictureIndex.updatingTool === "upscayl" ? qsTr("Updating…") : qsTr("Update")
+                                        Accessible.name: qsTr("Update Upscayl")
+                                        ToolTip.visible: hovered
+                                        ToolTip.text: qsTr("Update Upscayl")
+                                        enabled: !PictureIndex.updating && !PictureIndex.running && !PictureIndex.removePasswordWaiting
+                                        Layout.alignment: Qt.AlignVCenter
+                                        Layout.preferredHeight: 28
+                                        padding: 4
+                                        leftPadding: 12
+                                        rightPadding: 12
+                                        onClicked: PictureIndex.updateUpscayl()
+                                    }
+                                    Button {
+                                        visible: PictureIndex.upscaylInstalled
+                                        text: PictureIndex.updatingTool === "remove-upscayl" ? qsTr("Removing…") : qsTr("Remove")
+                                        Accessible.name: qsTr("Remove Upscayl")
+                                        ToolTip.visible: hovered
+                                        ToolTip.text: qsTr("Remove Upscayl")
+                                        enabled: !PictureIndex.updating && !PictureIndex.running && !PictureIndex.removePasswordWaiting
+                                        Layout.alignment: Qt.AlignVCenter
+                                        Layout.preferredHeight: 28
+                                        padding: 4
+                                        leftPadding: 12
+                                        rightPadding: 12
+                                        onClicked: PictureIndex.removeUpscayl()
+                                    }
                                 }
 
-                                Text {
-                                    visible: !PictureIndex.pictureServiceInstalled
-                                    text: qsTr("Smart search Find stays off until natural language picture search is installed.")
-                                    color: "#8898a6"
-                                    font.pixelSize: 11
-                                    wrapMode: Text.Wrap
+                                RowLayout {
                                     Layout.fillWidth: true
+                                    spacing: 8
+
+                                    ColumnLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 2
+                                        Text {
+                                            text: qsTr("Natural language picture search")
+                                            color: "white"
+                                            font.pixelSize: 12
+                                            font.bold: true
+                                            wrapMode: Text.Wrap
+                                            Layout.fillWidth: true
+                                        }
+                                        Text {
+                                            visible: !PictureIndex.pictureServiceInstalled
+                                            text: qsTr("Smart search Find stays off until this is installed.")
+                                            color: "#8898a6"
+                                            font.pixelSize: 11
+                                            wrapMode: Text.Wrap
+                                            Layout.fillWidth: true
+                                        }
+                                    }
+
+                                    Button {
+                                        visible: !PictureIndex.pictureServiceInstalled
+                                        text: PictureIndex.updatingTool === "picture" ? qsTr("Installing…") : qsTr("Install")
+                                        Accessible.name: qsTr("Install natural language picture search")
+                                        ToolTip.visible: hovered
+                                        ToolTip.text: qsTr("Install natural language picture search")
+                                        enabled: !PictureIndex.updating && !PictureIndex.running && !PictureIndex.removePasswordWaiting
+                                        Layout.alignment: Qt.AlignVCenter
+                                        Layout.preferredHeight: 28
+                                        padding: 4
+                                        leftPadding: 12
+                                        rightPadding: 12
+                                        onClicked: PictureIndex.installPictureService()
+                                    }
+                                    Button {
+                                        visible: PictureIndex.pictureServiceInstalled
+                                        text: PictureIndex.updatingTool === "picture" ? qsTr("Updating…") : qsTr("Update")
+                                        Accessible.name: qsTr("Update natural language picture search")
+                                        ToolTip.visible: hovered
+                                        ToolTip.text: qsTr("Update natural language picture search")
+                                        enabled: !PictureIndex.updating && !PictureIndex.running && !PictureIndex.removePasswordWaiting
+                                        Layout.alignment: Qt.AlignVCenter
+                                        Layout.preferredHeight: 28
+                                        padding: 4
+                                        leftPadding: 12
+                                        rightPadding: 12
+                                        onClicked: PictureIndex.updatePictureService()
+                                    }
+                                    Button {
+                                        visible: PictureIndex.pictureServiceInstalled
+                                        text: PictureIndex.updatingTool === "remove-picture" ? qsTr("Removing…") : qsTr("Remove")
+                                        Accessible.name: qsTr("Remove natural language picture search")
+                                        ToolTip.visible: hovered
+                                        ToolTip.text: qsTr("Remove natural language picture search")
+                                        enabled: !PictureIndex.updating && !PictureIndex.running && !PictureIndex.removePasswordWaiting
+                                        Layout.alignment: Qt.AlignVCenter
+                                        Layout.preferredHeight: 28
+                                        padding: 4
+                                        leftPadding: 12
+                                        rightPadding: 12
+                                        onClicked: PictureIndex.removePictureService()
+                                    }
                                 }
 
-                                Button {
-                                    visible: !PictureIndex.pictureServiceInstalled
-                                    text: PictureIndex.updatingTool === "picture" ? qsTr("Installing…") : qsTr("Install natural language picture search")
-                                    enabled: !PictureIndex.updating && !PictureIndex.running
+                                RowLayout {
                                     Layout.fillWidth: true
-                                    onClicked: PictureIndex.installPictureService()
+                                    spacing: 8
+
+                                    ColumnLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 2
+                                        Text {
+                                            text: qsTr("\"Other\" picture detector")
+                                            color: "white"
+                                            font.pixelSize: 12
+                                            font.bold: true
+                                            wrapMode: Text.Wrap
+                                            Layout.fillWidth: true
+                                        }
+                                        Text {
+                                            visible: !PictureIndex.otherScoreInstalled
+                                            text: qsTr("Install it to keep pictures from being labeled \"Other\".")
+                                            color: "#8898a6"
+                                            font.pixelSize: 11
+                                            wrapMode: Text.Wrap
+                                            Layout.fillWidth: true
+                                        }
+                                    }
+
+                                    Button {
+                                        visible: !PictureIndex.otherScoreInstalled
+                                        text: PictureIndex.updatingTool === "other" ? qsTr("Installing…") : qsTr("Install")
+                                        Accessible.name: qsTr("Install the \"Other\" picture detector")
+                                        ToolTip.visible: hovered
+                                        ToolTip.text: qsTr("Install the \"Other\" picture detector")
+                                        enabled: !PictureIndex.updating && !PictureIndex.running && !PictureIndex.removePasswordWaiting
+                                        Layout.alignment: Qt.AlignVCenter
+                                        Layout.preferredHeight: 28
+                                        padding: 4
+                                        leftPadding: 12
+                                        rightPadding: 12
+                                        onClicked: PictureIndex.installOtherScore()
+                                    }
+                                    Button {
+                                        visible: PictureIndex.otherScoreInstalled
+                                        text: PictureIndex.updatingTool === "other" ? qsTr("Updating…") : qsTr("Update")
+                                        Accessible.name: qsTr("Update the \"Other\" picture detector")
+                                        ToolTip.visible: hovered
+                                        ToolTip.text: qsTr("Update the \"Other\" picture detector")
+                                        enabled: !PictureIndex.updating && !PictureIndex.running && !PictureIndex.removePasswordWaiting
+                                        Layout.alignment: Qt.AlignVCenter
+                                        Layout.preferredHeight: 28
+                                        padding: 4
+                                        leftPadding: 12
+                                        rightPadding: 12
+                                        onClicked: PictureIndex.updateOtherScore()
+                                    }
+                                    Button {
+                                        visible: PictureIndex.otherScoreInstalled
+                                        text: PictureIndex.updatingTool === "remove-other" ? qsTr("Removing…") : qsTr("Remove")
+                                        Accessible.name: qsTr("Remove the \"Other\" picture detector")
+                                        ToolTip.visible: hovered
+                                        ToolTip.text: qsTr("Remove the \"Other\" picture detector")
+                                        enabled: !PictureIndex.updating && !PictureIndex.running && !PictureIndex.removePasswordWaiting
+                                        Layout.alignment: Qt.AlignVCenter
+                                        Layout.preferredHeight: 28
+                                        padding: 4
+                                        leftPadding: 12
+                                        rightPadding: 12
+                                        onClicked: PictureIndex.removeOtherScore()
+                                    }
                                 }
 
-                                Text {
-                                    visible: !PictureIndex.otherScoreInstalled
-                                    text: qsTr("Install it to keep pictures from being labeled \"Other\". A picture the camera called \"Other\" is sorted into Human, Vehicle, or Animal when it can tell.")
-                                    color: "#8898a6"
-                                    font.pixelSize: 11
-                                    wrapMode: Text.Wrap
+                                ColumnLayout {
+                                    visible: PictureIndex.toolLog !== ""
                                     Layout.fillWidth: true
-                                }
+                                    spacing: 4
 
-                                Button {
-                                    visible: !PictureIndex.otherScoreInstalled
-                                    text: PictureIndex.updatingTool === "other" ? qsTr("Installing…") : qsTr("Install the \"Other\" picture detector")
-                                    enabled: !PictureIndex.updating && !PictureIndex.running
-                                    Layout.fillWidth: true
-                                    onClicked: PictureIndex.installOtherScore()
-                                }
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 8
+                                        Text {
+                                            text: qsTr("Result")
+                                            color: "#00f5d4"
+                                            font.pixelSize: 12
+                                            font.bold: true
+                                            Layout.fillWidth: true
+                                        }
+                                        Button {
+                                            id: toolLogClose
+                                            text: qsTr("Close")
+                                            enabled: !PictureIndex.updating
+                                            Layout.preferredHeight: 28
+                                            Layout.alignment: Qt.AlignVCenter
+                                            padding: 4
+                                            leftPadding: 12
+                                            rightPadding: 12
+                                            onClicked: PictureIndex.clearToolLog()
+                                            background: Rectangle {
+                                                color: !toolLogClose.enabled ? "#1c242c"
+                                                     : (toolLogClose.pressed ? "#00c4aa"
+                                                        : (toolLogClose.hovered ? "#00ffd8" : "#00f5d4"))
+                                                radius: 4
+                                                border.color: toolLogClose.enabled ? "#00c4aa" : "#2a3540"
+                                                border.width: 1
+                                            }
+                                            contentItem: Text {
+                                                text: toolLogClose.text
+                                                color: toolLogClose.enabled ? "#0b0f13" : "#8898a6"
+                                                font.bold: toolLogClose.enabled
+                                                font.pixelSize: 11
+                                                horizontalAlignment: Text.AlignHCenter
+                                                verticalAlignment: Text.AlignVCenter
+                                            }
+                                        }
+                                    }
 
-                                Button {
-                                    visible: PictureIndex.upscaylInstalled
-                                    text: PictureIndex.updatingTool === "upscayl" ? qsTr("Updating…") : qsTr("Update Upscayl")
-                                    enabled: !PictureIndex.updating && !PictureIndex.running
-                                    Layout.fillWidth: true
-                                    onClicked: PictureIndex.updateUpscayl()
-                                }
+                                    ScrollView {
+                                        id: toolLogView
+                                        Layout.fillWidth: true
+                                        Layout.preferredHeight: Math.min(200, Math.max(36, toolLogLabel.implicitHeight))
+                                        Layout.maximumHeight: 200
+                                        clip: true
+                                        ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+                                        background: Rectangle {
+                                            color: "#0f151b"
+                                            border.color: "#2a3540"
+                                            radius: 4
+                                        }
 
-                                Button {
-                                    visible: PictureIndex.pictureServiceInstalled
-                                    text: PictureIndex.updatingTool === "picture" ? qsTr("Updating…") : qsTr("Update natural language picture search")
-                                    enabled: !PictureIndex.updating && !PictureIndex.running
-                                    Layout.fillWidth: true
-                                    onClicked: PictureIndex.updatePictureService()
-                                }
+                                        SelectableLabel {
+                                            id: toolLogLabel
+                                            width: Math.max(1, toolLogView.availableWidth)
+                                            text: PictureIndex.toolLog
+                                            textColor: "#c5d0da"
+                                            font.pixelSize: 11
+                                            font.family: "monospace"
+                                            wrapMode: TextEdit.Wrap
+                                            onTextChanged: {
+                                                if (!PictureIndex.updating)
+                                                    return
+                                                Qt.callLater(function() {
+                                                    if (!PictureIndex.updating)
+                                                        return
+                                                    var flick = toolLogView.contentItem
+                                                    if (flick)
+                                                        flick.contentY = Math.max(0, flick.contentHeight - flick.height)
+                                                })
+                                            }
+                                        }
+                                    }
 
-                                Button {
-                                    visible: PictureIndex.otherScoreInstalled
-                                    text: PictureIndex.updatingTool === "other" ? qsTr("Updating…") : qsTr("Update the \"Other\" picture detector")
-                                    enabled: !PictureIndex.updating && !PictureIndex.running
-                                    Layout.fillWidth: true
-                                    onClicked: PictureIndex.updateOtherScore()
-                                }
-
-                                Text {
-                                    visible: PictureIndex.note !== ""
-                                    text: PictureIndex.note
-                                    color: "#00f5d4"
-                                    font.pixelSize: 11
-                                    wrapMode: Text.Wrap
-                                    Layout.fillWidth: true
+                                    Connections {
+                                        target: PictureIndex
+                                        function onUpdatingChanged() {
+                                            if (PictureIndex.updating || PictureIndex.toolLog === "")
+                                                return
+                                            Qt.callLater(function() {
+                                                var flick = toolLogView.contentItem
+                                                if (flick)
+                                                    flick.contentY = 0
+                                            })
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -5386,6 +5620,103 @@ FocusScope {
     Connections {
         target: LayoutBackups
         function onChanged() { rootSideBar.refreshDeletedBackups(); }
+    }
+
+    Dialog {
+        id: removePasswordDialog
+        modal: true
+        anchors.centerIn: parent
+        width: 460
+        leftPadding: 16
+        rightPadding: 16
+        topPadding: 16
+        bottomPadding: 16
+        closePolicy: Popup.CloseOnEscape
+        background: Rectangle { color: "#1c242c"; border.color: "#2a3540"; radius: 8 }
+        header: Rectangle {
+            color: "#0f151b"
+            implicitHeight: 42
+            radius: 8
+            Text {
+                anchors.fill: parent
+                anchors.leftMargin: 16
+                text: qsTr("Remove picture tool")
+                color: "#00f5d4"
+                font.bold: true
+                font.pixelSize: 13
+                verticalAlignment: Text.AlignVCenter
+            }
+        }
+        contentItem: ColumnLayout {
+            spacing: 10
+            Text {
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                color: "white"
+                font.pixelSize: 12
+                text: qsTr("Administrator permission is needed to remove the remaining %1 files. Enter your password in this dialog. KVision, your settings, and your saved pictures stay.").arg(PictureIndex.removePasswordTool)
+            }
+            TextField {
+                id: removePasswordField
+                Layout.fillWidth: true
+                echoMode: TextInput.Password
+                placeholderText: qsTr("Password")
+                onAccepted: removePasswordDialog.accept()
+            }
+        }
+        footer: Rectangle {
+            implicitHeight: 52
+            color: "#0f151b"
+            radius: 8
+            RowLayout {
+                anchors.fill: parent
+                anchors.margins: 8
+                spacing: 8
+                Item { Layout.fillWidth: true }
+                Button {
+                    id: removePasswordCancel
+                    text: qsTr("Cancel")
+                    implicitWidth: 80
+                    implicitHeight: 32
+                    contentItem: Text { text: removePasswordCancel.text; color: "white"; font.bold: true; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
+                    background: Rectangle { color: removePasswordCancel.hovered ? "#3a4550" : "#222c36"; radius: 4; border.color: "#2a3540" }
+                    onClicked: removePasswordDialog.reject()
+                }
+                Button {
+                    id: removePasswordAccept
+                    text: qsTr("Remove")
+                    implicitWidth: 90
+                    implicitHeight: 32
+                    contentItem: Text { text: removePasswordAccept.text; color: "#0f151b"; font.bold: true; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
+                    background: Rectangle { color: removePasswordAccept.hovered ? "#00ffd8" : "#00f5d4"; radius: 4 }
+                    onClicked: removePasswordDialog.accept()
+                }
+            }
+        }
+        onRejected: {
+            removePasswordField.text = ""
+            if (PictureIndex.removePasswordWaiting)
+                PictureIndex.cancelRemovePassword()
+        }
+        onAccepted: {
+            var pw = removePasswordField.text
+            removePasswordField.text = ""
+            PictureIndex.submitRemovePassword(pw)
+        }
+        onClosed: {
+            removePasswordField.text = ""
+            if (PictureIndex.removePasswordWaiting)
+                PictureIndex.cancelRemovePassword()
+        }
+        onOpened: removePasswordField.forceActiveFocus()
+    }
+
+    Connections {
+        target: PictureIndex
+        onRemovePasswordNeeded: {
+            removePasswordField.text = ""
+            removePasswordDialog.open()
+        }
     }
 
     // Asked when a layout that has backups is deleted

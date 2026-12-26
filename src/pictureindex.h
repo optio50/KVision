@@ -134,6 +134,9 @@ class PictureIndex : public QObject
     Q_PROPERTY(bool otherScoreInstalled READ otherScoreInstalled NOTIFY toolsChanged)
     Q_PROPERTY(bool canUpdateTools READ canUpdateTools NOTIFY toolsChanged)
     Q_PROPERTY(QString updatingTool READ updatingTool NOTIFY updatingChanged)
+    Q_PROPERTY(bool removePasswordWaiting READ removePasswordWaiting NOTIFY removePasswordWaitingChanged)
+    Q_PROPERTY(QString removePasswordTool READ removePasswordTool NOTIFY removePasswordNeeded)
+    Q_PROPERTY(QString toolLog READ toolLog NOTIFY toolLogChanged)
 
 public:
     explicit PictureIndex(QObject *parent = nullptr);
@@ -158,8 +161,14 @@ public:
     Q_INVOKABLE void installUpscayl();
     Q_INVOKABLE void installPictureService();
     Q_INVOKABLE void installOtherScore();
+    Q_INVOKABLE void removeUpscayl();
+    Q_INVOKABLE void removePictureService();
+    Q_INVOKABLE void removeOtherScore();
+    Q_INVOKABLE void submitRemovePassword(const QString &password);
+    Q_INVOKABLE void cancelRemovePassword();
     Q_INVOKABLE void refreshTools();
     Q_INVOKABLE void setNote(const QString &text);
+    Q_INVOKABLE void clearToolLog();
     // A display copy of the detection rectangle. It is not written into the
     // saved pictures folder. Without a box, the whole picture is returned.
     Q_INVOKABLE QString rectangleUrl(const QString &path);
@@ -172,6 +181,9 @@ public:
     bool otherScoreInstalled() const { return m_otherScoreInstalled; }
     bool canUpdateTools() const { return m_upscaylInstalled || m_pictureServiceInstalled || m_otherScoreInstalled; }
     QString updatingTool() const { return m_updatingTool; }
+    bool removePasswordWaiting() const { return m_removePasswordWaiting; }
+    QString removePasswordTool() const { return m_removePasswordTool; }
+    QString toolLog() const { return m_toolLog; }
 
     bool vectorFor(const QString &key, QVector<float> *vector) const;
     bool remember(const QString &key, const QVector<float> &vector);
@@ -194,6 +206,9 @@ signals:
     void noteChanged();
     void updatingChanged();
     void toolsChanged();
+    void removePasswordNeeded();
+    void removePasswordWaitingChanged();
+    void toolLogChanged();
 
 private:
     bool startJob(const QString &how, int cap);
@@ -203,6 +218,10 @@ private:
     void ensureBoxes();
     QString installerScript() const;
     void runTool(const QString &which, bool install);
+    void startRemove(const QString &check, const QString &toolId, const QString &starting,
+                     const QString &toolName, bool withPassword, const QString &password);
+    void beginToolLog(const QString &line);
+    void rememberToolLine(const QString &line);
 
     std::shared_ptr<PictureStore> m_store;
     std::shared_ptr<std::atomic<bool>> m_stop;
@@ -212,6 +231,7 @@ private:
     class QProcess *m_update = nullptr;
     QString m_configDir;
     QString m_note;
+    QString m_toolLog;
     QHash<QString, PictureBox> m_boxes;
     qint64 m_boxStamp = -1;
     bool m_boxesReady = false;
@@ -224,6 +244,11 @@ private:
     bool m_pictureServiceInstalled = false;
     bool m_otherScoreInstalled = false;
     QString m_updatingTool;
+    QString m_pendingRemoveCheck;
+    QString m_pendingRemoveId;
+    QString m_removePasswordTool;
+    bool m_removePasswordWaiting = false;
+    bool m_removeSawPassword = false;
 };
 
 #endif

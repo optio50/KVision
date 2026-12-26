@@ -1,15 +1,17 @@
 #!/usr/bin/env bash
 # The installer says when Upscayl, natural language picture search, or the "Other" picture
 # detector is missing, offers to install the missing ones, and stays quiet when
-# all three are already in place. A run that cannot ask does not download them.
+# all three are already in place. A run that cannot ask does not download them
+# and does not print the manual steps. Answering no does the same.
 # Each update checks only its own tool. Settings can install one declined tool.
 # A missing python3-venv package does not leave a half-made environment.
 # A yes that fails prints the manual steps.
+# --remove-picture-tools removes the three tools and leaves settings alone.
 set -euo pipefail
 
 root=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
 base=$(mktemp -d)
-trap 'rm -rf "$base"' EXIT
+trap 'chmod -R u+w "$base" 2>/dev/null || true; rm -rf "$base"' EXIT
 
 mkdir -p "$base/bin" "$base/home" "$base/tree"
 cp "$root/install.sh" "$base/tree/install.sh"
@@ -47,6 +49,18 @@ run_check() {
         "$base/tree/install.sh" >"$base/out" 2>"$base/err"
 }
 
+refuse_manuals() {
+    grep -q 'Install them later from Settings, Detection, Picture tools.' "$base/out"
+    if grep -q 'https://github.com/upscayl/upscayl-ncnn/releases' "$base/out" \
+        || grep -q 'immich-ml\[cpu\]' "$base/out" \
+        || grep -q 'sparrow-engine' "$base/out" \
+        || grep -q 'Left for a manual install' "$base/out" \
+        || grep -q 'Run ./install.sh again in a terminal' "$base/out"; then
+        echo "A declined install printed picture-tool install steps" >&2
+        exit 1
+    fi
+}
+
 place_bin() {
     local path=$1
     mkdir -p "$(dirname "$path")"
@@ -61,23 +75,25 @@ place_standard() {
     : > "$dir/upscayl-standard-4x.bin"
 }
 
-# Nothing installed: say so, offer the manual steps, exit 0, and do not download.
+# Nothing installed, and this run cannot ask: say so, point at Settings, and do not download.
 run_check
 grep -q 'Upscayl and the natural language picture search are not installed' "$base/out"
-grep -q 'Run ./install.sh again in a terminal and answer yes to install them.' "$base/out"
+grep -q 'Smart Search AI Find is not installed.' "$base/out"
 grep -q 'Detection picture enhancement will not be available' "$base/out"
 grep -q 'Upscayl was not found.' "$base/out"
 grep -q 'The natural language picture search is not running.' "$base/out"
 grep -q 'The "Other" picture detector is not installed.' "$base/out"
 grep -q 'Install it to keep pictures from being labeled "Other".' "$base/out"
-grep -q 'https://github.com/upscayl/upscayl-ncnn/releases' "$base/out"
-grep -q 'mkdir -p ~/.local/share/kvision/upscayl/models' "$base/out"
-grep -q 'upscayl-standard-4x.param' "$base/out"
-grep -q 'immich-ml\[cpu\]' "$base/out"
-grep -q '127.0.0.1' "$base/out"
 grep -q 'Cameras are unaffected' "$base/out"
+refuse_manuals
 [ ! -s "$UPSCAYL_NET_LOG" ]
 [ ! -s "$base/err" ]
+
+# Answering no prints the same short line and no download steps.
+run_check missing no
+grep -q 'Smart Search AI Find is not installed.' "$base/out"
+refuse_manuals
+[ ! -s "$UPSCAYL_NET_LOG" ]
 
 # The program without the Standard model still warns. Natural language picture search is present.
 share="$HOME/.local/share/kvision/upscayl"
@@ -158,7 +174,11 @@ run_check missing yes
 grep -q 'Upscayl did not install.' "$base/out"
 grep -q 'The natural language picture search did not install.' "$base/out"
 grep -q 'https://github.com/upscayl/upscayl-ncnn/releases' "$base/out"
+grep -q 'mkdir -p ~/.local/share/kvision/upscayl/models' "$base/out"
+grep -q 'upscayl-standard-4x.param' "$base/out"
 grep -q 'immich-ml\[cpu\]' "$base/out"
+grep -q '127.0.0.1' "$base/out"
+grep -q 'sparrow-engine' "$base/out"
 [ ! -x "$HOME/.local/share/kvision/upscayl/upscayl-bin" ]
 if ! grep -q 'curl' "$UPSCAYL_NET_LOG"; then
     echo "A yes did not try to download Upscayl" >&2
@@ -405,3 +425,306 @@ grep -q 'KVISION_CHECK:-}" = "install-other"' "$root/install.sh"
 grep -q 'sudo -n true' "$root/install.sh"
 grep -q 'The half-made folder was removed.' "$root/install.sh"
 grep -q 'Install it to keep pictures from being labeled "Other".' "$root/install.sh"
+grep -q 'KVISION_CHECK:-}" = "remove-upscayl"' "$root/install.sh"
+grep -q 'KVISION_CHECK:-}" = "remove-picture"' "$root/install.sh"
+grep -q 'KVISION_CHECK:-}" = "remove-other"' "$root/install.sh"
+grep -q -- '--remove-upscayl) check_system; remove_upscayl_tool' "$root/install.sh"
+grep -q -- '--remove-picture) check_system; remove_picture_search_tool' "$root/install.sh"
+grep -q -- '--remove-other)   check_system; remove_other_tool' "$root/install.sh"
+if grep -q 'zenity' "$root/install.sh"; then
+    echo "The installer still names a dialog program" >&2
+    exit 1
+fi
+
+# Help lists one remover for each picture tool. This does not install or remove anything.
+"$base/tree/install.sh" --help >"$base/out"
+grep -q -- '--remove-upscayl' "$base/out"
+grep -q -- '--remove-picture' "$base/out"
+grep -q -- '--remove-other' "$base/out"
+if grep -q -- '--remove-picture-tools' "$base/out"; then
+    echo "Help still offers to remove every picture tool at once" >&2
+    exit 1
+fi
+
+# Removal uses a fake home. systemctl is a stub so the real user service is not touched.
+# pgrep is a stub so a real picture service is not signaled.
+cat > "$base/bin/systemctl" <<'EOF'
+#!/bin/sh
+printf '%s\n' "$*" >> "$SYSTEMCTL_LOG"
+exit 0
+EOF
+cat > "$base/bin/pgrep" <<'EOF'
+#!/bin/sh
+exit 0
+EOF
+cat > "$base/bin/zenity" <<'EOF'
+#!/bin/sh
+printf '%s\n' "$*" >> "$ZENITY_LOG"
+printf '%s\n' 'picture-tools-secret-do-not-log'
+exit 0
+EOF
+chmod +x "$base/bin/systemctl" "$base/bin/pgrep" "$base/bin/zenity"
+SYSTEMCTL_LOG="$base/systemctl.log"
+ZENITY_LOG="$base/zenity.log"
+SUDO_LOG="$base/sudo-remove.log"
+export SYSTEMCTL_LOG ZENITY_LOG SUDO_LOG
+: > "$SYSTEMCTL_LOG"
+: > "$ZENITY_LOG"
+: > "$SUDO_LOG"
+
+cat > "$base/bin/sudo" <<'EOF'
+#!/bin/sh
+printf '%s\n' "$*" >> "$SUDO_LOG"
+if [ "$1" = "-S" ]; then
+    IFS= read -r _pw || true
+fi
+for arg in "$@"; do
+    case "$arg" in
+        "$HOME"/.local/share/kvision/upscayl|"$HOME"/.local/share/kvision/immich-ml|"$HOME"/.local/share/kvision/other-score|"$HOME"/.cache/immich_ml)
+            chmod u+w "$HOME/.local/share/kvision" 2>/dev/null || true
+            rm -rf "$arg"
+            ;;
+    esac
+done
+exit 0
+EOF
+chmod +x "$base/bin/sudo"
+
+run_remove() {
+    local check=$1
+    local mode=${2:-terminal}
+    local rc=0
+    : > "$base/out"
+    : > "$base/err"
+    if [ "$mode" = "gui-password" ]; then
+        printf '%s\n' 'picture-tools-secret-do-not-log' | \
+            env -u XDG_CACHE_HOME -u XDG_CONFIG_HOME -u XDG_DATA_HOME \
+            PATH="$base/bin:/usr/bin:/bin" HOME="$base/home" DISPLAY=:99 \
+            KVISION_REMOVE_GUI=1 KVISION_SUDO_STDIN=1 KVISION_CHECK="$check" \
+            "$base/tree/install.sh" >"$base/out" 2>"$base/err" || rc=$?
+    elif [ "$mode" = "gui-empty" ]; then
+        printf '\n' | \
+            env -u XDG_CACHE_HOME -u XDG_CONFIG_HOME -u XDG_DATA_HOME \
+            PATH="$base/bin:/usr/bin:/bin" HOME="$base/home" DISPLAY=:99 \
+            KVISION_REMOVE_GUI=1 KVISION_SUDO_STDIN=1 KVISION_CHECK="$check" \
+            "$base/tree/install.sh" >"$base/out" 2>"$base/err" || rc=$?
+    elif [ "$mode" = "gui" ]; then
+        env -u XDG_CACHE_HOME -u XDG_CONFIG_HOME -u XDG_DATA_HOME \
+            PATH="$base/bin:/usr/bin:/bin" HOME="$base/home" DISPLAY=:99 \
+            KVISION_REMOVE_GUI=1 KVISION_CHECK="$check" \
+            "$base/tree/install.sh" >"$base/out" 2>"$base/err" </dev/null || rc=$?
+    else
+        env -u XDG_CACHE_HOME -u XDG_CONFIG_HOME -u XDG_DATA_HOME \
+            PATH="$base/bin:/usr/bin:/bin" HOME="$base/home" DISPLAY=:99 \
+            KVISION_CHECK="$check" \
+            "$base/tree/install.sh" >"$base/out" 2>"$base/err" </dev/null || rc=$?
+    fi
+    REMOVE_RC=$rc
+}
+
+no_dialog_program() {
+    if [ -s "$ZENITY_LOG" ]; then
+        echo "A picture-tool removal opened a dialog program" >&2
+        exit 1
+    fi
+}
+
+secret_hidden() {
+    if grep -q 'picture-tools-secret-do-not-log' "$base/out" "$base/err" "$SUDO_LOG" "$SYSTEMCTL_LOG" "$ZENITY_LOG"; then
+        echo "The picture-tool password was written to a log" >&2
+        exit 1
+    fi
+}
+
+settings_kept() {
+    grep -q 'keep-settings' "$HOME/.config/KVision/KVision.conf"
+    grep -q 'keep-model' "$HOME/.config/KVision/picture-model"
+    grep -q 'keep-cache' "$HOME/.cache/huggingface/keep"
+    [ -f "$HOME/.local/share/kvision/yt-dlp" ]
+}
+
+place_tools() {
+    local share=$HOME/.local/share/kvision
+    chmod u+w "$share" 2>/dev/null || true
+    mkdir -p "$share/upscayl" "$share/immich-ml/venv/bin" "$share/other-score" \
+        "$HOME/.cache/immich_ml" "$HOME/.cache/huggingface" "$HOME/.config/KVision" \
+        "$HOME/.config/systemd/user"
+    printf 'bin\n' > "$share/upscayl/upscayl-bin"
+    printf 'venv\n' > "$share/immich-ml/venv/bin/python"
+    printf 'other\n' > "$share/other-score/ready"
+    printf 'yt\n' > "$share/yt-dlp"
+    printf 'cache\n' > "$HOME/.cache/immich_ml/x"
+    printf 'keep-cache\n' > "$HOME/.cache/huggingface/keep"
+    printf 'keep-settings\n' > "$HOME/.config/KVision/KVision.conf"
+    printf 'keep-model\n' > "$HOME/.config/KVision/picture-model"
+}
+
+# Each tool is removed on its own. The others stay. No password, and no dialog program.
+place_tools
+cat > "$HOME/.config/systemd/user/kvision-picture.service" <<'EOF'
+ExecStart=/tmp/nope/python -m uvicorn immich_ml.main:app --host 127.0.0.1 --port 3003
+EOF
+: > "$SYSTEMCTL_LOG"
+: > "$ZENITY_LOG"
+: > "$SUDO_LOG"
+run_remove remove-upscayl
+[ "$REMOVE_RC" -eq 0 ]
+grep -q 'Upscayl was removed.' "$base/out"
+[ ! -e "$HOME/.local/share/kvision/upscayl" ]
+[ -d "$HOME/.local/share/kvision/immich-ml" ]
+[ -f "$HOME/.local/share/kvision/other-score/ready" ]
+[ -f "$HOME/.config/systemd/user/kvision-picture.service" ]
+[ ! -s "$SYSTEMCTL_LOG" ]
+[ ! -s "$SUDO_LOG" ]
+no_dialog_program
+settings_kept
+
+: > "$SYSTEMCTL_LOG"
+run_remove remove-picture
+[ "$REMOVE_RC" -eq 0 ]
+grep -q 'Natural language picture search was stopped.' "$base/out"
+grep -q 'Natural language picture search was removed.' "$base/out"
+grep -q 'disable --now kvision-picture.service' "$SYSTEMCTL_LOG"
+[ ! -e "$HOME/.local/share/kvision/immich-ml" ]
+[ ! -e "$HOME/.cache/immich_ml" ]
+[ ! -e "$HOME/.config/systemd/user/kvision-picture.service" ]
+[ -f "$HOME/.local/share/kvision/other-score/ready" ]
+no_dialog_program
+settings_kept
+
+: > "$SYSTEMCTL_LOG"
+run_remove remove-other
+[ "$REMOVE_RC" -eq 0 ]
+grep -q 'The "Other" picture detector was removed.' "$base/out"
+[ ! -e "$HOME/.local/share/kvision/other-score" ]
+[ ! -s "$SYSTEMCTL_LOG" ]
+no_dialog_program
+settings_kept
+
+# A terminal that cannot ask does not open a dialog, even when a display is set.
+place_tools
+chmod a-w "$HOME/.local/share/kvision"
+: > "$SYSTEMCTL_LOG"
+: > "$ZENITY_LOG"
+: > "$SUDO_LOG"
+run_remove remove-upscayl terminal
+[ "$REMOVE_RC" -eq 1 ]
+grep -q 'Run this again in a terminal and enter the password there.' "$base/out"
+grep -q 'Upscayl could not be removed.' "$base/out"
+[ -d "$HOME/.local/share/kvision/upscayl" ]
+[ -d "$HOME/.local/share/kvision/immich-ml" ]
+[ ! -s "$SUDO_LOG" ]
+no_dialog_program
+settings_kept
+chmod u+w "$HOME/.local/share/kvision"
+
+# Settings asks KVision for a password. The script does not open a dialog or call sudo yet.
+place_tools
+chmod a-w "$HOME/.local/share/kvision"
+: > "$ZENITY_LOG"
+: > "$SUDO_LOG"
+run_remove remove-upscayl gui
+[ "$REMOVE_RC" -eq 1 ]
+grep -q 'PICTURE_TOOLS_NEED_PASSWORD' "$base/out"
+grep -q 'Administrator permission is needed' "$base/out"
+[ -d "$HOME/.local/share/kvision/upscayl" ]
+[ -d "$HOME/.local/share/kvision/immich-ml" ]
+[ -f "$HOME/.local/share/kvision/other-score/ready" ]
+[ ! -s "$SUDO_LOG" ]
+no_dialog_program
+chmod u+w "$HOME/.local/share/kvision"
+
+# The password from the Settings dialog removes only the tool that was chosen.
+place_tools
+chmod a-w "$HOME/.local/share/kvision"
+: > "$ZENITY_LOG"
+: > "$SUDO_LOG"
+run_remove remove-upscayl gui-password
+[ "$REMOVE_RC" -eq 0 ]
+grep -q 'Upscayl was removed.' "$base/out"
+grep -q -- '-S' "$SUDO_LOG"
+grep -q '/upscayl' "$SUDO_LOG"
+if grep -q 'immich-ml' "$SUDO_LOG" || grep -q 'other-score' "$SUDO_LOG"; then
+    echo "Removing Upscayl also asked to remove another tool" >&2
+    exit 1
+fi
+[ ! -e "$HOME/.local/share/kvision/upscayl" ]
+[ -d "$HOME/.local/share/kvision/immich-ml" ]
+[ -f "$HOME/.local/share/kvision/other-score/ready" ]
+no_dialog_program
+secret_hidden
+settings_kept
+chmod u+w "$HOME/.local/share/kvision"
+
+# An empty password does not call sudo.
+place_tools
+chmod a-w "$HOME/.local/share/kvision"
+: > "$SUDO_LOG"
+: > "$ZENITY_LOG"
+run_remove remove-other gui-empty
+[ "$REMOVE_RC" -eq 1 ]
+grep -q 'The password was not entered.' "$base/out"
+[ -d "$HOME/.local/share/kvision/other-score" ]
+[ -d "$HOME/.local/share/kvision/upscayl" ]
+[ ! -s "$SUDO_LOG" ]
+no_dialog_program
+chmod u+w "$HOME/.local/share/kvision"
+
+# A service unit that is not KVision's is left alone when picture search is removed.
+place_tools
+printf 'Description=Something else\n' > "$HOME/.config/systemd/user/kvision-picture.service"
+: > "$SYSTEMCTL_LOG"
+: > "$ZENITY_LOG"
+: > "$SUDO_LOG"
+run_remove remove-picture
+[ "$REMOVE_RC" -eq 0 ]
+[ ! -s "$SYSTEMCTL_LOG" ]
+grep -q 'Something else' "$HOME/.config/systemd/user/kvision-picture.service"
+[ ! -e "$HOME/.local/share/kvision/immich-ml" ]
+[ -d "$HOME/.local/share/kvision/upscayl" ]
+[ -f "$HOME/.local/share/kvision/other-score/ready" ]
+no_dialog_program
+settings_kept
+
+# A link that points outside the picture-tool folder is not removed.
+place_tools
+rm -rf "$HOME/.local/share/kvision/upscayl"
+ln -s "$HOME/.config/KVision" "$HOME/.local/share/kvision/upscayl"
+: > "$SUDO_LOG"
+: > "$ZENITY_LOG"
+run_remove remove-upscayl
+[ "$REMOVE_RC" -eq 1 ]
+grep -q 'Refusing to remove' "$base/out"
+grep -q 'Upscayl could not be removed.' "$base/out"
+[ -L "$HOME/.local/share/kvision/upscayl" ]
+[ -d "$HOME/.local/share/kvision/immich-ml" ]
+settings_kept
+[ ! -s "$SUDO_LOG" ]
+no_dialog_program
+rm -f "$HOME/.local/share/kvision/upscayl"
+
+# A missing tool stays missing, and the others are not touched.
+rm -rf "$HOME/.local/share/kvision/upscayl"
+run_remove remove-upscayl
+[ "$REMOVE_RC" -eq 0 ]
+grep -q 'Upscayl is not installed.' "$base/out"
+[ -d "$HOME/.local/share/kvision/immich-ml" ]
+[ -f "$HOME/.local/share/kvision/other-score/ready" ]
+settings_kept
+
+# Downloads hide curl's progress meter. A missing file still prints the error.
+grep -q 'curl --no-progress-meter' "$root/install.sh"
+if grep -n 'curl -fL' "$root/install.sh"; then
+    echo "A download still calls curl without hiding the meter" >&2
+    exit 1
+fi
+if [ -x /usr/bin/curl ]; then
+    quiet=$(LC_ALL=C /usr/bin/curl --no-progress-meter -fL -o /dev/null "file://$base/no-such-meter" 2>&1 || true)
+    case "$quiet" in
+        *'% Total'*) echo "curl --no-progress-meter still printed the meter" >&2; exit 1 ;;
+    esac
+    case "$quiet" in
+        *"Couldn't open file"*) ;;
+        *) echo "a failed quiet curl hid the error" >&2; exit 1 ;;
+    esac
+fi
