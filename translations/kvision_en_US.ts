@@ -103,7 +103,7 @@
         </message>
         <message>
             <source>LNG_00015</source>
-            <translation>Options and settings of the sidebar panel</translation>
+            <translation>Options</translation>
         </message>
         <message>
             <source>LNG_00014</source>
@@ -2292,7 +2292,7 @@
         </message>
         <message>
             <source>LNG_00015</source>
-            <translation>Options and settings of the sidebar panel</translation>
+            <translation>Options</translation>
         </message>
         <message>
             <source>LNG_00014</source>
@@ -2344,7 +2344,7 @@
         </message>
         <message>
             <source>LNG_00210</source>
-            <translation>KVision - Panel</translation>
+            <translation>KVision - Options</translation>
         </message>
         <message>
             <source>LNG_00121</source>
@@ -3095,7 +3095,7 @@
         </message>
         <message>
             <source>Zapewniono całkowicie czysty start okien pomocniczych (bez automatycznego otwierania panelu opcji) oraz wykluczono zapisywanie ustawień geometrii z okien pomocniczych, eliminując zanieczyszczanie konfiguracji.</source>
-            <translation type="vanished">Ensured a completely clean launch for auxiliary windows (without automatically opening the options sidebar) and excluded geometry settings saving from auxiliary windows, eliminating shared configuration contamination.</translation>
+            <translation type="vanished">Ensured a completely clean launch for auxiliary windows (without automatically opening Options) and excluded geometry settings saving from auxiliary windows, eliminating shared configuration contamination.</translation>
         </message>
         <message>
             <source>Dodano pełne wsparcie dla języka angielskiego dla wszystkich nowych komunikatów o błędach walidacji i formatowania w oknie pobierania.</source>
@@ -3599,7 +3599,7 @@
         </message>
         <message>
             <source>LNG_00396</source>
-            <translation>Ensured a completely clean launch for auxiliary windows (without automatically opening the options sidebar) and excluded geometry settings saving from auxiliary windows, eliminating shared configuration contamination.</translation>
+            <translation>Ensured a completely clean launch for auxiliary windows (without automatically opening Options) and excluded geometry settings saving from auxiliary windows, eliminating shared configuration contamination.</translation>
         </message>
         <message>
             <source>LNG_00395</source>

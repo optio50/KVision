@@ -412,7 +412,7 @@ From the Playback Archive window, you can download selected segments of recordin
 
 ## 9. Advanced Settings and Customization in Options Window
 
-The options window (`SideBar`, opened with the **Options** button) shows five tabs: **Recorders**, **Presets**, **Settings**, **Import / Export** and **Changelog**. The two items numbered 1 and 2 below are not tabs: the viewport settings are a dialog opened from a tile's right-click menu (**Quick tools > Change settings**), and the layout tools are the window opened by the grid button on the top bar.
+The Options window, opened with the **Options** button, shows five tabs: **Recorders**, **Presets**, **Settings**, **Import / Export** and **Changelog**. The two items numbered 1 and 2 below are not tabs: the viewport settings are a dialog opened from a tile's right-click menu (**Quick tools > Change settings**), and the layout tools are the window opened by the grid button on the top bar.
 
 ### 1. Viewport Settings (right-click a tile > Quick tools > Change settings)
 A dialog for the selected tile. It has:

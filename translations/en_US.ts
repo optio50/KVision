@@ -38,7 +38,7 @@
         <message>
             <location filename="../src/AuxiliaryWindow.qml" line="310" />
             <source>LNG_00015</source>
-            <translation>Options and settings of the sidebar panel</translation>
+            <translation>Options</translation>
         </message>
         <message>
             <location filename="../src/AuxiliaryWindow.qml" line="346" />
@@ -1452,7 +1452,7 @@
         <message>
             <location filename="../src/RootWindow.qml" line="911" />
             <source>LNG_00015</source>
-            <translation>Options and settings of the sidebar panel</translation>
+            <translation>Options</translation>
         </message>
         <message>
             <location filename="../src/RootWindow.qml" line="947" />
@@ -1517,7 +1517,7 @@
         <message>
             <location filename="../src/RootWindow.qml" line="1569" />
             <source>LNG_00210</source>
-            <translation>KVision - Panel</translation>
+            <translation>KVision - Options</translation>
         </message>
         <message>
             <location filename="../src/RootWindow.qml" line="1703" />
@@ -2157,7 +2157,7 @@
         <message>
             <location filename="../src/SideBar.qml" line="312" />
             <source>LNG_00396</source>
-            <translation>Ensured a completely clean launch for auxiliary windows (without automatically opening the options sidebar) and excluded geometry settings saving from auxiliary windows, eliminating shared configuration contamination.</translation>
+            <translation>Ensured a completely clean launch for auxiliary windows (without automatically opening Options) and excluded geometry settings saving from auxiliary windows, eliminating shared configuration contamination.</translation>
         </message>
         <message>
             <location filename="../src/SideBar.qml" line="313" />
