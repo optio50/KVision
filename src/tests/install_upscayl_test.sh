@@ -78,7 +78,7 @@ place_standard() {
 # Nothing installed, and this run cannot ask: say so, point at Settings, and do not download.
 run_check
 grep -q 'Upscayl and the natural language picture search are not installed' "$base/out"
-grep -q 'Smart Search AI Find is not installed.' "$base/out"
+grep -q 'AI search stays off.' "$base/out"
 grep -q 'Detection picture enhancement will not be available' "$base/out"
 grep -q 'Upscayl was not found.' "$base/out"
 grep -q 'The natural language picture search is not running.' "$base/out"
@@ -91,7 +91,7 @@ refuse_manuals
 
 # Answering no prints the same short line and no download steps.
 run_check missing no
-grep -q 'Smart Search AI Find is not installed.' "$base/out"
+grep -q 'AI search stays off.' "$base/out"
 refuse_manuals
 [ ! -s "$UPSCAYL_NET_LOG" ]
 

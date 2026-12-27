@@ -1680,11 +1680,11 @@ offer_picture_tools() {
     printf '\n\033[1;33mPicture tools\033[0m\n'
     printf 'KVision is installed. '
     if [ "$need_up" -eq 1 ] && [ "$need_im" -eq 1 ]; then
-        printf 'Upscayl and the natural language picture search are not installed, so Enhance stays off and Smart Search AI Find is not installed.\n'
+        printf 'Upscayl and the natural language picture search are not installed, so Enhance stays off and AI search stays off.\n'
     elif [ "$need_up" -eq 1 ]; then
         printf 'Upscayl is not installed, so Enhance on a detection picture stays off.\n'
     elif [ "$need_im" -eq 1 ]; then
-        printf 'The natural language picture search is not installed, so Smart Search AI Find is not installed.\n'
+        printf 'The natural language picture search is not installed, so AI search stays off.\n'
     elif [ "$need_other" -eq 1 ]; then
         printf 'The "Other" picture detector is not installed.\n'
     else

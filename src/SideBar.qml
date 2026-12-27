@@ -3339,7 +3339,7 @@ FocusScope {
                                         }
                                         Text {
                                             visible: !PictureIndex.pictureServiceInstalled
-                                            text: qsTr("Smart search Find stays off until this is installed.")
+                                            text: qsTr("AI search stays off until this is installed.")
                                             color: "#8898a6"
                                             font.pixelSize: 11
                                             wrapMode: Text.Wrap

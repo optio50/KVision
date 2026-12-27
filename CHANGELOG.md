@@ -5,6 +5,7 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Added
+* **A missing picture search names AI search.** The Picture tools row and the installer say AI search stays off until natural language picture search is installed. Smart search stays available.
 * **The KVision update keeps one build line.** The percentage on that line climbs as the build moves forward. A carriage return rewrites the line being written. A note, a warning, and the finish line stay.
 * **Recent detections can save the view in the window.** The event picture has the camera button. It saves the part of the picture on screen, at that picture's own size, in the snapshot folder. An enhanced picture is kept at the enhanced size, and the snapshot uses that. Stretching the window does not change the size. Zoom keeps the part that is on screen. A picture already enhanced was fitted to the window, so enhance it again. The camera's picture is left as it is.
 * **A picture rule takes its snapshot from the recording.** The recording opens one second before the event, and four frames are kept, from that full second before the event through just before it. They show on that event. A camera with no recording still gets a live picture. One visit still asks each camera once. A warning sound and a flashing light are unchanged.
