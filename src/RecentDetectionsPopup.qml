@@ -4,6 +4,7 @@ import QtQuick.Layouts 1.11
 import QtQuick.Controls 2.4
 import CCTV_Viewer.Core 1.0
 import CCTV_Viewer.Hikvision 1.0
+import CCTV_Viewer.Utils 1.0
 
 // Newest detections from every camera. Opened from the top bar. The count is owned by the window.
 Popup {
@@ -271,6 +272,10 @@ Popup {
                     "path": pics[k],
                     "entryIndex": i,
                     "target": e.target || "",
+                    "epochMs": (e.epochMs || 0) + k * 1000,
+                    "camera": e.camera || "",
+                    "channel": e.channel || 0,
+                    "kind": e.kind || "",
                     "box": (k === 0 && e.box && e.box.length >= 4) ? e.box : [],
                     "caption": (e.time || "") + "   " + (e.target || "") + "   " + (e.kind || "")
                                + (e.reclassified ? "   " + qsTr("YOLO26n") : "") + "   " + (e.camera || "")
@@ -870,6 +875,36 @@ Popup {
                 panel.selectRow(it.entryIndex);
         }
 
+        // The file is the part of the picture on screen, at the picture's own size.
+        // A larger window does not make a larger file. Zoom keeps the part that is on screen.
+        function snapshotFile(it) {
+            var when = it.epochMs > 0 ? new Date(it.epochMs) : new Date();
+            var path = Utils.snapshotSavePath("", it.channel, it.camera, when);
+            var tag = String(it.kind || "").replace(/[^A-Za-z0-9]/g, "");
+            if (tag !== "")
+                path = path.replace(/(\.[^.\/]+)$/, "_" + tag + "$1");
+            return path.replace(/(\.[^.\/]+)$/, "_zoomed$1");
+        }
+        function noteSnapshot(path, ok) {
+            saved.filePath = ok ? path : qsTr("(the picture could not be saved)");
+            saved.open();
+        }
+        function saveWindow() {
+            if (!preview.hasPicture())
+                return;
+            var it = preview.items[preview.shown];
+            var box = preview.windowView();
+            var src = preview.enhancedPath !== "" ? preview.enhancedPath : it.path;
+            var path = preview.snapshotFile(it);
+            var ok = box && PictureEnhance.saveCrop(src, path, box.x, box.y, box.w, box.h);
+            preview.noteSnapshot(path, ok);
+        }
+        SnapshotSavedDialog {
+            id: saved
+            z: 99
+        }
+
+        Shortcut { sequence: "S"; enabled: preview.active; onActivated: preview.saveWindow() }
         Shortcut { sequence: "Left"; enabled: preview.active && preview.shown > 0; onActivated: preview.shown-- }
         Shortcut { sequence: "Right"; enabled: preview.active && preview.shown < preview.items.length - 1; onActivated: preview.shown++ }
 
@@ -894,6 +929,20 @@ Popup {
             spacing: 6
             height: 32
 
+            Button {
+                id: snapBtn
+                implicitWidth: 34
+                enabled: preview.hasPicture()
+                onClicked: preview.saveWindow()
+                ToolTip.visible: hovered
+                ToolTip.delay: 500
+                ToolTip.text: qsTr("Save the view in this window (S key)")
+                contentItem: Image {
+                    sourceSize: Qt.size(20, 20)
+                    fillMode: Image.PreserveAspectFit
+                    source: "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='" + (snapBtn.hovered ? "%2300f5d4" : "%23ffffff") + "' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z'></path><circle cx='12' cy='13' r='4'></circle></svg>"
+                }
+            }
             Button {
                 visible: preview.items.length > 1
                 text: "\u2039"
