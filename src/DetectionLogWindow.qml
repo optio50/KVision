@@ -26,7 +26,7 @@ Window {
     readonly property int firstPage: 10
     readonly property int pageSize: 25
     readonly property int leadInSeconds: 10 // playback starts this long before the logged moment
-    readonly property int megaColumn: 112
+    readonly property int yoloColumn: 72
 
     property var entries: []
     property bool more: false
@@ -283,7 +283,7 @@ Window {
                              "poly": asked ? [] : ((pics.length === 1 || k === 0) ? e.poly : []),
                              "zone": asked ? 0 : e.zone,
                              "caption": e.time + "   " + e.target + "   " + e.kind + (!asked && e.zone > 0 ? " (" + qsTr("zone %1").arg(e.zone) + ")" : "")
-                                        + (!asked && e.reclassified ? "   " + qsTr("Mega detector") : "") + "   " + e.camera
+                                        + (!asked && e.reclassified ? "   " + qsTr("YOLO26n") : "") + "   " + e.camera
                                         + (asked ? "   [" + note + "]" : (e.source === "NVR" ? "   [" + qsTr("picture from the NVR") + "]" : (e.source === "camera" ? "   [" + qsTr("picture from the camera") + "]" : "")))
                                         + (pics.length > 1 ? "   (" + (k + 1) + "/" + pics.length + ")" : "") });
             }
@@ -1328,15 +1328,15 @@ Window {
                 Text { width: 150; height: parent.height; text: qsTr("Time"); color: "#00f5d4"; font.bold: true; font.pixelSize: 12; verticalAlignment: Text.AlignVCenter }
                 Text { width: 80; height: parent.height; text: qsTr("Target"); color: "#00f5d4"; font.bold: true; font.pixelSize: 12; verticalAlignment: Text.AlignVCenter }
                 Text { width: 248; height: parent.height; text: qsTr("Type"); color: "#00f5d4"; font.bold: true; font.pixelSize: 12; verticalAlignment: Text.AlignVCenter }
-                Text { width: parent.width - 478 - logWin.megaColumn - 100 - 80 - 90; height: parent.height; text: qsTr("Camera"); color: "#00f5d4"; font.bold: true; font.pixelSize: 12; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight }
+                Text { width: parent.width - 478 - logWin.yoloColumn - 100 - 80 - 90; height: parent.height; text: qsTr("Camera"); color: "#00f5d4"; font.bold: true; font.pixelSize: 12; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight }
                 Text {
-                    width: logWin.megaColumn; height: parent.height
-                    text: qsTr("Mega detector")
+                    width: logWin.yoloColumn; height: parent.height
+                    text: qsTr("YOLO26n")
                     color: "#00f5d4"; font.bold: true; font.pixelSize: 12; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight
-                    ToolTip.visible: megaHead.containsMouse
+                    ToolTip.visible: yoloHead.containsMouse
                     ToolTip.delay: 400
-                    ToolTip.text: qsTr("Yes when the \"Other\" detector changed this picture to Human, Vehicle, or Animal")
-                    MouseArea { id: megaHead; anchors.fill: parent; hoverEnabled: true }
+                    ToolTip.text: qsTr("Yes when YOLO26n changed this picture to Human, Vehicle, or Animal")
+                    MouseArea { id: yoloHead; anchors.fill: parent; hoverEnabled: true }
                 }
                 Text { width: 100; height: parent.height; text: qsTr("Address"); color: "#00f5d4"; font.bold: true; font.pixelSize: 12; verticalAlignment: Text.AlignVCenter }
                 Text { width: 90; height: parent.height; text: qsTr("Source"); color: "#00f5d4"; font.bold: true; font.pixelSize: 12; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight }
@@ -1402,13 +1402,13 @@ Window {
                         color: modelData.kind !== "" ? "#eeeeee" : "#667788"; font.pixelSize: 12; verticalAlignment: Text.AlignVCenter
                     }
                     Text {
-                        width: parent.width - 478 - logWin.megaColumn - 100 - 80 - 90; height: parent.height
+                        width: parent.width - 478 - logWin.yoloColumn - 100 - 80 - 90; height: parent.height
                         text: modelData.camera + (modelData.received !== "" ? "   (late)" : "")
                         color: modelData.received !== "" ? "#aa9966" : "#eeeeee"; font.pixelSize: 12
                         verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight
                     }
                     Text {
-                        width: logWin.megaColumn; height: parent.height
+                        width: logWin.yoloColumn; height: parent.height
                         text: modelData.reclassified ? qsTr("Yes") : ""
                         color: "#c9a227"; font.pixelSize: 12; font.bold: true
                         verticalAlignment: Text.AlignVCenter

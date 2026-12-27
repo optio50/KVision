@@ -1727,7 +1727,7 @@ TEST(PictureIndex, AReclassifiedLineKeepsItsBoxAndNamesTheDetector)
     const QHash<QString, SavedPictureFacts> facts = pictureFactsFromLog(line, config);
     ASSERT_TRUE(facts.contains(name));
     EXPECT_EQ(facts.value(name).kind, QStringLiteral("human"));
-    EXPECT_EQ(facts.value(name).detail, QStringLiteral("Line crossing  ·  Mega detector"));
+    EXPECT_EQ(facts.value(name).detail, QStringLiteral("Line crossing  ·  YOLO26n"));
     EXPECT_EQ(facts.value(name).channel, 17);
 }
 

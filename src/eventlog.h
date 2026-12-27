@@ -33,7 +33,7 @@ inline bool detectionLogTakeReclassified(QStringList *parts)
 // The words Smart search and AI search put on that picture, after the event type.
 inline QString detectionLogReclassifiedDetail(const QString &eventName)
 {
-    const QString mark = QStringLiteral("Mega detector");
+    const QString mark = QStringLiteral("YOLO26n");
     if (eventName.isEmpty())
         return mark;
     return eventName + QStringLiteral("  ·  ") + mark;
