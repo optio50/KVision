@@ -1029,6 +1029,36 @@ FocusScope {
                     color: "#2a3540"
                 }
 
+                Button {
+                    id: updateKvisionBtn
+                    Layout.fillWidth: true
+                    implicitHeight: 36
+                    enabled: !PictureIndex.appUpdating && !PictureIndex.appPasswordWaiting && !PictureIndex.updating
+                    hoverEnabled: true
+                    text: PictureIndex.appUpdating ? qsTr("Updating…") : qsTr("Update KVision")
+                    ToolTip.visible: hovered
+                    ToolTip.delay: Compact.toolTipDelay
+                    ToolTip.timeout: Compact.toolTipTimeout
+                    ToolTip.text: qsTr("Switch to master, download the latest files, and build. The output stays on this screen.")
+                    onClicked: PictureIndex.updateApp()
+                    contentItem: Text {
+                        text: updateKvisionBtn.text
+                        color: !updateKvisionBtn.enabled ? "#8898a6" : (updateKvisionBtn.hovered ? "#0b0f13" : "#00f5d4")
+                        font.pixelSize: 12
+                        font.bold: true
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
+                    }
+                    background: Rectangle {
+                        color: !updateKvisionBtn.enabled ? "#1c242c"
+                             : (updateKvisionBtn.pressed ? "#00c4aa"
+                                : (updateKvisionBtn.hovered ? "#00f5d4" : "transparent"))
+                        radius: 6
+                        border.color: updateKvisionBtn.enabled ? "#00f5d4" : "#2a3540"
+                        border.width: 1
+                    }
+                }
+
                 // Page selection buttons
                 ColumnLayout {
                     id: tabsColumn
@@ -5766,6 +5796,103 @@ FocusScope {
         }
     }
 
+    Rectangle {
+        id: appUpdatePanel
+        visible: PictureIndex.appLog !== ""
+        z: 5
+        anchors.left: pagesStack.left
+        anchors.top: pagesStack.top
+        anchors.right: pagesStack.right
+        anchors.bottom: pagesStack.bottom
+        color: "#0b0f13"
+
+        ColumnLayout {
+            anchors.fill: parent
+            anchors.margins: 24
+            spacing: 12
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 8
+                Text {
+                    text: qsTr("Update KVision")
+                    color: "#00f5d4"
+                    font.pixelSize: 16
+                    font.bold: true
+                    Layout.fillWidth: true
+                }
+                Button {
+                    id: appLogClose
+                    text: qsTr("Close")
+                    enabled: !PictureIndex.appUpdating && !PictureIndex.appPasswordWaiting
+                    Layout.preferredHeight: 28
+                    padding: 4
+                    leftPadding: 12
+                    rightPadding: 12
+                    onClicked: PictureIndex.clearAppLog()
+                    background: Rectangle {
+                        color: !appLogClose.enabled ? "#1c242c"
+                             : (appLogClose.pressed ? "#00c4aa"
+                                : (appLogClose.hovered ? "#00ffd8" : "#00f5d4"))
+                        radius: 4
+                        border.color: appLogClose.enabled ? "#00c4aa" : "#2a3540"
+                        border.width: 1
+                    }
+                    contentItem: Text {
+                        text: appLogClose.text
+                        color: appLogClose.enabled ? "#0b0f13" : "#8898a6"
+                        font.bold: appLogClose.enabled
+                        font.pixelSize: 11
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
+                    }
+                }
+            }
+
+            Text {
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                color: "#8898a6"
+                font.pixelSize: 12
+                text: qsTr("Switching to master, then downloading the latest files and building. Close KVision and open it again when this finishes.")
+            }
+
+            ScrollView {
+                id: appLogView
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                clip: true
+                ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+                background: Rectangle {
+                    color: "#0f151b"
+                    border.color: "#2a3540"
+                    radius: 4
+                }
+
+                SelectableLabel {
+                    id: appLogLabel
+                    width: Math.max(1, appLogView.availableWidth)
+                    text: PictureIndex.appLog
+                    textColor: "#c5d0da"
+                    font.pixelSize: 12
+                    font.family: "monospace"
+                    wrapMode: TextEdit.Wrap
+                    onTextChanged: {
+                        if (!PictureIndex.appUpdating)
+                            return
+                        Qt.callLater(function() {
+                            if (!PictureIndex.appUpdating)
+                                return
+                            var flick = appLogView.contentItem
+                            if (flick)
+                                flick.contentY = Math.max(0, flick.contentHeight - flick.height)
+                        })
+                    }
+                }
+            }
+        }
+    }
+
     LayoutBackupDialog {
         id: layoutBackupDialog
         onClosed: rootSideBar.refreshDeletedBackups()
@@ -5869,6 +5996,103 @@ FocusScope {
         onRemovePasswordNeeded: {
             removePasswordField.text = ""
             removePasswordDialog.open()
+        }
+    }
+
+    Dialog {
+        id: updatePasswordDialog
+        modal: true
+        anchors.centerIn: parent
+        width: 460
+        leftPadding: 16
+        rightPadding: 16
+        topPadding: 16
+        bottomPadding: 16
+        closePolicy: Popup.CloseOnEscape
+        background: Rectangle { color: "#1c242c"; border.color: "#2a3540"; radius: 8 }
+        header: Rectangle {
+            color: "#0f151b"
+            implicitHeight: 42
+            radius: 8
+            Text {
+                anchors.fill: parent
+                anchors.leftMargin: 16
+                text: qsTr("Install packages")
+                color: "#00f5d4"
+                font.bold: true
+                font.pixelSize: 13
+                verticalAlignment: Text.AlignVCenter
+            }
+        }
+        contentItem: ColumnLayout {
+            spacing: 10
+            Text {
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                color: "white"
+                font.pixelSize: 12
+                text: qsTr("Administrator permission is needed to install packages. Enter your password in this dialog. It is not saved, and it is not shown in the output.")
+            }
+            TextField {
+                id: updatePasswordField
+                Layout.fillWidth: true
+                echoMode: TextInput.Password
+                placeholderText: qsTr("Password")
+                onAccepted: updatePasswordDialog.accept()
+            }
+        }
+        footer: Rectangle {
+            implicitHeight: 52
+            color: "#0f151b"
+            radius: 8
+            RowLayout {
+                anchors.fill: parent
+                anchors.margins: 8
+                spacing: 8
+                Item { Layout.fillWidth: true }
+                Button {
+                    id: updatePasswordCancel
+                    text: qsTr("Cancel")
+                    implicitWidth: 80
+                    implicitHeight: 32
+                    contentItem: Text { text: updatePasswordCancel.text; color: "white"; font.bold: true; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
+                    background: Rectangle { color: updatePasswordCancel.hovered ? "#3a4550" : "#222c36"; radius: 4; border.color: "#2a3540" }
+                    onClicked: updatePasswordDialog.reject()
+                }
+                Button {
+                    id: updatePasswordAccept
+                    text: qsTr("Continue")
+                    implicitWidth: 100
+                    implicitHeight: 32
+                    contentItem: Text { text: updatePasswordAccept.text; color: "#0f151b"; font.bold: true; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
+                    background: Rectangle { color: updatePasswordAccept.hovered ? "#00ffd8" : "#00f5d4"; radius: 4 }
+                    onClicked: updatePasswordDialog.accept()
+                }
+            }
+        }
+        onRejected: {
+            updatePasswordField.text = ""
+            if (PictureIndex.appPasswordWaiting)
+                PictureIndex.cancelAppPassword()
+        }
+        onAccepted: {
+            var pw = updatePasswordField.text
+            updatePasswordField.text = ""
+            PictureIndex.submitAppPassword(pw)
+        }
+        onClosed: {
+            updatePasswordField.text = ""
+            if (PictureIndex.appPasswordWaiting)
+                PictureIndex.cancelAppPassword()
+        }
+        onOpened: updatePasswordField.forceActiveFocus()
+    }
+
+    Connections {
+        target: PictureIndex
+        onAppPasswordNeeded: {
+            updatePasswordField.text = ""
+            updatePasswordDialog.open()
         }
     }
 

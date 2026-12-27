@@ -3,6 +3,7 @@
 #
 #   ./install.sh              install dependencies, build, add yt-dlp for YouTube, add a menu entry
 #   ./install.sh --update     pull the latest version, start this script again if it changed, rebuild, update KVision's yt-dlp, refresh the menu entry, restart the background logger
+#   Settings, Update KVision  does that update, and switches to master. The output stays on that screen.
 #   ./install.sh --uninstall  remove the menu entry, KVision's yt-dlp, and the build (keeps this folder and your settings)
 #   ./install.sh --remove-upscayl   remove Upscayl only (keeps KVision, settings, saved pictures, and the other tools)
 #   ./install.sh --remove-picture  remove natural language picture search only
@@ -108,6 +109,44 @@ check_system() {
     command -v apt-get >/dev/null 2>&1 || fail "This installer supports Debian, Ubuntu and Linux Mint (it needs apt). On another distribution, install the Qt 5 and FFmpeg development packages yourself and run ./kvision (see README.md)."
 }
 
+# A terminal uses sudo's own prompt. Settings sets KVISION_UPDATE_GUI.
+# The password is read once. It is not an argument and it is not printed.
+# Without one, Settings is told to ask, and this script stops before apt waits.
+GUI_SUDO_PASS=
+GUI_SUDO_PASS_READ=0
+
+clear_gui_pass() {
+    GUI_SUDO_PASS=
+    GUI_SUDO_PASS_READ=0
+}
+
+gui_sudo() {
+    if [ "${KVISION_UPDATE_GUI:-}" != 1 ]; then
+        sudo "$@"
+        return
+    fi
+    if sudo -n true 2>/dev/null; then
+        sudo -n "$@"
+        return
+    fi
+    if [ "${KVISION_SUDO_STDIN:-}" != 1 ]; then
+        echo "KVISION_NEEDS_PASSWORD"
+        exit 2
+    fi
+    if [ "$GUI_SUDO_PASS_READ" -eq 0 ]; then
+        GUI_SUDO_PASS_READ=1
+        IFS= read -r GUI_SUDO_PASS || true
+    fi
+    if [ -z "${GUI_SUDO_PASS:-}" ]; then
+        echo "The password was not entered."
+        clear_gui_pass
+        return 1
+    fi
+    local rc=0
+    printf '%s\n' "$GUI_SUDO_PASS" | sudo -S -p '' -- "$@" || rc=$?
+    return "$rc"
+}
+
 install_dependencies() {
     local missing=() p
     for p in "${PACKAGES[@]}"; do
@@ -119,8 +158,8 @@ install_dependencies() {
         return
     fi
     say "Installing ${#missing[@]} missing packages (your password is needed once)"
-    sudo apt-get update
-    sudo apt-get install -y "${missing[@]}" || fail "Package installation failed. Check your internet connection and that the 'universe' repository is enabled (sudo add-apt-repository universe), then run ./install.sh again."
+    gui_sudo apt-get update || { clear_gui_pass; fail "Package installation failed. Check your internet connection and that the 'universe' repository is enabled (sudo add-apt-repository universe), then run ./install.sh again."; }
+    gui_sudo apt-get install -y "${missing[@]}" || { clear_gui_pass; fail "Package installation failed. Check your internet connection and that the 'universe' repository is enabled (sudo add-apt-repository universe), then run ./install.sh again."; }
     install_watch_tv_library
 }
 
@@ -134,12 +173,14 @@ install_watch_tv_library() {
     done
     if [ "${#missing[@]}" -gt 0 ]; then
         say "Installing YouTube support for Watch TV"
-        if ! sudo apt-get install -y "${missing[@]}"; then
+        if ! gui_sudo apt-get install -y "${missing[@]}"; then
+            clear_gui_pass
             YOUTUBE_PLAYER_NOTE="YouTube in Watch TV was left out. The mpv library did not install. KVision is installed. Cameras are unaffected."
             echo "$YOUTUBE_PLAYER_NOTE"
             return 0
         fi
     fi
+    clear_gui_pass
     if ! command -v pkg-config >/dev/null 2>&1 || ! pkg-config --exists mpv; then
         YOUTUBE_PLAYER_NOTE="YouTube in Watch TV was left out. The mpv library was not found. KVision is installed. Cameras are unaffected."
         echo "$YOUTUBE_PLAYER_NOTE"
@@ -148,13 +189,21 @@ install_watch_tv_library() {
 
 build() {
     say "Building KVision. This takes a few minutes the first time; please wait"
-    {
-        cmake -S "$ROOT" -B "$ROOT/build" -DCMAKE_BUILD_TYPE=Release
-        cmake --build "$ROOT/build" -j"$(nproc)"
-    } >"$LOG" 2>&1 || {
-        tail -n 25 "$LOG" >&2
-        fail "The build failed. The full log is in $LOG"
-    }
+    # Settings asks to see the build as it runs. A terminal keeps the quiet log.
+    if [ "${KVISION_SHOW_BUILD:-}" = 1 ]; then
+        {
+            cmake -S "$ROOT" -B "$ROOT/build" -DCMAKE_BUILD_TYPE=Release
+            cmake --build "$ROOT/build" -j"$(nproc)"
+        } 2>&1 | tee "$LOG" || fail "The build failed. The full log is in $LOG"
+    else
+        {
+            cmake -S "$ROOT" -B "$ROOT/build" -DCMAKE_BUILD_TYPE=Release
+            cmake --build "$ROOT/build" -j"$(nproc)"
+        } >"$LOG" 2>&1 || {
+            tail -n 25 "$LOG" >&2
+            fail "The build failed. The full log is in $LOG"
+        }
+    fi
     [ -x "$ROOT/build/kvision" ] || fail "The build finished but the program was not created. See $LOG"
 }
 
@@ -1740,10 +1789,16 @@ do_update() {
     # A release install is a detached tag. Pull only works on a branch, so return
     # to the master branch this clone already has, then fast-forward as usual.
     # Someone already on master, or on another branch, is left there.
-    local started
+    # Settings sets KVISION_UPDATE_MASTER, and that run switches to master.
+    local started branch
     started=$(installer_hash "$ROOT/install.sh")
-    if ! git -C "$ROOT" symbolic-ref -q HEAD >/dev/null; then
+    branch=$(git -C "$ROOT" symbolic-ref -q --short HEAD || true)
+    if [ -z "$branch" ]; then
         say "This folder is on a release tag. Switching back to master"
+        git -C "$ROOT" checkout master || fail "Could not switch to master. From this folder run: git checkout master"
+        maybe_restart_installer "$started"
+    elif [ "${KVISION_UPDATE_MASTER:-}" = 1 ] && [ "$branch" != "master" ]; then
+        say "Switching to master"
         git -C "$ROOT" checkout master || fail "Could not switch to master. From this folder run: git checkout master"
         maybe_restart_installer "$started"
     fi

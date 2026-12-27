@@ -137,6 +137,9 @@ class PictureIndex : public QObject
     Q_PROPERTY(bool removePasswordWaiting READ removePasswordWaiting NOTIFY removePasswordWaitingChanged)
     Q_PROPERTY(QString removePasswordTool READ removePasswordTool NOTIFY removePasswordNeeded)
     Q_PROPERTY(QString toolLog READ toolLog NOTIFY toolLogChanged)
+    Q_PROPERTY(bool appUpdating READ appUpdating NOTIFY appUpdatingChanged)
+    Q_PROPERTY(QString appLog READ appLog NOTIFY appLogChanged)
+    Q_PROPERTY(bool appPasswordWaiting READ appPasswordWaiting NOTIFY appPasswordWaitingChanged)
 
 public:
     explicit PictureIndex(QObject *parent = nullptr);
@@ -172,6 +175,10 @@ public:
     Q_INVOKABLE void refreshTools();
     Q_INVOKABLE void setNote(const QString &text);
     Q_INVOKABLE void clearToolLog();
+    Q_INVOKABLE void updateApp();
+    Q_INVOKABLE void submitAppPassword(const QString &password);
+    Q_INVOKABLE void cancelAppPassword();
+    Q_INVOKABLE void clearAppLog();
     // A display copy of the detection rectangle. It is not written into the
     // saved pictures folder. Without a box, the whole picture is returned.
     Q_INVOKABLE QString rectangleUrl(const QString &path);
@@ -187,6 +194,9 @@ public:
     bool removePasswordWaiting() const { return m_removePasswordWaiting; }
     QString removePasswordTool() const { return m_removePasswordTool; }
     QString toolLog() const { return m_toolLog; }
+    bool appUpdating() const { return m_appUpdating; }
+    QString appLog() const { return m_appLog; }
+    bool appPasswordWaiting() const { return m_appPasswordWaiting; }
 
     bool vectorFor(const QString &key, QVector<float> *vector) const;
     bool remember(const QString &key, const QVector<float> &vector);
@@ -212,6 +222,10 @@ signals:
     void removePasswordNeeded();
     void removePasswordWaitingChanged();
     void toolLogChanged();
+    void appUpdatingChanged();
+    void appLogChanged();
+    void appPasswordWaitingChanged();
+    void appPasswordNeeded();
 
 private:
     bool startJob(const QString &how, int cap);
@@ -225,6 +239,11 @@ private:
                      const QString &toolName, bool withPassword, const QString &password);
     void beginToolLog(const QString &line);
     void rememberToolLine(const QString &line);
+    void beginAppLog(const QString &line);
+    void rememberAppLine(const QString &line);
+    void appendAppOutput(const QString &chunk);
+    void startAppUpdate(bool withPassword, const QString &password);
+    void finishAppUpdate(bool withPassword, int code);
 
     std::shared_ptr<PictureStore> m_store;
     std::shared_ptr<std::atomic<bool>> m_stop;
@@ -239,6 +258,11 @@ private:
     qint64 m_boxStamp = -1;
     bool m_boxesReady = false;
     QStringList m_updateLines;
+    QStringList m_appLines;
+    QString m_appLog;
+    bool m_appUpdating = false;
+    bool m_appPasswordWaiting = false;
+    bool m_appSawPassword = false;
     bool m_running = false;
     bool m_updating = false;
     bool m_searchBusy = false;

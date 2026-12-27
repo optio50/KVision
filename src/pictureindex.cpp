@@ -56,6 +56,28 @@ void toolsStatus(const QString &line)
     fflush(stderr);
 }
 
+QString stripTerminalAnsi(const QString &in)
+{
+    QString out;
+    out.reserve(in.size());
+    for (int i = 0; i < in.size(); ++i) {
+        if (in.at(i) == QChar(0x1b) && i + 1 < in.size() && in.at(i + 1) == QLatin1Char('[')) {
+            i += 2;
+            while (i < in.size()) {
+                const QChar c = in.at(i);
+                const bool letter = (c >= QLatin1Char('A') && c <= QLatin1Char('Z'))
+                        || (c >= QLatin1Char('a') && c <= QLatin1Char('z'));
+                if (letter)
+                    break;
+                ++i;
+            }
+            continue;
+        }
+        out.append(in.at(i));
+    }
+    return out;
+}
+
 QByteArray cropJpeg(const QByteArray &jpeg, const PictureBox &box)
 {
     QImage img;
@@ -1703,5 +1725,198 @@ void PictureIndex::startRemove(const QString &check, const QString &toolId, cons
         }
     });
     beginToolLog(starting);
+    proc->start();
+}
+
+void PictureIndex::beginAppLog(const QString &line)
+{
+    m_appLines.clear();
+    rememberAppLine(line);
+}
+
+void PictureIndex::rememberAppLine(const QString &line)
+{
+    const QString trimmed = stripTerminalAnsi(line).trimmed();
+    if (trimmed.isEmpty())
+        return;
+    if (trimmed == QLatin1String("KVISION_NEEDS_PASSWORD")) {
+        m_appSawPassword = true;
+        return;
+    }
+    m_appLines.append(trimmed);
+    const QString earlier = tr("Earlier lines are not shown.");
+    const int cap = 2000;
+    if (m_appLines.size() > cap) {
+        while (m_appLines.size() > cap - 1)
+            m_appLines.removeFirst();
+        if (m_appLines.isEmpty() || m_appLines.first() != earlier)
+            m_appLines.prepend(earlier);
+        while (m_appLines.size() > cap)
+            m_appLines.removeAt(1);
+    }
+    const QString text = m_appLines.join(QLatin1Char('\n'));
+    if (m_appLog == text)
+        return;
+    m_appLog = text;
+    emit appLogChanged();
+}
+
+void PictureIndex::appendAppOutput(const QString &chunk)
+{
+    QString text = chunk;
+    text.replace(QLatin1Char('\r'), QLatin1Char('\n'));
+    const QStringList lines = text.split(QLatin1Char('\n'));
+    for (const QString &line : lines)
+        rememberAppLine(line);
+}
+
+void PictureIndex::clearAppLog()
+{
+    if (m_appUpdating || m_appPasswordWaiting)
+        return;
+    if (m_appLog.isEmpty() && m_appLines.isEmpty())
+        return;
+    m_appLines.clear();
+    m_appLog.clear();
+    emit appLogChanged();
+}
+
+void PictureIndex::finishAppUpdate(bool withPassword, int code)
+{
+    if (m_appSawPassword && !withPassword) {
+        m_appUpdating = false;
+        m_updating = false;
+        m_updatingTool.clear();
+        emit appUpdatingChanged();
+        emit updatingChanged();
+        m_appPasswordWaiting = true;
+        emit appPasswordWaitingChanged();
+        rememberAppLine(tr("Administrator permission is needed to install packages."));
+        emit appPasswordNeeded();
+        return;
+    }
+    if (code == 0)
+        rememberAppLine(tr("Update finished. Close KVision and open it again."));
+    else
+        rememberAppLine(tr("Update did not finish."));
+    m_appUpdating = false;
+    m_updating = false;
+    m_updatingTool.clear();
+    emit appUpdatingChanged();
+    emit updatingChanged();
+}
+
+void PictureIndex::updateApp()
+{
+    if (m_appPasswordWaiting || m_appUpdating)
+        return;
+    if (m_update || m_updating) {
+        beginAppLog(tr("An install is already running."));
+        return;
+    }
+    startAppUpdate(false, QString());
+}
+
+void PictureIndex::cancelAppPassword()
+{
+    if (!m_appPasswordWaiting)
+        return;
+    m_appPasswordWaiting = false;
+    emit appPasswordWaitingChanged();
+    rememberAppLine(tr("The password was not entered. KVision was not updated."));
+}
+
+void PictureIndex::submitAppPassword(const QString &password)
+{
+    if (!m_appPasswordWaiting)
+        return;
+    if (password.isEmpty()) {
+        cancelAppPassword();
+        return;
+    }
+    m_appPasswordWaiting = false;
+    emit appPasswordWaitingChanged();
+    startAppUpdate(true, password);
+}
+
+void PictureIndex::startAppUpdate(bool withPassword, const QString &password)
+{
+    const QString script = installerScript();
+    if (script.isEmpty()) {
+        beginAppLog(tr("The installer script was not found."));
+        return;
+    }
+    if (m_update)
+        return;
+
+    m_appUpdating = true;
+    m_appSawPassword = false;
+    m_updating = true;
+    m_updatingTool = QStringLiteral("kvision");
+    emit appUpdatingChanged();
+    emit updatingChanged();
+
+    auto *proc = new QProcess(this);
+    m_update = proc;
+    proc->setProgram(QStringLiteral("/bin/bash"));
+    proc->setArguments({script, QStringLiteral("--update")});
+    QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+    env.insert(QStringLiteral("KVISION_UPDATE_MASTER"), QStringLiteral("1"));
+    env.insert(QStringLiteral("KVISION_SHOW_BUILD"), QStringLiteral("1"));
+    env.insert(QStringLiteral("KVISION_UPDATE_GUI"), QStringLiteral("1"));
+    env.insert(QStringLiteral("KVISION_INSTALL_EXTRAS"), QStringLiteral("no"));
+    env.insert(QStringLiteral("GIT_TERMINAL_PROMPT"), QStringLiteral("0"));
+    env.insert(QStringLiteral("DEBIAN_FRONTEND"), QStringLiteral("noninteractive"));
+    env.remove(QStringLiteral("KVISION_CHECK"));
+    if (withPassword)
+        env.insert(QStringLiteral("KVISION_SUDO_STDIN"), QStringLiteral("1"));
+    else
+        env.remove(QStringLiteral("KVISION_SUDO_STDIN"));
+    proc->setProcessEnvironment(env);
+    proc->setWorkingDirectory(QFileInfo(script).absolutePath());
+    proc->setProcessChannelMode(QProcess::MergedChannels);
+    if (withPassword) {
+        const auto secret = std::make_shared<QByteArray>(password.toUtf8());
+        const auto spent = std::make_shared<bool>(false);
+        const auto wipe = [secret, spent]() {
+            if (*spent)
+                return;
+            *spent = true;
+            secret->fill('\0');
+        };
+        connect(proc, &QProcess::started, proc, [proc, secret, wipe]() {
+            proc->write(*secret);
+            proc->write("\n", 1);
+            wipe();
+            proc->closeWriteChannel();
+        });
+        connect(proc, &QProcess::errorOccurred, proc, [wipe](QProcess::ProcessError) { wipe(); });
+    }
+    connect(proc, &QProcess::readyRead, this, [this, proc]() {
+        appendAppOutput(QString::fromLocal8Bit(proc->readAll()));
+    });
+    connect(proc, &QProcess::errorOccurred, this, [this, proc](QProcess::ProcessError error) {
+        if (error != QProcess::FailedToStart)
+            return;
+        if (m_update == proc)
+            m_update = nullptr;
+        proc->deleteLater();
+        rememberAppLine(tr("The installer did not start."));
+        m_appUpdating = false;
+        m_updating = false;
+        m_updatingTool.clear();
+        emit appUpdatingChanged();
+        emit updatingChanged();
+    });
+    connect(proc, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished),
+            this, [this, proc, withPassword](int code, QProcess::ExitStatus) {
+        if (m_update == proc)
+            m_update = nullptr;
+        const QString pending = QString::fromLocal8Bit(proc->readAll());
+        proc->deleteLater();
+        appendAppOutput(pending);
+        finishAppUpdate(withPassword, code);
+    });
+    beginAppLog(tr("Updating KVision to master."));
     proc->start();
 }
