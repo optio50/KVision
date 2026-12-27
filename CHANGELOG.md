@@ -5,6 +5,7 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Added
+* **A new recorder is checked on the three services KVision uses.** Connect & Discover, and Save & Update, check the SDK login, the web page, and RTSP. When one does not answer, a warning names it and says which switch to turn on. A refused password is reported as a password. Enhanced SDK Service is the encrypted SDK, and KVision does not use it.
 * **The main toolbar opens playback.** A play button opens the playback screen, sized for the timeline controls, with no camera selected.
 * **Each picture tool can be removed on its own.** Settings, Detection, Picture tools puts each tool on one row: the name, then Install or Update, and Remove when that tool is installed. Each button changes only that tool. KVision, settings, and saved pictures stay. When a file needs administrator permission, that screen asks for the password in a dialog. From a terminal, `./install.sh --remove-upscayl`, `--remove-picture`, or `--remove-other` asks for the password at the prompt.
 * **The PTZ pad steps to the previous and next preset.** Below Go and Save, < and > go to the previous and next preset stored on that camera. A named preset is announced by its name. From the last, > goes to the first, and from the first, < goes to the last.

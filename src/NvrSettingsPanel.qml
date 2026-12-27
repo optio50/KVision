@@ -185,6 +185,21 @@ ColumnLayout {
             rootPanel.proxyRevision++;
         }
 
+        function onTalkCheckFinished(ip, saved, warning) {
+            if (warning !== "") {
+                var lead = saved
+                        ? qsTr("This recorder was saved. Part of it still does not answer.")
+                        : qsTr("This recorder was not saved.");
+                talkWarningDialog.body = lead + "\n\n" + warning;
+                talkWarningDialog.open();
+                return;
+            }
+            if (saved && rootPanel.statusMessage === "") {
+                rootPanel.statusColor = "#00f5d4";
+                rootPanel.statusMessage = qsTr("SDK, the web page, and RTSP all answered.");
+            }
+        }
+
         function onDiscoveryFinished(ip, cameras, success, errorMsg) {
             if (!rootPanel.isDiscovering) return;
             rootPanel.isDiscovering = false;
@@ -1017,6 +1032,7 @@ ColumnLayout {
                         var ip = ipField.text.trim();
                         var sdkP = parseInt(portField.text) || 8000;
                         var httpP = parseInt(httpPortField.text) || 80;
+                        var rtspP = parseInt(rtspPortField.text) || 554;
                         var user = userField.text.trim();
 
                         rootPanel.statusColor = "#00f5d4"; // Cyan glowing text for loading
@@ -1025,7 +1041,7 @@ ColumnLayout {
                         rootPanel.isDiscovering = true;
 
                         // Log in and fetch camera channels from NVR asynchronously
-                        HikvisionManager.discoverCamerasAsync(ip, sdkP, httpP, user, pass);
+                        HikvisionManager.discoverCamerasAsync(ip, sdkP, httpP, user, pass, rtspP);
                     }
                 }
 
@@ -1411,6 +1427,67 @@ ColumnLayout {
                 arr.splice(targetIndex, 1);
                 rootPanel.recorders = arr;
                 rootPanel.saveRecorders();
+            }
+        }
+    }
+
+    Dialog {
+        id: talkWarningDialog
+        modal: true
+        anchors.centerIn: parent
+        width: 520
+        leftPadding: 16
+        rightPadding: 16
+        topPadding: 12
+        bottomPadding: 12
+        closePolicy: Popup.CloseOnEscape
+        property string body: ""
+
+        background: Rectangle {
+            color: "#1c242c"
+            border.color: "#e8b86a"
+            border.width: 1
+            radius: 8
+        }
+
+        header: Rectangle {
+            color: "#0f151b"
+            height: 42
+            radius: 8
+            Rectangle {
+                anchors.bottom: parent.bottom
+                width: parent.width
+                height: 4
+                color: "#0f151b"
+            }
+            Text {
+                anchors.fill: parent
+                anchors.leftMargin: 16
+                anchors.rightMargin: 16
+                text: qsTr("Check the recorder")
+                color: "#e8b86a"
+                font.bold: true
+                font.pixelSize: 13
+                verticalAlignment: Text.AlignVCenter
+                elide: Text.ElideRight
+            }
+        }
+
+        contentItem: ColumnLayout {
+            spacing: 12
+
+            Text {
+                text: talkWarningDialog.body
+                color: "#eeeeee"
+                font.pixelSize: 13
+                wrapMode: Text.Wrap
+                Layout.fillWidth: true
+            }
+
+            Button {
+                text: qsTr("OK")
+                Layout.alignment: Qt.AlignRight
+                onClicked: talkWarningDialog.close()
             }
         }
     }

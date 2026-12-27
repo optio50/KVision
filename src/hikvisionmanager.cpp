@@ -6,7 +6,10 @@
 #include "loginguard.h"
 #include "layoutlogin.h"
 #include "statuslogin.h"
+#include "devicetalk.h"
 #include <QDebug>
+#include <QElapsedTimer>
+#include <QTcpSocket>
 #include <QUrl>
 #include <QDateTime>
 
@@ -600,13 +603,110 @@ QVariantList HikvisionManager::discoverCameras(const QString &ip, int port, int 
     return cameraList;
 }
 
-void HikvisionManager::discoverCamerasAsync(const QString &ip, int port, int httpPort, const QString &username, const QString &password)
+namespace {
+
+enum class RtspProbe { Down, Spoke, Quiet };
+
+RtspProbe rtspHello(const QString &host, int port, const QByteArray &request)
 {
-    QThread *thread = QThread::create([this, ip, port, httpPort, username, password]() {
+    QTcpSocket socket;
+    socket.connectToHost(host, static_cast<quint16>(port));
+    if (!socket.waitForConnected(2500))
+        return RtspProbe::Down;
+    socket.write(request);
+    if (!socket.waitForBytesWritten(1500))
+        return RtspProbe::Quiet;
+    QByteArray got;
+    QElapsedTimer timer;
+    timer.start();
+    while (timer.elapsed() < 2500 && !got.contains("\r\n") && got.size() < 512) {
+        if (!socket.waitForReadyRead(2500 - static_cast<int>(timer.elapsed())))
+            break;
+        got += socket.readAll();
+    }
+    socket.disconnectFromHost();
+    return rtspServiceAnswered(got) ? RtspProbe::Spoke : RtspProbe::Quiet;
+}
+
+bool rtspPortAnswers(const QString &host, int port)
+{
+    if (host.isEmpty() || port <= 0 || port > 65535)
+        return false;
+    const RtspProbe first = rtspHello(host, port, QByteArrayLiteral("OPTIONS * RTSP/1.0\r\nCSeq: 1\r\nUser-Agent: KVision\r\n\r\n"));
+    if (first != RtspProbe::Quiet)
+        return first == RtspProbe::Spoke;
+    const QByteArray path = QByteArrayLiteral("OPTIONS rtsp://") + host.toUtf8() + QByteArrayLiteral(":")
+            + QByteArray::number(port) + QByteArrayLiteral("/ RTSP/1.0\r\nCSeq: 1\r\nUser-Agent: KVision\r\n\r\n");
+    return rtspHello(host, port, path) == RtspProbe::Spoke;
+}
+
+}
+
+QString HikvisionManager::talkWarningFor(const QString &ip, int sdkPort, int httpPort, int rtspPort,
+                                         const QString &username, const QString &password)
+{
+    TalkFacts facts;
+    const QString host = cleanHost(ip);
+    if (sdkPort <= 0)
+        sdkPort = 8000;
+    if (httpPort <= 0)
+        httpPort = 80;
+    if (rtspPort <= 0)
+        rtspPort = 554;
+    facts.sdkPort = sdkPort;
+    facts.httpPort = httpPort;
+    facts.rtspPort = rtspPort;
+    if (host.isEmpty())
+        return talkCheckWarning(facts);
+
+    const bool refused = LoginGuard::instance().isRefused(host, username, password);
+    if (refused) {
+        facts.web = TalkResult::Refused;
+    } else {
+        const QString url = QStringLiteral("http://%1:%2/ISAPI/System/deviceInfo").arg(host).arg(httpPort);
+        const CurlAnswer page = curlExchange(url, username, password, QStringLiteral("GET"), QString());
+        if (LoginGuard::isHttpAuthRefusal(page.status)) {
+            noteHttpRefusal(host, username, password, page.status);
+            facts.web = TalkResult::Refused;
+        } else if (isapiDevicePage(page.body)) {
+            facts.web = TalkResult::Ok;
+            const QString accessUrl = QStringLiteral("http://%1:%2/ISAPI/Security/adminAccesses").arg(host).arg(httpPort);
+            const CurlAnswer access = curlExchange(accessUrl, username, password, QStringLiteral("GET"), QString());
+            if (!LoginGuard::isHttpAuthRefusal(access.status))
+                facts.services = parseAdminAccesses(QString::fromUtf8(access.body));
+        } else if (page.status == 403 || page.body.contains("notSupport")) {
+            facts.web = TalkResult::Cgi;
+        } else {
+            facts.web = TalkResult::Silent;
+        }
+    }
+
+    if (facts.web != TalkResult::Refused && !LoginGuard::instance().isRefused(host, username, password)) {
+        const LONG id = getSession(host, sdkPort, username, password);
+        if (id >= 0)
+            facts.sdk = TalkResult::Ok;
+        else if (LoginGuard::instance().isRefused(host, username, password))
+            facts.sdk = TalkResult::Refused;
+        else
+            facts.sdk = TalkResult::Silent;
+    }
+
+    facts.rtsp = rtspPortAnswers(host, rtspPort) ? TalkResult::Ok : TalkResult::Silent;
+    const QString warning = talkCheckWarning(facts);
+    if (!warning.isEmpty())
+        qWarning().noquote() << "[Talk]" << host << warning;
+    return warning;
+}
+
+void HikvisionManager::discoverCamerasAsync(const QString &ip, int port, int httpPort, const QString &username, const QString &password, int rtspPort)
+{
+    QThread *thread = QThread::create([this, ip, port, httpPort, rtspPort, username, password]() {
         QVariantList cameras = discoverCameras(ip, port, httpPort, username, password);
-        bool success = !cameras.isEmpty();
-        QString errorMsg = success ? "" : tr("LNG_00099");
+        const bool success = !cameras.isEmpty();
+        const QString errorMsg = success ? QString() : tr("LNG_00099");
+        const QString warning = talkWarningFor(ip, port, httpPort, rtspPort, username, password);
         emit discoveryFinished(ip, cameras, success, errorMsg);
+        emit talkCheckFinished(ip, success, warning);
     });
 
     {

@@ -29,7 +29,7 @@ public:
     // Login and discover channels for a specific recorder.
     // Blocking. Only the background worker calls this. QML uses discoverCamerasAsync.
     QVariantList discoverCameras(const QString &ip, int port, int httpPort, const QString &username, const QString &password);
-    Q_INVOKABLE void discoverCamerasAsync(const QString &ip, int port, int httpPort, const QString &username, const QString &password);
+    Q_INVOKABLE void discoverCamerasAsync(const QString &ip, int port, int httpPort, const QString &username, const QString &password, int rtspPort);
 
     // Logout from a recorder session
     Q_INVOKABLE void logout(const QString &ip);
@@ -136,6 +136,8 @@ signals:
     void sessionStatusChanged(const QString &ip, bool loggedIn);
     void layoutLoginSettled(const QString &ip);
     void discoveryFinished(const QString &ip, const QVariantList &cameras, bool success, const QString &errorMsg);
+    // saved is true when the camera list was found. warning is empty when the SDK, the web page, and RTSP all answered.
+    void talkCheckFinished(const QString &ip, bool saved, const QString &warning);
     void proxyChannelsReady(const QString &nvrIp, bool ok);
     void streamingChannelsReady(const QString &ip, const QString &xml);
     void deviceTimeReady(const QString &ip, qint64 deviceMs);
@@ -143,6 +145,10 @@ signals:
     void mainPictureSaved(const QString &path, bool ok);
 
 private:
+    // SDK login, one web-page read, and an RTSP hello. No picture is opened. A refused password is not sent again.
+    QString talkWarningFor(const QString &ip, int sdkPort, int httpPort, int rtspPort,
+                           const QString &username, const QString &password);
+
     struct SessionInfo {
         LONG lUserID = -1;
         NET_DVR_DEVICEINFO_V40 deviceInfo;

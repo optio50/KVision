@@ -3,6 +3,7 @@
 #include "eventstream.h"
 #include "statuslogin.h"
 #include "nvrstatusschedule.h"
+#include "devicetalk.h"
 #include "talkauth.h"
 #include "zoneauth.h"
 #include "facebuffer.h"
@@ -433,6 +434,83 @@ TEST(NvrStatusSchedule, ACleanCheckWaitsFiveMinutes)
     EXPECT_EQ(nvrStatusNextWaitMs(0), 300000);
     EXPECT_EQ(nvrStatusNextWaitMs(-1), 300000);
 }
+
+TEST(TalkCheck, AFullAnswerNeedsNoWarning)
+{
+    TalkFacts facts;
+    facts.sdk = TalkResult::Ok;
+    facts.web = TalkResult::Ok;
+    facts.rtsp = TalkResult::Ok;
+    EXPECT_TRUE(talkCheckWarning(facts).isEmpty());
+}
+
+TEST(TalkCheck, NothingAnswersNamesTheThreeSwitches)
+{
+    const QString warning = talkCheckWarning(TalkFacts());
+    EXPECT_TRUE(warning.contains(QStringLiteral("HTTP")));
+    EXPECT_TRUE(warning.contains(QStringLiteral("SDK Service")));
+    EXPECT_TRUE(warning.contains(QStringLiteral("RTSP")));
+    EXPECT_TRUE(warning.contains(QStringLiteral("Hikvision-CGI")));
+    EXPECT_TRUE(warning.contains(QStringLiteral("Enhanced SDK")));
+    EXPECT_FALSE(warning.contains(QStringLiteral("password")));
+}
+
+TEST(TalkCheck, ARefusedPasswordIsNotDescribedAsASwitch)
+{
+    TalkFacts facts;
+    facts.web = TalkResult::Refused;
+    facts.rtsp = TalkResult::Ok;
+    const QString warning = talkCheckWarning(facts);
+    EXPECT_TRUE(warning.contains(QStringLiteral("password")));
+    EXPECT_FALSE(warning.contains(QStringLiteral("SDK Service")));
+    EXPECT_FALSE(warning.contains(QStringLiteral("RTSP")));
+}
+
+TEST(TalkCheck, AListedSwitchSaysItIsOff)
+{
+    TalkFacts facts;
+    facts.web = TalkResult::Ok;
+    facts.rtsp = TalkResult::Ok;
+    facts.services.read = true;
+    facts.services.http.listed = true;
+    facts.services.sdk.listed = true;
+    facts.services.sdk.enabled = false;
+    facts.services.rtsp.listed = true;
+    const QString warning = talkCheckWarning(facts);
+    EXPECT_TRUE(warning.contains(QStringLiteral("SDK Service is turned off")));
+    EXPECT_TRUE(warning.contains(QStringLiteral("Enhanced SDK")));
+    EXPECT_FALSE(warning.contains(QStringLiteral("RTSP is turned off")));
+}
+
+TEST(TalkCheck, RtspSpeaksWhenTheReplyStartsWithRtsp)
+{
+    EXPECT_TRUE(rtspServiceAnswered("RTSP/1.0 401 Unauthorized\r\n"));
+    EXPECT_FALSE(rtspServiceAnswered("HTTP/1.1 200 OK\r\n"));
+    EXPECT_TRUE(isapiDevicePage("<DeviceInfo><deviceName>N</deviceName><firmwareVersion>V5</firmwareVersion></DeviceInfo>"));
+    EXPECT_FALSE(isapiDevicePage("<ResponseStatus><subStatusCode>notSupport</subStatusCode></ResponseStatus>"));
+}
+
+TEST(TalkCheck, EnhancedSdkIsNotTheSdkSwitch)
+{
+    const QString xml = QStringLiteral(
+        "<AdminAccessProtocolList>"
+        "<AdminAccessProtocol><protocol>HTTP</protocol><portNo>80</portNo></AdminAccessProtocol>"
+        "<AdminAccessProtocol><protocol>SDK</protocol><portNo>8000</portNo><enabled>false</enabled></AdminAccessProtocol>"
+        "<AdminAccessProtocol><protocol>RTSP</protocol><portNo>554</portNo><enabled>true</enabled></AdminAccessProtocol>"
+        "<AdminAccessProtocol><protocol>SDK_OVER_TLS</protocol><portNo>8443</portNo><enabled>true</enabled></AdminAccessProtocol>"
+        "</AdminAccessProtocolList>");
+    const TalkServices services = parseAdminAccesses(xml);
+    EXPECT_TRUE(services.read);
+    EXPECT_TRUE(services.http.listed);
+    EXPECT_TRUE(services.http.enabled);
+    EXPECT_EQ(services.http.port, 80);
+    EXPECT_TRUE(services.sdk.listed);
+    EXPECT_FALSE(services.sdk.enabled);
+    EXPECT_TRUE(services.rtsp.listed);
+    EXPECT_TRUE(services.rtsp.enabled);
+    EXPECT_EQ(services.rtsp.port, 554);
+}
+
 TEST(NvrStatusSchedule, AnErrorIsCheckedTwiceAtFifteenSecondsThenTheWaitGrows)
 {
     EXPECT_EQ(nvrStatusNextWaitMs(1), 15000);
