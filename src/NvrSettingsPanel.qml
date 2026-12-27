@@ -378,6 +378,30 @@ ColumnLayout {
         }
     }
 
+    // The Recorders page scrolls. The setup form is at the top, so an edit from
+    // a card lower down brings that form back into view.
+    function scrollSetupIntoView() {
+        var flick = null;
+        var node = rootPanel.parent;
+        while (node) {
+            if (node.contentY !== undefined && node.contentHeight !== undefined)
+                flick = node;
+            else if (node.contentItem && node.contentItem.contentY !== undefined && node.contentItem.contentHeight !== undefined)
+                flick = node.contentItem;
+            if (flick)
+                break;
+            node = node.parent;
+        }
+        if (!flick)
+            return;
+        var pos = setupHeading.mapToItem(flick, 0, 0);
+        if (!pos || isNaN(pos.y))
+            return;
+        var y = flick.contentY + pos.y - 12;
+        var limit = Math.max(0, flick.contentHeight - flick.height);
+        flick.contentY = Math.max(0, Math.min(y, limit));
+    }
+
     function openStreamDialog(index) {
         rtspDialog.editingIndex = index;
         rtspDialog.errorText = "";
@@ -435,6 +459,7 @@ ColumnLayout {
     }
 
     Text {
+        id: setupHeading
         text: qsTr("LNG_00098")
         color: "white"
         font {
@@ -1298,6 +1323,7 @@ ColumnLayout {
                             }
                             
                             rootPanel.editingIndex = modelData.sourceIndex;
+                            Qt.callLater(rootPanel.scrollSetupIntoView);
                         }
 
                         ToolTip.delay: Compact.toolTipDelay
