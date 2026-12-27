@@ -1755,6 +1755,17 @@ ApplicationWindow {
         }
     }
 
+    function openPlaybackFromToolbar() {
+        if (playbackWindowLoader.active) {
+            if (playbackWindowLoader.item) {
+                playbackWindowLoader.item.show();
+                playbackWindowLoader.item.raise();
+            }
+            return;
+        }
+        rootWindow.openPlaybackWindow();
+    }
+
     // Open playback for a recorder channel at a moment (epoch milliseconds), using the login saved for
     // that recorder. Used by the detection log. Returns false when the recorder is not in the saved list.
     function openPlaybackAt(recorderIp, channelId, startMs) {
@@ -2555,6 +2566,41 @@ ApplicationWindow {
                 ToolTip.timeout: Compact.toolTipTimeout
                 ToolTip.visible: optionsButton.hovered
                 ToolTip.text: qsTr("LNG_00015")
+            }
+
+            Button {
+                id: playbackToolbarButton
+                visible: !Context.isAuxiliary
+                Layout.preferredWidth: rootWindow.toolbarPx(30)
+                Layout.preferredHeight: rootWindow.toolbarPx(30)
+                Layout.alignment: Qt.AlignVCenter
+
+                contentItem: Image {
+                    anchors.centerIn: parent
+                    width: rootWindow.toolbarPx(16)
+                    height: rootWindow.toolbarPx(16)
+                    sourceSize.width: rootWindow.toolbarPx(16)
+                    sourceSize.height: rootWindow.toolbarPx(16)
+                    fillMode: Image.PreserveAspectFit
+                    source: {
+                        var colorStr = playbackToolbarButton.hovered ? "%237dffe8" : "%2300f5d4";
+                        return "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path fill='" + colorStr + "' d='M8 5.14v14l11-7z'/></svg>";
+                    }
+                }
+
+                background: Rectangle {
+                    color: playbackToolbarButton.pressed ? "#cc121214" : (playbackToolbarButton.hovered ? "#3a4550" : "#1c242c")
+                    radius: rootWindow.toolbarPx(15)
+                    border.color: playbackToolbarButton.hovered ? "#00f5d4" : "#2a3540"
+                    border.width: 1
+                }
+
+                onClicked: rootWindow.openPlaybackFromToolbar()
+
+                ToolTip.delay: Compact.toolTipDelay
+                ToolTip.timeout: Compact.toolTipTimeout
+                ToolTip.visible: playbackToolbarButton.hovered
+                ToolTip.text: qsTr("Playback")
             }
 
             Button {
