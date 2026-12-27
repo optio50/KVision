@@ -400,8 +400,14 @@ ApplicationWindow {
         // Archive tile volume, 0 to 1. The mute button does not change this.
         property real archiveVolume: 0.1
         // Newest detections the top-bar list shows: 10, 20, 25, 50, 100 or 200.
-        // Kept last so a new key cannot clear the camera lists.
         property int recentDetectionCount: 20
+        // Right-click > VCA > YOLO26n Boxes. JSON list of "recorderIp#channel", oldest first, four at most.
+        // A fifth tick drops the first entry. This stays after the camera lists so a new key cannot clear them.
+        property string yoloLiveOnCameras: "[]"
+        onYoloLiveOnCamerasChanged: if (typeof YoloLive !== "undefined") YoloLive.setCameras(yoloLiveOnCameras)
+        // Right-click > VCA > Score. JSON {"recorderIp#channel": 0.20..0.90}. A camera with no entry stays at 0.20.
+        property string yoloLiveFloorByCamera: "{}"
+        onYoloLiveFloorByCameraChanged: if (typeof YoloLive !== "undefined") YoloLive.setFloors(yoloLiveFloorByCamera)
     }
 
     Settings {
@@ -1371,6 +1377,18 @@ ApplicationWindow {
                 diskSoundOn = "[]";
             if (generalSettings.targetSoundOnCameras !== diskSoundOn) {
                 generalSettings.targetSoundOnCameras = diskSoundOn;
+            }
+            var diskYoloLive = String(Context.readSetting("", "yoloLiveOnCameras", "[]"));
+            if (!diskYoloLive)
+                diskYoloLive = "[]";
+            if (generalSettings.yoloLiveOnCameras !== diskYoloLive) {
+                generalSettings.yoloLiveOnCameras = diskYoloLive;
+            }
+            var diskYoloFloors = String(Context.readSetting("", "yoloLiveFloorByCamera", "{}"));
+            if (!diskYoloFloors)
+                diskYoloFloors = "{}";
+            if (generalSettings.yoloLiveFloorByCamera !== diskYoloFloors) {
+                generalSettings.yoloLiveFloorByCamera = diskYoloFloors;
             }
             var diskShowTarget = Context.readSetting("", "showTargetIndicator", false);
             if (generalSettings.showTargetIndicator !== diskShowTarget) {
@@ -3679,6 +3697,10 @@ ApplicationWindow {
         Context.writeSetting("", "recentDetectionCount", generalSettings.recentDetectionCount);
         if (rootWindow.nvrListReady)
             Context.writeSetting("", "targetSoundOnCameras", generalSettings.targetSoundOnCameras);
+        if (rootWindow.nvrListReady)
+            Context.writeSetting("", "yoloLiveOnCameras", generalSettings.yoloLiveOnCameras);
+        if (rootWindow.nvrListReady)
+            Context.writeSetting("", "yoloLiveFloorByCamera", generalSettings.yoloLiveFloorByCamera);
         Context.writeSetting("", "talkMicrophone", generalSettings.talkMicrophone);
         Context.writeSetting("", "talkGain", generalSettings.talkGain);
         Context.writeSetting("", "talkBoostDb", generalSettings.talkBoostDb);

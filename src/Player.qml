@@ -1305,6 +1305,10 @@ FocusScope {
     Component.onCompleted: {
         applyPlayerVolume();
         Qt.callLater(updateTargetWatch);
+        if (root.yoloOwner === "")
+            root.yoloOwner = "yolo-" + Math.random().toString(36).slice(2);
+        Qt.callLater(yoloLiveWatch);
+        Qt.callLater(applyYoloBoxes);
         if (visible) {
             timer.start();
         }
@@ -1623,6 +1627,96 @@ FocusScope {
         else
             l.push(root.nvrKey());
         generalSettings.vcaRuleLinesOnCameras = JSON.stringify(l);
+    }
+
+    // Right-click > VCA > YOLO26n Boxes. Four cameras at most. The name is drawn on each box.
+    property string yoloDropped: ""
+    property string yoloOwner: ""
+    property string yoloWatchKey: ""
+    readonly property bool yoloLiveHere: {
+        if (typeof generalSettings === "undefined" || root.recorderIp === "")
+            return false;
+        try {
+            var l = JSON.parse(generalSettings.yoloLiveOnCameras || "[]");
+            return Array.isArray(l) && l.indexOf(root.nvrKey()) >= 0;
+        } catch (e) {
+            return false;
+        }
+    }
+    readonly property var yoloLogin: root.savedLoginFor(root.recorderIp)
+    readonly property bool yoloLiveWanted: root.yoloLiveHere && root.isHikvision && !root.isQuickPlayback
+            && root.visible && !root.liveSuspended && root.source !== ""
+            && yoloLogin !== null && yoloLogin.pass !== ""
+    onYoloLiveWantedChanged: root.yoloLiveWatch()
+    onYoloLiveHereChanged: root.applyYoloBoxes()
+    function toggleYoloLiveHere() {
+        root.yoloDropped = "";
+        if (root.recorderIp === "" || typeof generalSettings === "undefined" || typeof YoloLive === "undefined")
+            return;
+        var result = YoloLive.toggle(generalSettings.yoloLiveOnCameras || "[]", root.nvrKey());
+        root.yoloDropped = result.dropped || "";
+        if (result.cameras)
+            generalSettings.yoloLiveOnCameras = result.cameras;
+    }
+    function yoloFloorHere() {
+        if (typeof generalSettings === "undefined" || root.recorderIp === "")
+            return 0.20;
+        try {
+            var o = JSON.parse(generalSettings.yoloLiveFloorByCamera || "{}");
+            var v = Number(o[root.nvrKey()]);
+            if (v >= 0.20 && v <= 0.90)
+                return v;
+        } catch (e) {}
+        return 0.20;
+    }
+    function setYoloFloorHere(score) {
+        if (root.recorderIp === "" || typeof generalSettings === "undefined")
+            return;
+        var o = {};
+        try {
+            o = JSON.parse(generalSettings.yoloLiveFloorByCamera || "{}");
+            if (!o || Array.isArray(o))
+                o = {};
+        } catch (e) {
+            o = {};
+        }
+        var n = Number(score);
+        if (!(n >= 0.20 && n <= 0.90))
+            n = 0.20;
+        o[root.nvrKey()] = Math.round(n * 20) / 20;
+        generalSettings.yoloLiveFloorByCamera = JSON.stringify(o);
+    }
+    function yoloLiveWatch() {
+        if (typeof YoloLive === "undefined")
+            return;
+        var login = root.yoloLogin;
+        var next = root.yoloLiveWanted ? root.nvrKey() : "";
+        if (root.yoloWatchKey !== "" && root.yoloWatchKey !== next)
+            YoloLive.detach(root.yoloWatchKey, root.yoloOwner);
+        if (next !== "" && login && login.pass)
+            YoloLive.attach(next, root.yoloOwner, root.recorderIp, login.http || root.httpPort || 80,
+                            login.user, login.pass, root.channelId);
+        else if (next === "" && root.yoloWatchKey !== "")
+            YoloLive.detach(root.yoloWatchKey, root.yoloOwner);
+        root.yoloWatchKey = next;
+    }
+    function applyYoloBoxes() {
+        yoloBoxModel.clear();
+        if (!root.yoloLiveHere || typeof YoloLive === "undefined")
+            return;
+        var rows = YoloLive.boxesFor(root.nvrKey());
+        for (var i = 0; i < rows.length; ++i) {
+            var row = rows[i];
+            if (!row || !row.label)
+                continue;
+            yoloBoxModel.append({
+                label: String(row.label),
+                x: Number(row.x) || 0,
+                y: Number(row.y) || 0,
+                w: Number(row.w) || 0,
+                h: Number(row.h) || 0
+            });
+        }
     }
 
     // The login for a camera, read from the saved recorder list. A tile's own username and
@@ -2060,12 +2154,14 @@ FocusScope {
         // would subscribe twice on the first read of the address.
         if (root.targetWatching)
             root.restartTargetWatch();
+        root.yoloLiveWatch();
     }
     onChannelIdChanged: {
         talkTarget = null;
         talkTargetFor = "";
         if (root.targetWatching)
             root.restartTargetWatch();
+        root.yoloLiveWatch();
     }
 
     function stopTalk() {
@@ -2495,6 +2591,8 @@ FocusScope {
 
     Component.onDestruction: {
         setRotateHold(false);
+        if (root.yoloWatchKey !== "" && typeof YoloLive !== "undefined")
+            YoloLive.detach(root.yoloWatchKey, root.yoloOwner);
         if (root.targetWatching) HikvisionEvents.unwatch(root.watchedIp);
         timer.stop();
         qmlAvPlayer1.autoPlay = false;
@@ -2765,6 +2863,73 @@ FocusScope {
             onActiveChanged: console.info("[VcaLive] " + root.recorderIp + " ch " + root.channelId + " smart overlay " + (active ? "active" : "inactive"))
         }
 
+        // YOLO26n boxes for this camera. The name sits just outside the box. Light blue, so it is not a camera target box.
+        Item {
+            id: yoloLiveLayer
+            z: 10
+            x: root.fittedVideoRect().x
+            y: root.fittedVideoRect().y
+            width: root.fittedVideoRect().width
+            height: root.fittedVideoRect().height
+            visible: root.yoloLiveHere && root.isHikvision && !root.isQuickPlayback && root.visible
+                     && (typeof YoloLive === "undefined" || YoloLive.installed)
+                    && !root.liveSuspended && !root.isOneToOne && !root.isZoomed && root.source !== ""
+
+            ListModel { id: yoloBoxModel }
+
+            Connections {
+                target: YoloLive
+                function onBoxesChanged(key) {
+                    if (key === root.nvrKey())
+                        root.applyYoloBoxes();
+                }
+            }
+
+            Repeater {
+                model: yoloBoxModel
+                delegate: Rectangle {
+                    x: Math.max(0, model.x * yoloLiveLayer.width)
+                    y: Math.max(0, model.y * yoloLiveLayer.height)
+                    width: Math.max(2, model.w * yoloLiveLayer.width)
+                    height: Math.max(2, model.h * yoloLiveLayer.height)
+                    color: "transparent"
+                    border.color: "#5ce1ff"
+                    border.width: 2
+                    z: 100 - index
+
+                    Rectangle {
+                        id: yoloTag
+                        z: 1
+                        width: yoloName.implicitWidth + 8
+                        height: yoloName.implicitHeight + 4
+                        radius: 2
+                        color: "#062833"
+                        // Just outside the box. Above it when the picture has room, otherwise just under it.
+                        x: Math.max(-parent.x, Math.min(0, yoloLiveLayer.width - parent.x - width))
+                        y: {
+                            var gap = 2
+                            var above = -height - gap
+                            if (parent.y + above >= 0)
+                                return above
+                            var below = parent.height + gap
+                            if (parent.y + below + height <= yoloLiveLayer.height)
+                                return below
+                            return Math.max(above, -parent.y)
+                        }
+
+                        Text {
+                            id: yoloName
+                            anchors.centerIn: parent
+                            text: model.label ? model.label.charAt(0).toUpperCase() + model.label.slice(1) : ""
+                            color: "#f4fdff"
+                            font.bold: true
+                            font.pixelSize: Math.max(11, Math.min(18, Math.round(yoloLiveLayer.height * 0.045)))
+                        }
+                    }
+                }
+            }
+        }
+
         Rectangle {
             id: targetFrame
             z: 9
@@ -2799,6 +2964,37 @@ FocusScope {
                 }
             }
 
+        }
+
+        // YOLO26n boxes are on. Same size as the green dot, tight in the top-right corner.
+        Rectangle {
+            id: yoloOnDot
+            z: 12
+            width: 6
+            height: 6
+            radius: 3
+            color: "#5ce1ff"
+            anchors.right: parent.right
+            anchors.top: parent.top
+            anchors.rightMargin: 2
+            anchors.topMargin: 2
+            visible: root.yoloLiveHere && root.isHikvision && root.visible && !root.isQuickPlayback
+                     && (typeof YoloLive === "undefined" || YoloLive.installed)
+        }
+
+        // Target boxes are on. Tight in the top-left corner, opposite the blue dot.
+        Rectangle {
+            id: vcaOnDot
+            z: 12
+            width: 6
+            height: 6
+            radius: 3
+            color: "#00ff00"
+            anchors.left: parent.left
+            anchors.top: parent.top
+            anchors.leftMargin: 2
+            anchors.topMargin: 2
+            visible: root.vcaTargetsHere && root.isHikvision && root.visible && !root.isQuickPlayback
         }
 
         // The volume speaker, in yellow, after this tile played the detection sound.

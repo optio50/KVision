@@ -5,8 +5,10 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Added
+* **A tile with VCA target boxes on shows a small green dot.** The dot stays tight in the top-left corner, including when nothing is tracked. The blue YOLO dot is the same size and sits tight in the top-right corner.
 * **A VCA target box has a quiet name.** The word sits on the box in the same thin green, and in the same thin red while that target sets off a rule. It says Human, Vehicle, or Target. A camera that can tell an animal also says Animal. Playback draws the same name. There is no filled label. The camera is not changed.
 * **Camera settings shows the live view connection number.** Device lists how many live views the camera is set to allow, and the highest number that camera will accept. All cameras shows the same figure. The camera is not changed.
+* **YOLO26n boxes on four cameras.** Right-click a tile, VCA, YOLO26n Boxes. Each box shows the name just outside the box. A small blue dot stays tight in the top-right corner of a tile that has the boxes on. Up to four cameras can be on, and a fifth tick turns the oldest off. The tick is remembered per camera. The boxes are light blue. A score under 0.20 is left off. The looks run on an AMD or NVIDIA graphics card a few times a second. A discrete AMD card is used when one is present. A camera on a recorder is asked through the recorder, and a standalone camera is asked on its own. The camera is not changed. The graphics-card list is not printed on the terminal. Right-click a tile, VCA, Score. That row sits under YOLO26n Boxes, in from the label, and sets that camera's score. It starts at 0.20 and can be raised. Another camera keeps its own score.
 * **The playback timeline sits under the picture.** The bar is a little taller. The picture fits in the space above it.
 * **The timeline note says the tall marks are from the NVR.** When a detection-log mark is on the bar, the note reads "tall = from the NVR".
 * **Recent detections keeps a scrollbar.** The list shows a bar when there is more to see. Page Up and Page Down move one page. Home and End move to the top and the bottom.
