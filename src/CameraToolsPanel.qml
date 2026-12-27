@@ -618,7 +618,7 @@ ColumnLayout {
     Connections {
         target: HikvisionBackup
         function onHealthResult(card) {
-            // Only the camera chosen here (another camera can be checked again from the Check all window).
+            // Only the camera chosen here. Check all has its own table.
             var sel = healthCameraCombo.currentIndex >= 0 ? rootPanel.backupCameraModel[healthCameraCombo.currentIndex] : null;
             if (!sel || sel.ip !== card.key)
                 return;
@@ -919,7 +919,7 @@ ColumnLayout {
             }
 
             Text {
-                text: "Check shows one camera here. Check all opens a window with one card per camera. It shows the camera's own clock next to this computer's, and its firmware version. After a Check, type the newest firmware version you see on Hikvision's page for that model and press Save: a camera with an older version is then marked as \"update may be available\". (The cameras cannot say, and Hikvision's site cannot be read by a program, so this is a note you keep.) A clock that is more than two minutes off is "
+                text: "Check shows one camera here: its clock next to this computer's, and its firmware. Check all opens a table of every camera, with the name, the address, and the firmware version. After a Check, type the newest firmware version you see on Hikvision's page for that model and press Save: a camera with an older version is then marked as \"update may be available\". (The cameras cannot say, and Hikvision's site cannot be read by a program, so this is a note you keep.) A clock that is more than two minutes off is "
                       + "flagged: event times will be wrong, and some cameras refuse the login when their time is far out. This only reads: nothing on a camera "
                       + "is changed, and a refused login is not tried again. Set the time in the camera's web page (System > Time Settings)."
                 color: "#8898a6"

@@ -39,6 +39,8 @@ All notable changes to this project will be documented in this file.
 ### Changed
 * **Options opens on Settings.** The gear on the main toolbar opens the Options window on the Settings tab. Presets stays in that window.
 * **Edit on a recorder scrolls to the setup form.** The pencil on a LAN recorder or a LAN camera fills the form at the top of Recorders and scrolls that form into view. A saved stream still opens its own window.
+* **Check all headings sort the table.** Camera Tools, Check all: click Camera, Address, or Firmware to sort the rows. Click the same heading again to reverse the order.
+* **Check all lists firmware in a table.** Camera Tools, Check all opens a table of every camera: the name, the address, and the firmware version. Check, for one camera, still shows the clock and the firmware note.
 * **The settings gear matches the picture.** The options button, an extra window, the manual, and the Settings row use that eight-tooth cog, with a clear hole. The toolbar gear stays orange.
 * **Close turns teal when a picture-tool command finishes.** While Install, Update, or Remove is still running, Close stays dim. When the command finishes, Close turns teal.
 * **The picture-index line sits under Index saved pictures.** Finished, and the line that says how many pictures were already described, is directly under that button.
