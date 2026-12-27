@@ -89,10 +89,8 @@ EnhanceOutcome writeViewEnhanced(const QString &srcPath, double x, double y, dou
         out.reason = reason;
         return out;
     };
-    int outW = 0;
-    int outH = 0;
-    if (!viewOutputSize(askedW, askedH, &outW, &outH))
-        return fail(QStringLiteral("The picture could not be enhanced."));
+    Q_UNUSED(askedW);
+    Q_UNUSED(askedH);
     if (!destAllowed(destPath))
         return fail(QStringLiteral("The picture could not be enhanced."));
     const QFileInfo srcInfo(srcPath);
@@ -146,10 +144,18 @@ EnhanceOutcome writeViewEnhanced(const QString &srcPath, double x, double y, dou
         return fail(QStringLiteral("The picture could not be enhanced."));
     }
     const QImage enlarged(destInfo.absoluteFilePath());
-    const QImage fitted = scaleToView(enlarged, outW, outH);
-    if (fitted.isNull() || !fitted.save(destInfo.absoluteFilePath(), "JPEG", 95)) {
+    int keptW = 0;
+    int keptH = 0;
+    if (enlarged.isNull() || !enhancedViewSize(enlarged.width(), enlarged.height(), &keptW, &keptH)) {
         QFile::remove(destInfo.absoluteFilePath());
         return fail(QStringLiteral("The picture could not be enhanced."));
+    }
+    if (keptW != enlarged.width() || keptH != enlarged.height()) {
+        const QImage fitted = enlarged.scaled(keptW, keptH, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+        if (fitted.isNull() || !fitted.save(destInfo.absoluteFilePath(), "JPEG", 95)) {
+            QFile::remove(destInfo.absoluteFilePath());
+            return fail(QStringLiteral("The picture could not be enhanced."));
+        }
     }
     const QFileInfo written(destInfo.absoluteFilePath());
     if (!written.isFile() || written.size() < 32)

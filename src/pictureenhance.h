@@ -19,8 +19,9 @@
 // Enhance runs the Upscayl command on the whole frame at scale 4.
 // Standard is the everyday photo model. High fidelity keeps more detail.
 // Fast is the lighter model. The camera file is not written.
-// Enhance view crops to the part in the window, runs the same scale 4 model,
-// then scales the result back to the size that was on screen.
+// Enhance view crops to the part in the window and runs the same scale 4 model.
+// The enhanced picture is kept at that size. It is not shrunk to the window.
+// The long side stops at 4096.
 
 inline QString upscaylStandardModel()
 {
@@ -306,6 +307,24 @@ inline bool viewOutputSize(int outW, int outH, int *w, int *h)
     return true;
 }
 
+// The size of an enhanced crop. The picture Upscayl wrote is kept.
+// A window size is not applied. The long side stops at 4096.
+inline bool enhancedViewSize(int enlargedW, int enlargedH, int *w, int *h)
+{
+    if (!w || !h || enlargedW < 1 || enlargedH < 1)
+        return false;
+    const int longSide = std::max(enlargedW, enlargedH);
+    if (longSide <= 4096) {
+        *w = enlargedW;
+        *h = enlargedH;
+        return true;
+    }
+    const double scale = 4096.0 / static_cast<double>(longSide);
+    *w = std::max(1, static_cast<int>(std::lround(enlargedW * scale)));
+    *h = std::max(1, static_cast<int>(std::lround(enlargedH * scale)));
+    return true;
+}
+
 inline QImage cropPicture(const QImage &image, double x, double y, double w, double h)
 {
     if (image.isNull())
@@ -503,8 +522,8 @@ public:
     // Writes a JPEG whose name ends in _enhanced.jpg. The source file is not changed.
     Q_INVOKABLE void start(const QString &srcPath, double x, double y, double w, double h,
                            const QString &destPath, int token, const QString &modelName);
-    // Crops to the given fraction of the picture, enhances it, and writes a JPEG
-    // of outW by outH. The source file is not changed.
+    // Crops to the given fraction of the picture and enhances it. The JPEG is the
+    // enhanced size. outW and outH are not used. The source file is not changed.
     Q_INVOKABLE void startView(const QString &srcPath, double x, double y, double w, double h,
                                int outW, int outH, const QString &destPath, int token, const QString &modelName);
     // Writes the given fraction of srcPath into destPath. The source file is not changed.

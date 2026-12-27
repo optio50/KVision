@@ -486,6 +486,22 @@ TEST(PictureEnhance, WindowCropIsTheVisiblePart)
     EXPECT_EQ(fitted.height(), 8);
 }
 
+TEST(PictureEnhance, EnhancedViewKeepsThePictureSize)
+{
+    int w = 0;
+    int h = 0;
+    EXPECT_TRUE(enhancedViewSize(704, 378, &w, &h));
+    EXPECT_EQ(w, 704);
+    EXPECT_EQ(h, 378);
+    EXPECT_TRUE(enhancedViewSize(1904, 924, &w, &h));
+    EXPECT_EQ(w, 1904);
+    EXPECT_EQ(h, 924);
+    EXPECT_TRUE(enhancedViewSize(8000, 4000, &w, &h));
+    EXPECT_EQ(w, 4096);
+    EXPECT_EQ(h, 2048);
+    EXPECT_FALSE(enhancedViewSize(0, 10, &w, &h));
+}
+
 TEST(PlaybackStorage, NoCardAndNoRemoteStopsTheSearch)
 {
     const QByteArray emptyCard = QByteArray(
