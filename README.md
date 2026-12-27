@@ -10,6 +10,8 @@
 
 **AI image search.** Ask KVision in natural language what you are searching for and KVision looks through the event pictures it has already saved on this computer and shows them below, best match first, and offers to play the saved video. Nothing is uploaded. Index the pictures once: Settings, Detection, Picture tools, Index saved pictures.
 
+**YOLO bounding boxes.** Right-click a Hikvision tile, choose VCA, and tick YOLO26n Boxes. Light blue boxes, with the name just outside, are drawn on the live picture. Up to four cameras can be on at once. A discrete AMD or NVIDIA card is asked during install. Answering no leaves that row off until Settings, Detection, Picture tools installs it. The card holds the model only while the boxes are on. Closing KVision lets it go. Nothing is uploaded.
+
 <p align="center">
   <a href="https://paypal.me/optio50"><img src="images/donate.svg" width="300" alt="Support KVision: donate with PayPal"></a>
 </p>
@@ -94,6 +96,7 @@ Starting point: [Arkanista/KVision](https://github.com/Arkanista/KVision) releas
 **Detection and audio**
 
 - AI image search of the event pictures already saved on this computer. Ask KVision in natural language what you are searching for and the pictures are listed best match first. Nothing is uploaded.
+- YOLO26n bounding boxes on a live Hikvision tile. Right-click the tile, choose VCA, and tick YOLO26n Boxes. Up to four cameras can be on. Nothing is uploaded.
 - On-screen event detection: a tile frame and caption such as `HUMAN - LINE` when a camera reports a human, vehicle or animal.
 - Smart events (line crossing, intrusion, region entrance and exit) show the detection frame as well as labelled motion.
 - Detection also works for cameras behind an NVR, switched on one camera at a time from the right-click menu.
