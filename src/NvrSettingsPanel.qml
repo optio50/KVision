@@ -1375,10 +1375,10 @@ ColumnLayout {
                         }
 
                         onClicked: {
-                            deleteConfirmDialog1.targetIndex = modelData.sourceIndex;
-                            deleteConfirmDialog1.targetIp = modelData.ip;
-                            deleteConfirmDialog1.targetIsRtsp = modelData.kind === "rtsp";
-                            deleteConfirmDialog1.open();
+                            deleteConfirmDialog.targetIndex = modelData.sourceIndex;
+                            deleteConfirmDialog.targetIp = modelData.ip;
+                            deleteConfirmDialog.targetIsRtsp = modelData.kind === "rtsp";
+                            deleteConfirmDialog.open();
                         }
 
                         ToolTip.delay: Compact.toolTipDelay
@@ -1392,37 +1392,19 @@ ColumnLayout {
     }
 
     ConfirmDialog {
-        id: deleteConfirmDialog1
+        id: deleteConfirmDialog
         title: qsTr("LNG_00078")
         iconSource: "qrc:/images/icon-warning.svg"
         message: qsTr("LNG_00077")
         property int targetIndex: -1
         property string targetIp: ""
         property bool targetIsRtsp: false
-        
-        onAccepted: {
-            deleteConfirmDialog2.targetIndex = targetIndex;
-            deleteConfirmDialog2.targetIp = targetIp;
-            deleteConfirmDialog2.targetIsRtsp = targetIsRtsp;
-            deleteConfirmDialog2.open();
-        }
-    }
 
-    ConfirmDialog {
-        id: deleteConfirmDialog2
-        title: qsTr("LNG_00076")
-        iconSource: "qrc:/images/icon-warning.svg"
-        message: qsTr("LNG_00075")
-        property int targetIndex: -1
-        property string targetIp: ""
-        property bool targetIsRtsp: false
-        
         onAccepted: {
             if (targetIndex >= 0 && targetIndex < rootPanel.recorders.length) {
                 if (!targetIsRtsp)
                     HikvisionManager.logout(targetIp);
-                
-                // Remove from active recorders list
+
                 var arr = rootPanel.recorders.slice();
                 arr.splice(targetIndex, 1);
                 rootPanel.recorders = arr;

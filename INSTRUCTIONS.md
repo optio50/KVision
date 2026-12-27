@@ -248,10 +248,7 @@ To configure the connection to a Hikvision recorder:
    * **Green (LOGGED IN)**: Represents an active Hikvision SDK session, which is required for PTZ control, timeline archive requests, and downloading.
    * **Red (NOT LOGGED IN)**: No active SDK session is currently established (e.g. before the first SDK request or after manual/automatic logout). Note that camera RTSP live feeds will continue to play independently of the SDK session status.
 10. **Local Camera Renaming**: On any camera tile in the NVR cameras list, click the **Edit** (pencil) icon. This opens a dialog allowing you to set a custom name for the camera. This name is saved locally and instantly updates across the live players, timeline, and tile views without modifying the physical NVR device. You can reset it to the default name at any time.
-11. **Removing a Recorder from List**: Beside each configured recorder on the list, there is a red trash can button. Clicking it initiates a two-stage security protocol designed to prevent accidental deletion:
-    * **Step 1 (Confirmation)**: A dialog titled *“Confirm NVR Deletion”* appears, asking if you are sure you want to delete the recorder.
-    * **Step 2 (Warning)**: A second warning dialog titled *“Warning!”* appears, asking if you are absolutely sure and aware of what you are doing.
-    * **Effect of Deletion**: Upon accepting the second warning, the program logs out from that NVR in the background and deletes its entry from the application configuration. Saved layouts stay, including tiles that used this recorder.
+11. **Removing a Recorder from List**: Beside each configured recorder on the list, there is a red trash can button. A dialog titled *“Confirm NVR Deletion”* asks if you are sure you want to delete the recorder. Accepting it logs out from that NVR in the background and deletes its entry from the application configuration. Saved layouts stay, including tiles that used this recorder.
 
 ---
 
