@@ -4566,7 +4566,7 @@ Window {
                             ctx.font = "9px sans-serif"
                             var legendX = width - 6
                             if (seenKinds["_log"]) {
-                                var logNote = qsTr("thin = from the detection log")
+                                var logNote = qsTr("tall = from the NVR")
                                 var logNoteW = ctx.measureText(logNote).width
                                 ctx.fillStyle = "#8898a6"
                                 ctx.fillText(logNote, legendX - logNoteW, 11)

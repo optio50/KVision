@@ -228,7 +228,7 @@ ApplicationWindow {
     // drawing order, so the rarer smart events end up on top of motion.
     // Adds what the detection log holds for a camera to the events a recorder saved (searchStartMs is the start of the
     // search, three days wide). A logged event is left out when the recorder has the same kind within 3 seconds.
-    // Logged events carry log: true, and the timelines draw them as a thinner strip.
+    // Logged events carry log: true, and the timelines draw them half as tall, in the lower half.
     function mergeLogEvents(recorderIp, channelId, searchStartMs, segments) {
         var logged = HikvisionEvents.logEventsBetween(recorderIp, channelId, searchStartMs, searchStartMs + 3 * 86400000, Context.configDirPath());
         for (var i = 0; i < logged.length; ++i) {
