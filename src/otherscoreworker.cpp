@@ -33,6 +33,58 @@ QString otherScoreScriptPath()
     return QString();
 }
 
+struct ScoreRead {
+    bool failed = false;
+    QVector<OtherScoreHit> hits;
+};
+
+ScoreRead readScore(QProcess *proc, const QString &path, const std::atomic<bool> &stop)
+{
+    ScoreRead read;
+    if (!proc || path.isEmpty()) {
+        read.failed = true;
+        return read;
+    }
+    QJsonObject req;
+    req.insert(QStringLiteral("path"), path);
+    const QByteArray line = QJsonDocument(req).toJson(QJsonDocument::Compact) + '\n';
+    if (proc->write(line) != line.size() || !proc->waitForBytesWritten(5000)) {
+        read.failed = true;
+        return read;
+    }
+    QByteArray buf;
+    int waited = 0;
+    while (!buf.contains('\n') && !stop.load() && waited < 90000) {
+        if (proc->state() == QProcess::NotRunning) {
+            read.failed = true;
+            return read;
+        }
+        if (!proc->waitForReadyRead(200)) {
+            waited += 200;
+            continue;
+        }
+        buf += proc->readAllStandardOutput();
+    }
+    if (stop.load() || !buf.contains('\n')) {
+        read.failed = !stop.load();
+        return read;
+    }
+    const QByteArray one = buf.left(buf.indexOf('\n'));
+    const QJsonObject obj = QJsonDocument::fromJson(one).object();
+    if (!obj.value(QStringLiteral("ok")).toBool())
+        return read;
+    const QJsonArray dets = obj.value(QStringLiteral("detections")).toArray();
+    read.hits.reserve(dets.size());
+    for (int i = 0; i < dets.size(); ++i) {
+        const QJsonObject det = dets.at(i).toObject();
+        OtherScoreHit hit;
+        hit.label = det.value(QStringLiteral("label")).toString();
+        hit.confidence = det.value(QStringLiteral("confidence")).toDouble();
+        read.hits.append(hit);
+    }
+    return read;
+}
+
 QString cropForScore(const QString &path, bool hasRect, const QRectF &rect, QTemporaryFile *temp)
 {
     if (!hasRect || !temp)
@@ -204,47 +256,22 @@ QString OtherPictureScore::scoreJob(const Job &job, QProcess *&proc)
     temp.setAutoRemove(true);
     const QString send = cropForScore(job.path, job.hasRect, job.rect, &temp);
     const bool usedCrop = send != job.path;
-    const QString first = askOne(proc, send);
-    if (first.isEmpty() || m_stop.load() || !otherScoreRetryFull(usedCrop, first))
-        return first;
-    return askOne(proc, job.path);
-}
-
-QString OtherPictureScore::askOne(QProcess *proc, const QString &path)
-{
-    if (!proc || path.isEmpty())
-        return QString();
-    QJsonObject req;
-    req.insert(QStringLiteral("path"), path);
-    const QByteArray line = QJsonDocument(req).toJson(QJsonDocument::Compact) + '\n';
-    if (proc->write(line) != line.size() || !proc->waitForBytesWritten(5000))
-        return QString();
-    QByteArray buf;
-    int waited = 0;
-    while (!buf.contains('\n') && !m_stop.load() && waited < 90000) {
-        if (proc->state() == QProcess::NotRunning)
-            return QString();
-        if (!proc->waitForReadyRead(200)) {
-            waited += 200;
-            continue;
-        }
-        buf += proc->readAllStandardOutput();
-    }
-    if (m_stop.load() || !buf.contains('\n'))
-        return m_stop.load() ? QStringLiteral("other") : QString();
-    const QByteArray one = buf.left(buf.indexOf('\n'));
-    const QJsonObject obj = QJsonDocument::fromJson(one).object();
-    if (!obj.value(QStringLiteral("ok")).toBool())
+    const ScoreRead first = readScore(proc, send, m_stop);
+    if (m_stop.load())
         return QStringLiteral("other");
-    QVector<OtherScoreHit> hits;
-    const QJsonArray dets = obj.value(QStringLiteral("detections")).toArray();
-    hits.reserve(dets.size());
-    for (int i = 0; i < dets.size(); ++i) {
-        const QJsonObject det = dets.at(i).toObject();
-        OtherScoreHit hit;
-        hit.label = det.value(QStringLiteral("label")).toString();
-        hit.confidence = det.value(QStringLiteral("confidence")).toDouble();
-        hits.append(hit);
-    }
-    return otherScoreTarget(hits);
+    if (first.failed)
+        return QString();
+    const QString cropTag = otherScoreTarget(first.hits);
+    const bool retry = otherScoreRetryFull(usedCrop, cropTag);
+    const bool humanCheck = usedCrop && cropTag == QLatin1String("human");
+    if (!retry && !humanCheck)
+        return cropTag;
+    const ScoreRead second = readScore(proc, job.path, m_stop);
+    if (m_stop.load())
+        return QStringLiteral("other");
+    if (second.failed)
+        return QString();
+    if (humanCheck)
+        return otherScoreKeepHuman(second.hits);
+    return otherScoreTarget(second.hits);
 }

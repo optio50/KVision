@@ -5,6 +5,7 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Added
+* **A lone Human on the target box is dropped.** When the box scores Human and the whole picture contains no person, vehicle, or animal, the picture stays Other. A person, a vehicle, or an animal anywhere in the whole picture keeps that Human tag. A Vehicle or Animal tag from the box is kept.
 * **The "Other" picture detector uses YOLO.** It scores with the compact Ultralytics YOLO26n model. A person is Human. A bicycle, car, motorcycle, airplane, bus, train, truck, or boat is Vehicle. A bird, cat, dog, horse, sheep, cow, elephant, bear, zebra, or giraffe is Animal. Anything else stays Other. A stored tag still needs a score of 0.20 or higher.
 * **A new recorder is checked on the three services KVision uses.** Connect & Discover, and Save & Update, check the SDK login, the web page, and RTSP. When one does not answer, a warning names it and says which switch to turn on. A refused password is reported as a password. Enhanced SDK Service is the encrypted SDK, and KVision does not use it.
 * **The main toolbar opens playback.** A play button opens the playback screen, sized for the timeline controls, with no camera selected.

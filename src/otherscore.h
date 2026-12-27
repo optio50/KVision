@@ -131,8 +131,8 @@ inline QImage otherScoreStripFrame(const QImage &source)
     return out;
 }
 
-// A crop that stays Other is scored again on the whole picture. A crop that already
-// named human, vehicle, or animal is kept. The whole picture is not scored twice.
+// A crop that stays Other is scored again on the whole picture, and that score
+// replaces the crop. A vehicle or animal tag from the crop is kept.
 inline bool otherScoreRetryFull(bool usedCrop, const QString &target)
 {
     return usedCrop && target == QLatin1String("other");
@@ -162,6 +162,18 @@ inline QString otherScoreMapLabel(const QString &label)
     if (animal.contains(word))
         return QStringLiteral("animal");
     return QString();
+}
+
+// The crop said human. The whole picture keeps that tag when it contains a
+// person, a vehicle, or an animal. A score under the floor still counts.
+// None of those three leaves the picture Other.
+inline QString otherScoreKeepHuman(const QVector<OtherScoreHit> &wholeHits)
+{
+    for (const OtherScoreHit &hit : wholeHits) {
+        if (!otherScoreMapLabel(hit.label).isEmpty())
+            return QStringLiteral("human");
+    }
+    return QStringLiteral("other");
 }
 
 // The stored tag. Equal scores keep the earlier detection. Below the floor, Other.

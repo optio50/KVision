@@ -41,7 +41,6 @@ private:
     void run();
     void deliver(int id, const QString &target);
     QString scoreJob(const Job &job, class QProcess *&proc);
-    QString askOne(class QProcess *proc, const QString &path);
 
     QThread *m_thread = nullptr;
     QMutex m_mu;
