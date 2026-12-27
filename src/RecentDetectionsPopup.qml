@@ -401,6 +401,35 @@ Popup {
         list.positionViewAtIndex(i, ListView.Contain);
     }
 
+    function moveListPage(direction) {
+        if (list.contentHeight <= list.height + 1)
+            return;
+        var top = list.originY;
+        var bottom = top + Math.max(0, list.contentHeight - list.height);
+        var y = list.contentY + direction * list.height;
+        if (y < top)
+            y = top;
+        if (y > bottom)
+            y = bottom;
+        list.contentY = y;
+        list.cancelFlick();
+    }
+
+    function moveListHome() {
+        list.positionViewAtBeginning();
+        list.cancelFlick();
+    }
+
+    function moveListEnd() {
+        list.positionViewAtEnd();
+        list.cancelFlick();
+    }
+
+    Shortcut { sequence: "PgUp"; enabled: panel.opened && !preview.active; onActivated: panel.moveListPage(-1) }
+    Shortcut { sequence: "PgDown"; enabled: panel.opened && !preview.active; onActivated: panel.moveListPage(1) }
+    Shortcut { sequence: "Home"; enabled: panel.opened && !preview.active; onActivated: panel.moveListHome() }
+    Shortcut { sequence: "End"; enabled: panel.opened && !preview.active; onActivated: panel.moveListEnd() }
+
     function restoreSelection() {
         if (panel.selectedKey === "") {
             list.currentIndex = -1;
@@ -1347,7 +1376,17 @@ Popup {
             model: panel.entries
             currentIndex: -1
             boundsBehavior: Flickable.StopAtBounds
-            ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+            ScrollBar.vertical: ScrollBar {
+                id: listBar
+                policy: list.contentHeight > list.height + 1 ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff
+                hoverEnabled: true
+                contentItem: Rectangle {
+                    implicitWidth: 8
+                    implicitHeight: 8
+                    radius: 4
+                    color: listBar.pressed ? "#00f5d4" : (listBar.hovered ? "#c5d4e0" : "#8aa0b4")
+                }
+            }
             onContentYChanged: if (otherMenu.opened) otherMenu.close()
 
             delegate: Rectangle {
