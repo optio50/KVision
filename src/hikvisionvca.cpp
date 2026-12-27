@@ -1,9 +1,15 @@
 #include "hikvisionvca.h"
 #include "vcaparse.h"
 
+#include <QFont>
+#include <QFontMetrics>
+#include <QImage>
 #include <QPainter>
 #include <QPolygonF>
+#include <QQuickWindow>
+#include <QSGSimpleTextureNode>
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 
 // PlayCtrl's own parsers for the smart (VCA) data a Hikvision camera writes into its recordings.
@@ -197,7 +203,7 @@ void HikVcaDecoder::handleTargetList(const unsigned char *p, int len, qint64 ms)
             if (a != m_alarms.constEnd() && a->rule != 0 && !sample.alarmRules.contains(a->rule))
                 sample.alarmRules.append(a->rule);
         }
-        sample.targets.append({box.id, rect, alarm});
+        sample.targets.append({box.id, rect, alarm, box.type});
     }
     addSample(sample);
 }
@@ -261,7 +267,7 @@ void HikVcaDecoder::handlePacket(const unsigned char *p, int len, qint64 pts)
                 if (a != m_alarms.constEnd() && !sample.alarmRules.contains(a->rule))
                     sample.alarmRules.append(a->rule);
             }
-            sample.targets.append({box.id, rect, alarm});
+            sample.targets.append({box.id, rect, alarm, box.type});
         }
         addSample(sample);
         return;
@@ -305,7 +311,8 @@ void HikVcaDecoder::handlePacket(const unsigned char *p, int len, qint64 pts)
                 if (a != m_alarms.constEnd() && !sample.alarmRules.contains(a->rule))
                     sample.alarmRules.append(a->rule);
             }
-            sample.targets.append({tid, QRectF(x, y, w, h), alarm});
+            // PlayCtrl stores the same four class bits at byte 4 of the record.
+            sample.targets.append({tid, QRectF(x, y, w, h), alarm, rec[4]});
         }
         addSample(sample);
         return;
@@ -500,9 +507,56 @@ void HikVcaDecoder::draw(QPainter *painter, const QRectF &videoRect, const QVect
     }
 
     // Target boxes: red while the target sets off a rule, green otherwise (as iVMS-4200).
+    // The name is the same colour, small, and not bold, so the thin line stays the mark.
+    const int namePx = std::max(10, std::min(13, int(std::lround(videoRect.height() / 70.0))));
+    QFont nameFont;
+    nameFont.setPixelSize(namePx);
+    nameFont.setBold(false);
     for (const Target &t : targets) {
-        painter->setPen(QPen(t.alarm ? QColor(255, 0, 0) : QColor(0, 255, 0), lineWidth));
-        painter->drawRect(QRectF(toView(t.rect.topLeft()), toView(t.rect.bottomRight())));
+        const QColor ink = t.alarm ? QColor(255, 0, 0) : QColor(0, 255, 0);
+        painter->setPen(QPen(ink, lineWidth));
+        const QRectF box(toView(t.rect.topLeft()), toView(t.rect.bottomRight()));
+        painter->drawRect(box);
+        painter->setFont(nameFont);
+        painter->setPen(ink);
+        painter->drawText(QRectF(box.left() + 2.0, box.top() + 1.0, 80.0, namePx + 4.0),
+                          Qt::AlignLeft | Qt::AlignTop, QString::fromLatin1(vcaTargetName(t.type)));
     }
     painter->restore();
+}
+
+QSGNode *vcaTargetNameNode(QQuickWindow *window, int type, const QColor &color, const QRectF &box,
+                           qreal videoHeight)
+{
+    if (!window || box.width() < 1.0 || box.height() < 1.0)
+        return nullptr;
+    const QString name = QString::fromLatin1(vcaTargetName(type));
+    const qreal dpr = std::max<qreal>(1.0, window->effectiveDevicePixelRatio());
+    const int namePx = std::max(10, std::min(13, int(std::lround(videoHeight / 70.0))));
+    QFont font;
+    font.setPixelSize(namePx);
+    font.setBold(false);
+    const QFontMetrics metrics(font);
+    const int textWidth = metrics.horizontalAdvance(name) + 2;
+    const int textHeight = metrics.height();
+    QImage image(int(std::lround(textWidth * dpr)), int(std::lround(textHeight * dpr)),
+                 QImage::Format_ARGB32_Premultiplied);
+    image.setDevicePixelRatio(dpr);
+    image.fill(Qt::transparent);
+    QPainter painter(&image);
+    painter.setRenderHint(QPainter::TextAntialiasing, true);
+    painter.setFont(font);
+    painter.setPen(color);
+    painter.drawText(QRectF(0, 0, textWidth, textHeight), Qt::AlignLeft | Qt::AlignVCenter, name);
+    painter.end();
+
+    QSGTexture *texture = window->createTextureFromImage(image);
+    if (!texture)
+        return nullptr;
+    texture->setFiltering(QSGTexture::Linear);
+    auto *node = new QSGSimpleTextureNode;
+    node->setOwnsTexture(true);
+    node->setTexture(texture);
+    node->setRect(box.left() + 2.0, box.top() + 1.0, textWidth, textHeight);
+    return node;
 }

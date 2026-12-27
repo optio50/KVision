@@ -190,6 +190,21 @@ bool boxInPicture(quint32 tid, float x, float y, float w, float h)
 
 } // namespace
 
+const char *vcaTargetName(int type)
+{
+    switch (type) {
+    case 1:
+        return "Human";
+    case 2:
+        return "Vehicle";
+    case 4:
+    case 8:
+        return "Animal";
+    default:
+        return "Target";
+    }
+}
+
 bool decodeG3Targets(const unsigned char *p, int len, QVector<VcaTargetBox> *out)
 {
     if (!out)
@@ -214,6 +229,7 @@ bool decodeG3Targets(const unsigned char *p, int len, QVector<VcaTargetBox> *out
             continue;
         VcaTargetBox box;
         box.id = tid;
+        box.type = p[pos + 4];
         box.x = x;
         box.y = y;
         box.w = w;
@@ -267,7 +283,9 @@ bool decodeIvs2325Targets(const unsigned char *p, int len, QVector<VcaTargetBox>
             for (int k = 1; k < nibble; ++k)
                 r.getn(8);
         }
-        r.getn(4); // class. A vehicle and a person are both drawn.
+        // Four class bits, the same codes as a G3 box. This captured panoramic packet
+        // leaves them 0, so those vehicles say Other.
+        const int type = static_cast<int>(r.getn(4));
         // Scale 0x2325 is above 0x3ff, so the id is one byte plus 15 bits.
         const quint32 tid = (r.getn(8) << 24) | r.getn(15);
         float x = 0.f;
@@ -289,6 +307,7 @@ bool decodeIvs2325Targets(const unsigned char *p, int len, QVector<VcaTargetBox>
         if (coordsOk && boxInPicture(tid, x, y, w, h)) {
             VcaTargetBox box;
             box.id = tid;
+            box.type = type;
             box.x = x;
             box.y = y;
             box.w = w;

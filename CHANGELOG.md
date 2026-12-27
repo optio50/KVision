@@ -5,6 +5,7 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Added
+* **A VCA target box has a quiet name.** The word sits on the box in the same thin green, and in the same thin red while that target sets off a rule. It says Human, Vehicle, or Target. A camera that can tell an animal also says Animal. Playback draws the same name. There is no filled label. The camera is not changed.
 * **Camera settings shows the live view connection number.** Device lists how many live views the camera is set to allow, and the highest number that camera will accept. All cameras shows the same figure. The camera is not changed.
 * **The playback timeline sits under the picture.** The bar is a little taller. The picture fits in the space above it.
 * **The timeline note says the tall marks are from the NVR.** When a detection-log mark is on the bar, the note reads "tall = from the NVR".

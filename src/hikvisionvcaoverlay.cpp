@@ -425,8 +425,11 @@ QSGNode *HikvisionVcaOverlay::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeD
     for (const HikVcaDecoder::Target &t : targets) {
         const QRectF r(toView(t.rect.topLeft()), toView(t.rect.bottomRight()));
         const QVector<QPointF> corners = { r.topLeft(), r.topRight(), r.bottomRight(), r.bottomLeft() };
-        if (QSGGeometryNode *n = frameNode(corners, true, lineWidth, t.alarm ? QColor(255, 0, 0) : QColor(0, 255, 0)))
+        const QColor ink = t.alarm ? QColor(255, 0, 0) : QColor(0, 255, 0);
+        if (QSGGeometryNode *n = frameNode(corners, true, lineWidth, ink))
             root->appendChildNode(n);
+        if (QSGNode *name = vcaTargetNameNode(window(), t.type, ink, r, video.height()))
+            root->appendChildNode(name);
     }
     if (!root->childCount()) {
         delete root;

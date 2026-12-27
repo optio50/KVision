@@ -1554,9 +1554,11 @@ QSGNode *HikvisionArchivePlayer::updatePaintNode(QSGNode *oldNode, UpdatePaintNo
             for (const HikVcaDecoder::Target &target : targets) {
                 const QRectF box(toView(target.rect.topLeft()), toView(target.rect.bottomRight()));
                 const QVector<QPointF> corners = { box.topLeft(), box.topRight(), box.bottomRight(), box.bottomLeft() };
-                if (QSGGeometryNode *outline = archiveFrameNode(corners, true, lineWidth,
-                        target.alarm ? QColor(255, 0, 0) : QColor(0, 255, 0)))
+                const QColor ink = target.alarm ? QColor(255, 0, 0) : QColor(0, 255, 0);
+                if (QSGGeometryNode *outline = archiveFrameNode(corners, true, lineWidth, ink))
                     vca->appendChildNode(outline);
+                if (QSGNode *name = vcaTargetNameNode(window(), target.type, ink, box, videoRect.height()))
+                    vca->appendChildNode(name);
             }
             if (vca->childCount() == 0) {
                 delete vca;

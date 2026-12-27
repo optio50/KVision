@@ -1109,6 +1109,7 @@ TEST(VcaParse, TargetListSkipsZeroIdAndBoxesOutsideThePicture)
     EXPECT_NEAR(boxes[0].y, 0.2f, 0.0001f);
     EXPECT_NEAR(boxes[0].w, 0.3f, 0.0001f);
     EXPECT_NEAR(boxes[0].h, 0.4f, 0.0001f);
+    EXPECT_EQ(boxes[0].type, 1);
 
     EXPECT_FALSE(decodeG3Targets(packet, 60, &boxes));
     EXPECT_TRUE(boxes.isEmpty());
@@ -1117,6 +1118,29 @@ TEST(VcaParse, TargetListSkipsZeroIdAndBoxesOutsideThePicture)
     EXPECT_TRUE(boxes.isEmpty());
     EXPECT_FALSE(decodeG3Targets(nullptr, 128, &boxes));
     EXPECT_FALSE(decodeG3Targets(packet, 128, nullptr));
+}
+
+TEST(VcaParse, TargetName)
+{
+    EXPECT_STREQ(vcaTargetName(1), "Human");
+    EXPECT_STREQ(vcaTargetName(2), "Vehicle");
+    EXPECT_STREQ(vcaTargetName(8), "Animal");
+    EXPECT_STREQ(vcaTargetName(4), "Animal");
+    EXPECT_STREQ(vcaTargetName(0), "Target");
+    EXPECT_STREQ(vcaTargetName(3), "Target");
+
+    unsigned char packet[80];
+    std::memset(packet, 0, sizeof packet);
+    packet[0] = 0x00;
+    packet[1] = 0x14;
+    packet[26] = 1;
+    putBox(packet + 36, 7, 0.2f, 0.2f, 0.2f, 0.3f);
+    packet[40] = 8;
+    QVector<VcaTargetBox> boxes;
+    ASSERT_TRUE(decodeG3Targets(packet, 80, &boxes));
+    ASSERT_EQ(boxes.size(), 1);
+    EXPECT_EQ(boxes[0].type, 8);
+    EXPECT_STREQ(vcaTargetName(boxes[0].type), "Animal");
 }
 
 TEST(VcaParse, Scale2325KeepsBothVehicles)
@@ -1134,6 +1158,8 @@ TEST(VcaParse, Scale2325KeepsBothVehicles)
     ASSERT_TRUE(decodeIvs2325Targets(packet, int(sizeof packet), &boxes));
     ASSERT_EQ(boxes.size(), 2);
     EXPECT_EQ(boxes[0].id, 17880u);
+    EXPECT_EQ(boxes[0].type, 0);
+    EXPECT_EQ(boxes[1].type, 0);
     EXPECT_NEAR(boxes[0].x, 0.4640625f, 0.0002f);
     EXPECT_NEAR(boxes[0].y, 0.0537037f, 0.0002f);
     EXPECT_NEAR(boxes[0].w, 0.04375f, 0.0002f);

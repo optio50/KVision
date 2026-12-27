@@ -10,6 +10,9 @@
 #include <mutex>
 
 class QPainter;
+class QQuickWindow;
+class QSGNode;
+class QColor;
 
 // A video PTS more than a second behind the latched base is a new timeline: the camera restarted its
 // 90 kHz clock (a time step, or the 33-bit value wrapped). Target time is measured from that base, so a
@@ -32,7 +35,7 @@ inline qint64 vcaRebasedVideoPts(qint64 basePts, qint64 videoPts)
 class HikVcaDecoder
 {
 public:
-    struct Target { quint32 id; QRectF rect; bool alarm; };
+    struct Target { quint32 id; QRectF rect; bool alarm; int type = 0; };
     struct Sample { qint64 ms; QVector<Target> targets; QVector<quint32> alarmRules; }; // alarmRules: rules set off here
     struct Rule { quint32 id; bool polygon; QVector<QPointF> points; };
 
@@ -77,5 +80,10 @@ private:
     quint64 m_rulesSerial = 0;
     QHash<quint32, Alarm> m_alarms; // target id -> the rule it set off
 };
+
+// The name on a target box, in the box colour, with no filled background. Sits just inside
+// the top of the box. Null when there is no window to draw on.
+QSGNode *vcaTargetNameNode(QQuickWindow *window, int type, const QColor &color, const QRectF &box,
+                           qreal videoHeight);
 
 #endif // HIKVISIONVCA_H

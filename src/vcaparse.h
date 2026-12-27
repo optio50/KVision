@@ -20,7 +20,12 @@ struct VcaTargetBox {
     float y = 0.f;
     float w = 0.f;
     float h = 0.f;
+    int type = 0; // 1 human, 2 vehicle, 4 animal. Anything else is Target.
 };
+
+// 1 Human, 2 Vehicle, 4 Animal. 0 and every other code are Target. A G3 sends 4 for an
+// animal. 8 is kept as Animal for a camera that uses that code.
+const char *vcaTargetName(int type);
 
 struct VcaRule {
     quint32 id = 0;

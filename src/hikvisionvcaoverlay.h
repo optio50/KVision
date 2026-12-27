@@ -16,7 +16,7 @@
 // the camera's smart data (no video is decoded) and draws over the tile. It connects only while it is active.
 // Live boxes arrive a few times a second, so a box glides from one report to the next.
 // The outlines are drawn by the GPU as scene graph line nodes (no full-tile picture is painted and uploaded),
-// so several tiles with several targets each stay cheap.
+// so several tiles with several targets each stay cheap. A small name sits on the box in that same colour.
 class HikvisionVcaOverlay : public QQuickItem
 {
     Q_OBJECT
