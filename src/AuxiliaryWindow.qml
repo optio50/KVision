@@ -18,13 +18,29 @@ Window {
 
     property bool closeAccepted: false
 
-    onClosing: {
-        var confirmOnClose = true;
+    function confirmBeforeClose() {
         if (typeof rootWindow !== "undefined" && rootWindow && rootWindow.generalSettings)
-            confirmOnClose = rootWindow.generalSettings.confirmOnClose;
-        else if (generalSettings)
-            confirmOnClose = generalSettings.confirmOnClose;
-        if (!closeAccepted && confirmOnClose) {
+            return rootWindow.generalSettings.confirmOnClose;
+        if (generalSettings)
+            return generalSettings.confirmOnClose;
+        return true;
+    }
+
+    function finishQuit() {
+        auxWindow.closeAccepted = true;
+        auxWindow.hide();
+        Qt.quit();
+    }
+
+    function requestQuit() {
+        if (auxWindow.confirmBeforeClose())
+            quitConfirmDialog.open();
+        else
+            auxWindow.finishQuit();
+    }
+
+    onClosing: {
+        if (!closeAccepted && auxWindow.confirmBeforeClose()) {
             close.accepted = false;
             quitConfirmDialog.open();
         }
@@ -311,9 +327,7 @@ Window {
                         radius: 15
                     }
 
-                    onClicked: {
-                        quitConfirmDialog.open();
-                    }
+                    onClicked: auxWindow.requestQuit()
                 }
 
                 Button {
@@ -826,11 +840,7 @@ Window {
         confirmButtonText: qsTr("LNG_00005")
         cancelButtonText: qsTr("LNG_00004")
         isDanger: true
-        onAccepted: {
-            auxWindow.closeAccepted = true;
-            auxWindow.hide();
-            Qt.quit();
-        }
+        onAccepted: auxWindow.finishQuit()
     }
 
 }

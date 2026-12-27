@@ -2395,9 +2395,7 @@ ApplicationWindow {
                     radius: rootWindow.toolbarPx(15)
                 }
 
-                onClicked: {
-                    quitConfirmDialog.open();
-                }
+                onClicked: rootWindow.requestQuit()
             }
 
             Button {
@@ -3831,6 +3829,28 @@ ApplicationWindow {
         onTriggered: rootWindow.openManual()
     }
 
+    function finishQuit() {
+        if (saveTimer.running) {
+            saveTimer.stop();
+            if (!rootWindow.isSyncing) {
+                var json = rootWindow.persistedLayoutsJson();
+                rootWindow.lastSavedModelsJson = json;
+                layoutsCollectionSettings.models = json;
+                console.log("[Sync] Emergency immediate layouts save completed on close.");
+            }
+        }
+        rootWindow.closeAccepted = true;
+        rootWindow.hide();
+        Qt.quit();
+    }
+
+    function requestQuit() {
+        if (generalSettings.confirmOnClose)
+            quitConfirmDialog.open();
+        else
+            rootWindow.finishQuit();
+    }
+
     ConfirmDialog {
         id: quitConfirmDialog
         title: Context.isAuxiliary ? qsTr("LNG_00121") : qsTr("LNG_00007")
@@ -3842,20 +3862,7 @@ ApplicationWindow {
             if (Context.isAuxiliary)
                 rootWindow.auxiliaryLayoutFrozen = false;
         }
-        onAccepted: {
-            if (saveTimer.running) {
-                saveTimer.stop();
-                if (!rootWindow.isSyncing) {
-                    var json = rootWindow.persistedLayoutsJson();
-                    rootWindow.lastSavedModelsJson = json;
-                    layoutsCollectionSettings.models = json;
-                    console.log("[Sync] Emergency immediate layouts save completed on close.");
-                }
-            }
-            rootWindow.closeAccepted = true;
-            rootWindow.hide();
-            Qt.quit();
-        }
+        onAccepted: rootWindow.finishQuit()
     }
 
     function droppedAudioCameraLabel() {

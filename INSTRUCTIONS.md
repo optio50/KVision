@@ -32,7 +32,7 @@ This manual describes KVision 3.13. The Changelog tab in the options window list
 This section describes the meaning of all graphical icons and buttons used in the application.
 
 ### Top Tool Bar
-* {ICON:quit} **Close Window**: Prompts for confirmation and closes the active window or application.
+* {ICON:quit} **Close Window**: Closes the active window or application. It asks first when **Ask for confirmation before closing** is on.
 * {ICON:pin} **Pin Bar**: Locks the top bar in an expanded state or enables auto-collapsing.
 * {ICON:fullscreen} **Full Screen**: Toggles the active window into fullscreen mode.
 * {ICON:minimize} **Minimize**: Minimizes the application window to the system taskbar.
@@ -321,7 +321,7 @@ While one camera fills the layout, the top bar shows **Cycle** and a seconds box
 
 ### Top Bar Buttons (Top Tool Bar)
 The top sliding toolbar provides a comprehensive set of navigation and application control buttons:
-1. **Close Window (Red ✕ Button)**: Closes the active window. To prevent accidental clicks, it intercepts the closing event and prompts you with a dialog box to confirm exiting the application.
+1. **Close Window (Red ✕ Button)**: Closes the active window. When **Ask for confirmation before closing** is on (Settings, General), it asks before it exits. With that option off, it closes immediately. An extra window follows the same option.
 2. **Pin Button**: Controls the auto-hiding behavior of the top toolbar. When the pin is pointing vertically (pinned state), the bar is locked in place and remains permanently visible. When the pin is rotated by -45 degrees (unpinned state), the bar automatically slides upward out of view when the mouse leaves its area.
 3. **Full Screen (Green Arrows Icon)**: Instantly switches the active window into fullscreen mode and back. In fullscreen mode, the arrows point inward (collapse), and in windowed mode, they point outward (expand).
 4. **Minimize (Cyan Minimization Icon)**: Minimizes the application window to the taskbar. Restoring it returns the window to its exact previous state (e.g. maximized or fullscreen).
