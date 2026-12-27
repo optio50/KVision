@@ -5,6 +5,7 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Added
+* **Camera settings shows the live view connection number.** Device lists how many live views the camera is set to allow, and the highest number that camera will accept. All cameras shows the same figure. The camera is not changed.
 * **The playback timeline sits under the picture.** The bar is a little taller. The picture fits in the space above it.
 * **The timeline note says the tall marks are from the NVR.** When a detection-log mark is on the bar, the note reads "tall = from the NVR".
 * **Recent detections keeps a scrollbar.** The list shows a bar when there is more to see. Page Up and Page Down move one page. Home and End move to the top and the bottom.

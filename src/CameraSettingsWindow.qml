@@ -35,9 +35,9 @@ Window {
     // Column widths of the all-cameras table, shared by the header and the rows so they always line up. The light
     // "triggered by" column (index 6) takes whatever width is left over.
     readonly property var overviewHeads: [qsTr("Camera"), qsTr("Model"), qsTr("Firmware"), qsTr("Up"), qsTr("CPU"), qsTr("Memory"), qsTr("Audio hours"), qsTr("Audio triggered by"),
-                                          qsTr("Light hours"), qsTr("Light triggered by"), qsTr("Motion"), qsTr("Intrusion"), qsTr("Line")]
-    readonly property var overviewCols: [220, 170, 70, 80, 55, 100, 250, 200, 120, 300, 55, 65, 45]
-    readonly property int overviewMinWidth: 1890
+                                          qsTr("Light hours"), qsTr("Light triggered by"), qsTr("Motion"), qsTr("Intrusion"), qsTr("Line"), qsTr("Live views")]
+    readonly property var overviewCols: [220, 170, 70, 80, 55, 100, 250, 200, 120, 300, 55, 65, 45, 110]
+    readonly property int overviewMinWidth: 2000
 
     // The color of a value that carries a state (ok, note, warning, problem); a value with none keeps the color it was given.
     function stateColor(state, plain) {
@@ -563,6 +563,7 @@ Window {
                             Text { text: modelData.motion; Layout.preferredWidth: win.overviewCols[10]; color: "#c8d2dc"; font.pixelSize: 11 }
                             Text { text: modelData.intrusion; Layout.preferredWidth: win.overviewCols[11]; color: "#c8d2dc"; font.pixelSize: 11 }
                             Text { text: modelData.line; Layout.preferredWidth: win.overviewCols[12]; color: "#c8d2dc"; font.pixelSize: 11 }
+                            Text { text: modelData.liveViews; Layout.preferredWidth: win.overviewCols[13]; elide: Text.ElideRight; color: "#c8d2dc"; font.pixelSize: 11 }
                         }
                     }
                 }

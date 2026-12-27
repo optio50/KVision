@@ -518,6 +518,32 @@ bool fetchDoc(const Cam &cam, const QString &path, QByteArray *b, QString *why)
     return usable(code, *b);
 }
 
+// System > System Settings > System Service > Number of Live View Connections.
+// The value is the number the camera is set to. The capability says the highest it will accept.
+QString liveViewConnections(const Cam &cam)
+{
+    QByteArray b;
+    QString current, allowed;
+    if (fetchDoc(cam, QStringLiteral("/ISAPI/Security/previewLinkNum/capabilities"), &b, nullptr)) {
+        const QString x = QString::fromUtf8(b);
+        static const QRegularExpression valueRx(QStringLiteral("<maxLinkNum\\b[^>]*>([^<]*)</maxLinkNum>"));
+        static const QRegularExpression maxRx(QStringLiteral("<maxLinkNum\\b[^>]*\\bmax=\"([0-9]+)\""));
+        current = valueRx.match(x).captured(1).trimmed();
+        allowed = maxRx.match(x).captured(1);
+    }
+    if (current.isEmpty() && fetchDoc(cam, QStringLiteral("/ISAPI/Security/previewLinkNum"), &b, nullptr))
+        current = tag(QString::fromUtf8(b), QStringLiteral("maxLinkNum"));
+    if (current.isEmpty())
+        return QString();
+    bool okCurrent = false;
+    bool okAllowed = false;
+    const int now = current.toInt(&okCurrent);
+    const int cap = allowed.toInt(&okAllowed);
+    if (okCurrent && okAllowed && cap > now)
+        return QStringLiteral("%1 (up to %2)").arg(now).arg(cap);
+    return current;
+}
+
 // Device, time and network.
 void deviceSections(const Cam &cam, QVariantList &out, QString *why)
 {
@@ -531,6 +557,9 @@ void deviceSections(const Cam &cam, QVariantList &out, QString *why)
          << row(QStringLiteral("Serial number"), tag(dev, QStringLiteral("serialNumber")))
          << row(QStringLiteral("Firmware"), tag(dev, QStringLiteral("firmwareVersion")) + QLatin1Char(' ') + tag(dev, QStringLiteral("firmwareReleasedDate")))
          << row(QStringLiteral("MAC address"), tag(dev, QStringLiteral("macAddress")));
+    const QString links = liveViewConnections(cam);
+    if (!links.isEmpty())
+        rows << row(QStringLiteral("Live view connections"), links);
     // The camera's status page is read here, right after deviceInfo, before the other reads: the figures (processor and memory above all) then
     // show the camera at rest and not after the burst of reads that follows. They are kept for the Status section below.
     QString statusXml;
@@ -1044,6 +1073,7 @@ QVariantMap overviewRow(const Cam &cam, const QVariantList &sections, const QStr
                   {QStringLiteral("intrusion"), QStringLiteral("-")}, {QStringLiteral("line"), QStringLiteral("-")},
                   {QStringLiteral("lightFrom"), QStringLiteral("-")}, {QStringLiteral("audioFrom"), QStringLiteral("-")},
                   {QStringLiteral("up"), QStringLiteral("-")}, {QStringLiteral("cpu"), QStringLiteral("-")}, {QStringLiteral("mem"), QStringLiteral("-")},
+                  {QStringLiteral("liveViews"), QStringLiteral("-")},
                   {QStringLiteral("upState"), QString()}, {QStringLiteral("cpuState"), QString()}, {QStringLiteral("memState"), QString()}};
     auto value = [](const QVariantMap &s, const QString &label) {
         for (const QVariant &rv : s.value(QStringLiteral("rows")).toList()) {
@@ -1058,6 +1088,9 @@ QVariantMap overviewRow(const Cam &cam, const QVariantList &sections, const QStr
         if (t == QLatin1String("Device")) {
             r[QStringLiteral("model")] = value(s, QStringLiteral("Model"));
             r[QStringLiteral("firmware")] = value(s, QStringLiteral("Firmware")).section(QLatin1Char(' '), 0, 0);
+            const QString links = value(s, QStringLiteral("Live view connections"));
+            if (!links.isEmpty())
+                r[QStringLiteral("liveViews")] = links;
         } else if (t == QLatin1String("Status")) {
             for (const char *k : {"up", "cpu", "mem"}) {
                 const QString key = QString::fromLatin1(k);
@@ -1231,7 +1264,8 @@ QString HikvisionCameraInfo::overviewToText(const QVariantList &rows) const
         {QStringLiteral("Audio hours"), QStringLiteral("audio")}, {QStringLiteral("Light hours"), QStringLiteral("light")},
         {QStringLiteral("Audio triggered by"), QStringLiteral("audioFrom")}, {QStringLiteral("Light triggered by"), QStringLiteral("lightFrom")},
         {QStringLiteral("Motion"), QStringLiteral("motion")}, {QStringLiteral("Intrusion"), QStringLiteral("intrusion")},
-        {QStringLiteral("Line crossing"), QStringLiteral("line")}, {QStringLiteral("Problem"), QStringLiteral("error")}};
+        {QStringLiteral("Line crossing"), QStringLiteral("line")}, {QStringLiteral("Live views"), QStringLiteral("liveViews")},
+        {QStringLiteral("Problem"), QStringLiteral("error")}};
     QStringList lines;
     QStringList head;
     for (const auto &c : cols)
