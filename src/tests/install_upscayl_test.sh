@@ -32,6 +32,7 @@ chmod +x "$base/bin/curl" "$base/bin/wget"
 
 export HOME="$base/home"
 unset XDG_DATA_HOME || true
+unset KVISION_YOLO_GPU KVISION_YOLO_LIVE KVISION_YOLO_ANSWER KVISION_YOLO_LIVE_FORCE KVISION_YOLO_MODEL_DIR || true
 export UPSCAYL_NET_LOG="$base/net.log"
 : > "$UPSCAYL_NET_LOG"
 if command -v upscayl-bin >/dev/null 2>&1; then
@@ -636,9 +637,16 @@ grep -q 'Install it to keep pictures from being labeled "Other".' "$root/install
 grep -q 'KVISION_CHECK:-}" = "remove-upscayl"' "$root/install.sh"
 grep -q 'KVISION_CHECK:-}" = "remove-picture"' "$root/install.sh"
 grep -q 'KVISION_CHECK:-}" = "remove-other"' "$root/install.sh"
+grep -q 'KVISION_CHECK:-}" = "install-yolo"' "$root/install.sh"
+grep -q 'KVISION_CHECK:-}" = "update-yolo"' "$root/install.sh"
+grep -q 'KVISION_CHECK:-}" = "remove-yolo-live"' "$root/install.sh"
+grep -q 'KVISION_CHECK:-}" = "yolo-live"' "$root/install.sh"
 grep -q -- '--remove-upscayl) check_system; remove_upscayl_tool' "$root/install.sh"
 grep -q -- '--remove-picture) check_system; remove_picture_search_tool' "$root/install.sh"
 grep -q -- '--remove-other)   check_system; remove_other_tool' "$root/install.sh"
+grep -q -- '--yolo-live)      check_system; install_missing_yolo_live' "$root/install.sh"
+grep -q -- '--remove-yolo-live) check_system; remove_yolo_live_tool' "$root/install.sh"
+grep -q 'add_menu_entry; offer_picture_tools; finish' "$root/install.sh"
 if grep -q 'zenity' "$root/install.sh"; then
     echo "The installer still names a dialog program" >&2
     exit 1
@@ -649,6 +657,8 @@ fi
 grep -q -- '--remove-upscayl' "$base/out"
 grep -q -- '--remove-picture' "$base/out"
 grep -q -- '--remove-other' "$base/out"
+grep -q -- '--yolo-live' "$base/out"
+grep -q -- '--remove-yolo-live' "$base/out"
 if grep -q -- '--remove-picture-tools' "$base/out"; then
     echo "Help still offers to remove every picture tool at once" >&2
     exit 1
@@ -755,11 +765,13 @@ place_tools() {
     local share=$HOME/.local/share/kvision
     chmod u+w "$share" 2>/dev/null || true
     mkdir -p "$share/upscayl" "$share/immich-ml/venv/bin" "$share/other-score" \
+        "$share/yolo-live/models" \
         "$HOME/.cache/immich_ml" "$HOME/.cache/huggingface" "$HOME/.config/KVision" \
         "$HOME/.config/systemd/user"
     printf 'bin\n' > "$share/upscayl/upscayl-bin"
     printf 'venv\n' > "$share/immich-ml/venv/bin/python"
     printf 'other\n' > "$share/other-score/ready"
+    printf 'live\n' > "$share/yolo-live/models/yolo26n.ncnn.param"
     printf 'yt\n' > "$share/yt-dlp"
     printf 'cache\n' > "$HOME/.cache/immich_ml/x"
     printf 'keep-cache\n' > "$HOME/.cache/huggingface/keep"
@@ -936,3 +948,123 @@ if [ -x /usr/bin/curl ]; then
         *) echo "a failed quiet curl hid the error" >&2; exit 1 ;;
     esac
 fi
+
+# Live boxes are a separate question. No discrete card is not asked. A no leaves the folder out.
+PATH="$base/bin:/usr/bin:/bin" KVISION_CHECK=yolo-live KVISION_YOLO_GPU=none HOME="$base/home" \
+    "$base/tree/install.sh" >"$base/out" 2>"$base/err"
+if grep -q 'Install YOLO26n live boxes now?' "$base/out"; then
+    echo "A computer with no discrete card was asked about live boxes" >&2
+    exit 1
+fi
+rm -rf "$HOME/.local/share/kvision/yolo-live"
+PATH="$base/bin:/usr/bin:/bin" KVISION_CHECK=yolo-live KVISION_YOLO_GPU=discrete \
+    KVISION_YOLO_LIVE=missing HOME="$base/home" \
+    "$base/tree/install.sh" >"$base/out" 2>"$base/err" </dev/null
+grep -q 'The right-click YOLO26n Boxes row stays off.' "$base/out"
+if grep -q 'ncnn==' "$base/out"; then
+    echo "A declined live-box install printed the manual steps" >&2
+    exit 1
+fi
+if [ -e "$HOME/.local/share/kvision/yolo-live" ]; then
+    echo "A declined live-box install created the folder" >&2
+    exit 1
+fi
+PATH="$base/bin:/usr/bin:/bin" KVISION_CHECK=yolo-live KVISION_YOLO_GPU=discrete \
+    KVISION_YOLO_LIVE=ready HOME="$base/home" \
+    "$base/tree/install.sh" >"$base/out" 2>"$base/err"
+if grep -q 'Install YOLO26n live boxes now?' "$base/out"; then
+    echo "Installed live boxes were offered again" >&2
+    exit 1
+fi
+PATH="$base/bin:/usr/bin:/bin" KVISION_CHECK=install-yolo KVISION_YOLO_LIVE=ready HOME="$base/home" \
+    "$base/tree/install.sh" >"$base/out" 2>"$base/err"
+grep -q 'YOLO26n live boxes are already installed.' "$base/out"
+rm -rf "$HOME/.local/share/kvision/yolo-live"
+PATH="$base/bin:/usr/bin:/bin" KVISION_CHECK=update-yolo HOME="$base/home" \
+    "$base/tree/install.sh" >"$base/out" 2>"$base/err"
+grep -q 'YOLO26n live boxes are not installed. Nothing was downloaded.' "$base/out"
+
+# The stub Python records pip and stands in for the virtual environment.
+cat > "$base/bin/python3" << 'EOF'
+#!/bin/sh
+printf '%s\n' "$*" >> "$PIP_LOG"
+if [ "$1" = "-m" ] && [ "$2" = "venv" ]; then
+    dest=
+    for arg in "$@"; do
+        dest=$arg
+    done
+    mkdir -p "$dest/bin"
+    cat > "$dest/bin/python" << 'PY'
+#!/bin/sh
+printf '%s\n' "$*" >> "$PIP_LOG"
+if [ "$1" = "-m" ] && [ "$2" = "pip" ]; then
+    case "$3" in
+        --version) exit 0 ;;
+        show)
+            case "$4" in
+                ncnn) printf 'Version: 1.0.20261020\n'; exit 0 ;;
+                pillow) printf 'Version: 13.0.0\n'; exit 0 ;;
+                numpy) printf 'Version: 2.5.5\n'; exit 0 ;;
+            esac
+            exit 1
+            ;;
+        install) exit 0 ;;
+    esac
+fi
+exit 1
+PY
+    chmod +x "$dest/bin/python"
+    exit 0
+fi
+exit 0
+EOF
+chmod +x "$base/bin/python3"
+: > "$PIP_LOG"
+PATH="$base/bin:/usr/bin:/bin" KVISION_CHECK=install-yolo \
+    KVISION_YOLO_MODEL_DIR="$root/tools/yolo-live-model" HOME="$base/home" \
+    "$base/tree/install.sh" >"$base/out" 2>"$base/err"
+grep -q 'YOLO26n live boxes are installed.' "$base/out"
+grep -q 'ncnn==1.0.20261020' "$PIP_LOG"
+[ -x "$HOME/.local/share/kvision/yolo-live/venv/bin/python" ]
+param_sum=$(sha256sum "$HOME/.local/share/kvision/yolo-live/models/yolo26n.ncnn.param" | awk 'NR == 1 { print $1 }')
+bin_sum=$(sha256sum "$HOME/.local/share/kvision/yolo-live/models/yolo26n.ncnn.bin" | awk 'NR == 1 { print $1 }')
+[ "$param_sum" = "7b48742b87cb21f4c1281535f622cdba20ecc348e3c8f85cf11a49f35a5dc289" ]
+[ "$bin_sum" = "6a024c653147ba0e755cc2bf111ffc3e0d7df18500bea41d7f6044b11070b20c" ]
+grep -q 'yolo26n' "$HOME/.local/share/kvision/yolo-live/ready"
+if [ -d "$HOME/.local/share/kvision/other-score/venv" ]; then
+    echo "Installing live boxes also built the Other detector" >&2
+    exit 1
+fi
+: > "$PIP_LOG"
+PATH="$base/bin:/usr/bin:/bin" KVISION_CHECK=update-yolo \
+    KVISION_YOLO_MODEL_DIR="$root/tools/yolo-live-model" HOME="$base/home" \
+    "$base/tree/install.sh" >"$base/out" 2>"$base/err"
+grep -q 'YOLO26n live boxes are already current.' "$base/out"
+bad=$base/bad-model
+mkdir -p "$bad"
+printf 'nope\n' > "$bad/yolo26n.ncnn.param"
+printf 'nope\n' > "$bad/yolo26n.ncnn.bin"
+kept=$(sha256sum "$HOME/.local/share/kvision/yolo-live/models/yolo26n.ncnn.bin" | awk 'NR == 1 { print $1 }')
+PATH="$base/bin:/usr/bin:/bin" KVISION_YOLO_LIVE_FORCE=1 KVISION_CHECK=update-yolo \
+    KVISION_YOLO_MODEL_DIR="$bad" HOME="$base/home" \
+    "$base/tree/install.sh" >"$base/out" 2>"$base/err"
+grep -q 'The YOLO26n live model in this folder did not match.' "$base/out"
+grep -q 'YOLO26n live boxes did not update.' "$base/out"
+now=$(sha256sum "$HOME/.local/share/kvision/yolo-live/models/yolo26n.ncnn.bin" | awk 'NR == 1 { print $1 }')
+[ "$now" = "$kept" ]
+unset KVISION_YOLO_LIVE_FORCE || true
+
+# Removing live boxes leaves the other tools.
+place_tools
+run_remove remove-other
+[ "$REMOVE_RC" -eq 0 ]
+[ -f "$HOME/.local/share/kvision/yolo-live/models/yolo26n.ncnn.param" ]
+place_tools
+run_remove remove-yolo-live
+[ "$REMOVE_RC" -eq 0 ]
+grep -q 'YOLO26n live boxes were removed.' "$base/out"
+[ ! -e "$HOME/.local/share/kvision/yolo-live" ]
+[ -f "$HOME/.local/share/kvision/other-score/ready" ]
+[ -d "$HOME/.local/share/kvision/upscayl" ]
+[ -d "$HOME/.local/share/kvision/immich-ml" ]
+settings_kept

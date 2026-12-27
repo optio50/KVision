@@ -2,6 +2,7 @@
 
 #include "cliprank.h"
 #include "otherscore.h"
+#include "yololivelist.h"
 #include "eventlog.h"
 #include "pictureenhance.h"
 #include "picturepath.h"
@@ -1118,11 +1119,17 @@ void PictureIndex::refreshTools()
     // A half-made environment has python and no pip. That is not installed.
     const bool service = QFileInfo(python).isExecutable() && QFileInfo(servicePip).isExecutable();
     const bool other = QFileInfo(otherScorePythonPath()).isExecutable() && QFileInfo(otherScorePipPath()).isExecutable();
-    if (upscayl == m_upscaylInstalled && service == m_pictureServiceInstalled && other == m_otherScoreInstalled)
+    const QString yoloHome = yoloLiveShareHome();
+    const bool yolo = yoloLiveInstalledAt(yoloHome + QStringLiteral("/venv/bin/python"),
+                                           yoloHome + QStringLiteral("/models/yolo26n.ncnn.param"),
+                                           yoloHome + QStringLiteral("/models/yolo26n.ncnn.bin"));
+    if (upscayl == m_upscaylInstalled && service == m_pictureServiceInstalled && other == m_otherScoreInstalled
+        && yolo == m_yoloLiveInstalled)
         return;
     m_upscaylInstalled = upscayl;
     m_pictureServiceInstalled = service;
     m_otherScoreInstalled = other;
+    m_yoloLiveInstalled = yolo;
     emit toolsChanged();
 }
 
@@ -1528,6 +1535,21 @@ void PictureIndex::installOtherScore()
     runTool(QStringLiteral("other"), true);
 }
 
+void PictureIndex::updateYoloLive()
+{
+    runTool(QStringLiteral("yolo"), false);
+}
+
+void PictureIndex::reinstallYoloLive()
+{
+    runTool(QStringLiteral("yolo"), false, true);
+}
+
+void PictureIndex::installYoloLive()
+{
+    runTool(QStringLiteral("yolo"), true);
+}
+
 void PictureIndex::runTool(const QString &which, bool install, bool force)
 {
     if (m_removePasswordWaiting)
@@ -1579,6 +1601,18 @@ void PictureIndex::runTool(const QString &which, bool install, bool force)
                     ? tr("Reinstalling the \"Other\" picture detector.")
                     : tr("Updating the \"Other\" picture detector.");
         }
+    } else if (which == QLatin1String("yolo")) {
+        present = m_yoloLiveInstalled;
+        if (install) {
+            check = QStringLiteral("install-yolo");
+            blocked = tr("YOLO26n live boxes are already installed.");
+            starting = tr("Installing YOLO26n live boxes.");
+        } else {
+            check = QStringLiteral("update-yolo");
+            blocked = tr("YOLO26n live boxes are not installed.");
+            starting = force ? tr("Reinstalling YOLO26n live boxes.")
+                             : tr("Updating YOLO26n live boxes.");
+        }
     } else {
         return;
     }
@@ -1610,12 +1644,18 @@ void PictureIndex::runTool(const QString &which, bool install, bool force)
     env.remove(QStringLiteral("KVISION_OTHER_SCORE"));
     env.remove(QStringLiteral("KVISION_OTHER_FORCE"));
     env.remove(QStringLiteral("KVISION_PICTURE_FORCE"));
+    env.remove(QStringLiteral("KVISION_YOLO_LIVE"));
+    env.remove(QStringLiteral("KVISION_YOLO_GPU"));
+    env.remove(QStringLiteral("KVISION_YOLO_ANSWER"));
+    env.remove(QStringLiteral("KVISION_YOLO_LIVE_FORCE"));
     if (force && which == QLatin1String("picture"))
         env.insert(QStringLiteral("KVISION_PICTURE_FORCE"), QStringLiteral("1"));
     else if (force && which == QLatin1String("upscayl"))
         env.insert(QStringLiteral("KVISION_UPSCAYL_FORCE"), QStringLiteral("1"));
     else if (force && which == QLatin1String("other"))
         env.insert(QStringLiteral("KVISION_OTHER_FORCE"), QStringLiteral("1"));
+    else if (force && which == QLatin1String("yolo"))
+        env.insert(QStringLiteral("KVISION_YOLO_LIVE_FORCE"), QStringLiteral("1"));
     proc->setProcessEnvironment(env);
     proc->setWorkingDirectory(QFileInfo(script).absolutePath());
     proc->setProcessChannelMode(QProcess::MergedChannels);
@@ -1687,6 +1727,18 @@ void PictureIndex::removeOtherScore()
     startRemove(QStringLiteral("remove-other"), QStringLiteral("remove-other"),
                 tr("Removing the \"Other\" picture detector."),
                 tr("\"Other\" picture detector"), false, QString());
+}
+
+void PictureIndex::removeYoloLive()
+{
+    refreshTools();
+    if (!m_yoloLiveInstalled) {
+        beginToolLog(tr("YOLO26n live boxes are not installed."));
+        return;
+    }
+    startRemove(QStringLiteral("remove-yolo-live"), QStringLiteral("remove-yolo-live"),
+                tr("Removing YOLO26n live boxes."),
+                tr("YOLO26n live boxes"), false, QString());
 }
 
 void PictureIndex::cancelRemovePassword()

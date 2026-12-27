@@ -3213,7 +3213,7 @@ FocusScope {
                                 }
 
                                 Text {
-                                    visible: !PictureIndex.upscaylInstalled || !PictureIndex.pictureServiceInstalled || !PictureIndex.otherScoreInstalled
+                                    visible: !PictureIndex.upscaylInstalled || !PictureIndex.pictureServiceInstalled || !PictureIndex.otherScoreInstalled || !PictureIndex.yoloLiveInstalled
                                     text: qsTr("Install extras")
                                     color: "#00f5d4"
                                     font.bold: true
@@ -3222,7 +3222,7 @@ FocusScope {
                                 }
 
                                 Text {
-                                    visible: !PictureIndex.upscaylInstalled || !PictureIndex.pictureServiceInstalled || !PictureIndex.otherScoreInstalled
+                                    visible: !PictureIndex.upscaylInstalled || !PictureIndex.pictureServiceInstalled || !PictureIndex.otherScoreInstalled || !PictureIndex.yoloLiveInstalled
                                     text: qsTr("Each button changes only that tool. If Python's virtual environment is missing, the install says which package to add and does not leave a half-made folder.")
                                     color: "#8898a6"
                                     font.pixelSize: 11
@@ -3231,7 +3231,7 @@ FocusScope {
                                 }
 
                                 Text {
-                                    visible: PictureIndex.upscaylInstalled || PictureIndex.pictureServiceInstalled || PictureIndex.otherScoreInstalled
+                                    visible: PictureIndex.upscaylInstalled || PictureIndex.pictureServiceInstalled || PictureIndex.otherScoreInstalled || PictureIndex.yoloLiveInstalled
                                     text: qsTr("Remove takes only that tool. KVision, your settings, and your saved pictures stay.")
                                     color: "#8898a6"
                                     font.pixelSize: 11
@@ -3485,6 +3485,89 @@ FocusScope {
                                         leftPadding: 12
                                         rightPadding: 12
                                         onClicked: PictureIndex.removeOtherScore()
+                                    }
+                                }
+
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 8
+
+                                    ColumnLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 2
+                                        Text {
+                                            text: qsTr("YOLO26n live boxes")
+                                            color: "white"
+                                            font.pixelSize: 12
+                                            font.bold: true
+                                            wrapMode: Text.Wrap
+                                            Layout.fillWidth: true
+                                        }
+                                        Text {
+                                            visible: !PictureIndex.yoloLiveInstalled
+                                            text: qsTr("The right-click row stays off until this is installed.")
+                                            color: "#8898a6"
+                                            font.pixelSize: 11
+                                            wrapMode: Text.Wrap
+                                            Layout.fillWidth: true
+                                        }
+                                    }
+
+                                    Button {
+                                        visible: !PictureIndex.yoloLiveInstalled
+                                        text: PictureIndex.updatingTool === "yolo" ? qsTr("Installing…") : qsTr("Install")
+                                        Accessible.name: qsTr("Install YOLO26n live boxes")
+                                        ToolTip.visible: hovered
+                                        ToolTip.text: qsTr("Install YOLO26n live boxes")
+                                        enabled: !PictureIndex.updating && !PictureIndex.running && !PictureIndex.removePasswordWaiting
+                                        Layout.alignment: Qt.AlignVCenter
+                                        Layout.preferredHeight: 28
+                                        padding: 4
+                                        leftPadding: 12
+                                        rightPadding: 12
+                                        onClicked: PictureIndex.installYoloLive()
+                                    }
+                                    Button {
+                                        visible: PictureIndex.yoloLiveInstalled
+                                        text: PictureIndex.updatingTool === "yolo" ? qsTr("Updating…") : qsTr("Update")
+                                        Accessible.name: qsTr("Update YOLO26n live boxes")
+                                        ToolTip.visible: hovered
+                                        ToolTip.text: qsTr("Update YOLO26n live boxes")
+                                        enabled: !PictureIndex.updating && !PictureIndex.running && !PictureIndex.removePasswordWaiting
+                                        Layout.alignment: Qt.AlignVCenter
+                                        Layout.preferredHeight: 28
+                                        padding: 4
+                                        leftPadding: 12
+                                        rightPadding: 12
+                                        onClicked: PictureIndex.updateYoloLive()
+                                    }
+                                    Button {
+                                        visible: PictureIndex.yoloLiveInstalled
+                                        text: PictureIndex.updatingTool === "yolo-reinstall" ? qsTr("Reinstalling…") : qsTr("Reinstall")
+                                        Accessible.name: qsTr("Reinstall YOLO26n live boxes")
+                                        ToolTip.visible: hovered
+                                        ToolTip.text: qsTr("Download YOLO26n live boxes again, even when they are already current")
+                                        enabled: !PictureIndex.updating && !PictureIndex.running && !PictureIndex.removePasswordWaiting
+                                        Layout.alignment: Qt.AlignVCenter
+                                        Layout.preferredHeight: 28
+                                        padding: 4
+                                        leftPadding: 12
+                                        rightPadding: 12
+                                        onClicked: PictureIndex.reinstallYoloLive()
+                                    }
+                                    Button {
+                                        visible: PictureIndex.yoloLiveInstalled
+                                        text: PictureIndex.updatingTool === "remove-yolo-live" ? qsTr("Removing…") : qsTr("Remove")
+                                        Accessible.name: qsTr("Remove YOLO26n live boxes")
+                                        ToolTip.visible: hovered
+                                        ToolTip.text: qsTr("Remove YOLO26n live boxes")
+                                        enabled: !PictureIndex.updating && !PictureIndex.running && !PictureIndex.removePasswordWaiting
+                                        Layout.alignment: Qt.AlignVCenter
+                                        Layout.preferredHeight: 28
+                                        padding: 4
+                                        leftPadding: 12
+                                        rightPadding: 12
+                                        onClicked: PictureIndex.removeYoloLive()
                                     }
                                 }
 
