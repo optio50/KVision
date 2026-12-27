@@ -6,7 +6,7 @@
 
 <p align="center">Personal Linux CCTV client for live Hikvision and RTSP camera walls, playback, and PTZ control.</p>
 
-**KVision is primarily for Hikvision equipment.** That includes Hikvision cameras and recorders sold under another brand, when they still speak Hikvision's own protocol. Discovery, the camera list, playback, PTZ, detection, and smart search all use that protocol. A saved RTSP, HTTP or HTTPS stream address, including an HLS `.m3u8` playlist, can still show a picture on a tile, and that is the whole of the support for anything else.
+**KVision is primarily for Hikvision equipment.** That includes Hikvision cameras and recorders sold under another brand, when they still speak Hikvision's own protocol. Discovery, the camera list, playback, PTZ, detection, and smart search all use that protocol. A saved RTSP, HTTP or HTTPS stream address, including an HLS `.m3u8` playlist, can still show a picture on a tile but will not have the ability to do smart events / tools.
 
 **AI image search.** Ask KVision in natural language what you are searching for and KVision looks through the event pictures it has already saved on this computer and shows them below, best match first, and offers to play the saved video. Nothing is uploaded. Index the pictures once: Settings, Detection, Picture tools, Index saved pictures.
 
