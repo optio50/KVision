@@ -96,12 +96,14 @@ private slots:
 
 private:
     void startCheck(bool userRetry = false);
+    void scheduleNextCheck();
     void loadSettings();
     void saveSettings();
     void applyMuting();
 
     static NvrStatusManager *m_instance;
     QTimer *m_timer;
+    int m_errorStreak = 0;
     bool m_hasErrors = false;
     QVariantList m_errors;
     QVariantList m_checkedRecorders;

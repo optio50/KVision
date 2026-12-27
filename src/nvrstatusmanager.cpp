@@ -1,4 +1,5 @@
 #include "nvrstatusmanager.h"
+#include "nvrstatusschedule.h"
 #include "hikvisionmanager.h"
 #include "context.h"
 #include "offlinerecorders.h"
@@ -18,14 +19,11 @@ NvrStatusManager::NvrStatusManager(QObject *parent)
     m_instance = this;
     loadSettings();
 
-    // Start 5-minute periodic check timer
+    // The next wait is chosen when a check finishes. A clean result waits five
+    // minutes. An error waits 15 seconds twice, then longer, up to five minutes.
     m_timer = new QTimer(this);
-    m_timer->setInterval(300000); // 5 minutes (300,000 ms)
+    m_timer->setSingleShot(true);
     connect(m_timer, &QTimer::timeout, this, [this]() { startCheck(false); });
-
-    if (m_monitoringEnabled && hasConfiguredRecorders()) {
-        m_timer->start();
-    }
 
     // Run first check after a short delay (e.g., 5 seconds) to allow initial sessions to settle
     QTimer::singleShot(5000, this, [this]() {
@@ -141,9 +139,8 @@ void NvrStatusManager::onRecordersChanged()
     emit hasConfiguredRecordersChanged();
 
     if (!hasConfiguredRecorders() || !m_monitoringEnabled) {
-        if (m_timer->isActive()) {
-            m_timer->stop();
-        }
+        m_timer->stop();
+        m_errorStreak = 0;
         m_rawErrors.clear();
         m_rawCheckedRecorders.clear();
         m_errors.clear();
@@ -155,9 +152,6 @@ void NvrStatusManager::onRecordersChanged()
             emit hasErrorsChanged();
         }
     } else {
-        if (!m_timer->isActive()) {
-            m_timer->start();
-        }
         startCheck();
     }
 }
@@ -166,9 +160,8 @@ void NvrStatusManager::startCheck(bool userRetry)
 {
     if (m_isChecking) return;
     if (!m_monitoringEnabled || !hasConfiguredRecorders()) {
-        if (m_timer->isActive()) {
-            m_timer->stop();
-        }
+        m_timer->stop();
+        m_errorStreak = 0;
         m_rawErrors.clear();
         m_rawCheckedRecorders.clear();
         m_errors.clear();
@@ -182,6 +175,7 @@ void NvrStatusManager::startCheck(bool userRetry)
         return;
     }
 
+    m_timer->stop();
     m_isChecking = true;
     emit isCheckingChanged();
 
@@ -224,9 +218,23 @@ void NvrStatusManager::onCheckFinished(const QVariantList &errors, const QVarian
     m_rawCheckedRecorders = checkedRecorders;
 
     applyMuting();
+    if (m_hasErrors)
+        ++m_errorStreak;
+    else
+        m_errorStreak = 0;
+    scheduleNextCheck();
 
     qDebug() << "[NvrStatusManager] Checked NVRs. Error count (raw/filtered):" << m_rawErrors.size() << "/" << m_errors.size()
              << "Checked count:" << m_checkedRecorders.size();
+}
+
+void NvrStatusManager::scheduleNextCheck()
+{
+    if (!m_monitoringEnabled || !hasConfiguredRecorders()) {
+        m_timer->stop();
+        return;
+    }
+    m_timer->start(nvrStatusNextWaitMs(m_errorStreak));
 }
 
 void NvrStatusManager::applyMuting()

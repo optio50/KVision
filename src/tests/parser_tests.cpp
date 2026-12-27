@@ -2,6 +2,7 @@
 #include "eventlog.h"
 #include "eventstream.h"
 #include "statuslogin.h"
+#include "nvrstatusschedule.h"
 #include "talkauth.h"
 #include "zoneauth.h"
 #include "facebuffer.h"
@@ -425,6 +426,22 @@ TEST(LoginGuard, ForgetDropsOneRecorder)
     guard.forget(QString(), QStringLiteral("admin"));
     guard.forget(QStringLiteral("192.0.0.99"), QString());
     guard.clear();
+}
+
+TEST(NvrStatusSchedule, ACleanCheckWaitsFiveMinutes)
+{
+    EXPECT_EQ(nvrStatusNextWaitMs(0), 300000);
+    EXPECT_EQ(nvrStatusNextWaitMs(-1), 300000);
+}
+TEST(NvrStatusSchedule, AnErrorIsCheckedTwiceAtFifteenSecondsThenTheWaitGrows)
+{
+    EXPECT_EQ(nvrStatusNextWaitMs(1), 15000);
+    EXPECT_EQ(nvrStatusNextWaitMs(2), 15000);
+    EXPECT_EQ(nvrStatusNextWaitMs(3), 30000);
+    EXPECT_EQ(nvrStatusNextWaitMs(4), 60000);
+    EXPECT_EQ(nvrStatusNextWaitMs(5), 120000);
+    EXPECT_EQ(nvrStatusNextWaitMs(6), 300000);
+    EXPECT_EQ(nvrStatusNextWaitMs(20), 300000);
 }
 
 TEST(StatusLogin, CheckNowTriesARefusedLoginOnce)
