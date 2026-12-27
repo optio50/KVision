@@ -215,7 +215,7 @@ set(PROJ_FILES
     src/offlinerecorders.h
     src/eventservice.cpp src/eventservice.h
     src/hikvisionbackup.cpp src/hikvisionbackup.h src/backupnotice.h src/backuplogin.h
-    src/hikvisioncamerainfo.cpp src/hikvisioncamerainfo.h
+    src/hikvisioncamerainfo.cpp src/hikvisioncamerainfo.h src/imageschedule.h
     src/hikvisionrecordingspan.cpp src/hikvisionrecordingspan.h
     src/webbrowser.cpp src/webbrowser.h
     src/headlessevents.cpp src/headlessevents.h
@@ -369,6 +369,7 @@ if(NOT ANDROID)
             src/tests/snapshotpicture_tests.cpp
             src/tests/detectionsound_tests.cpp
             src/tests/ptzhome_tests.cpp
+            src/tests/imageschedule_tests.cpp
             src/tests/otherscore_tests.cpp
             src/ffmpeglog.cpp
         )

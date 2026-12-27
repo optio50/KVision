@@ -142,11 +142,12 @@ Window {
         passField.text = "";
     }
 
-    // The hours as a 24 hour bar for one day: the armed spans are drawn in blue.
+    // The hours as a 24 hour bar. A span uses its own color. The speaker and the light have none, so they stay blue.
     Component {
         id: weekComponent
         Column {
             property var week: []
+            property int barWidth: 480
             spacing: 2
             Repeater {
                 model: 7
@@ -160,17 +161,72 @@ Window {
                         anchors.verticalCenter: parent.verticalCenter
                     }
                     Rectangle {
-                        width: 480
+                        width: barWidth
                         height: 12
                         color: "#1c242c"
                         border.color: "#2a3540"
                         Repeater {
                             model: (week[index] || [])
                             delegate: Rectangle {
-                                x: modelData.from / 1440 * 480
-                                width: Math.max(1, (modelData.to - modelData.from) / 1440 * 480)
+                                x: modelData.from / 1440 * barWidth
+                                width: Math.max(1, (modelData.to - modelData.from) / 1440 * barWidth)
                                 height: parent.height
-                                color: "#2f5bd6"
+                                color: modelData.color ? modelData.color : "#2f5bd6"
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // One year, beside this month. Each hour is that scene's color. The current month's name is teal.
+    Component {
+        id: yearComponent
+        Column {
+            property var year: []
+            property int barWidth: 480
+            spacing: 2
+            Item {
+                width: 36 + barWidth
+                height: 12
+                Repeater {
+                    model: 7
+                    delegate: Text {
+                        property int hour: index * 4
+                        text: hour < 10 ? ("0" + hour) : ("" + hour)
+                        color: "#8898a6"
+                        font.pixelSize: 9
+                        x: index === 0 ? 36 : (index === 6 ? 36 + barWidth - width : 36 + (hour / 24) * barWidth - width / 2)
+                    }
+                }
+            }
+            Repeater {
+                model: year
+                delegate: Row {
+                    id: monthRow
+                    spacing: 6
+                    property var spans: modelData.spans || []
+                    Text {
+                        width: 30
+                        text: [qsTr("Jan"), qsTr("Feb"), qsTr("Mar"), qsTr("Apr"), qsTr("May"), qsTr("Jun"),
+                               qsTr("Jul"), qsTr("Aug"), qsTr("Sep"), qsTr("Oct"), qsTr("Nov"), qsTr("Dec")][index]
+                        color: modelData.current ? "#00f5d4" : "#8898a6"
+                        font.pixelSize: 10
+                        anchors.verticalCenter: parent.verticalCenter
+                    }
+                    Rectangle {
+                        width: barWidth
+                        height: 12
+                        color: "#1c242c"
+                        border.color: "#2a3540"
+                        Repeater {
+                            model: monthRow.spans
+                            delegate: Rectangle {
+                                x: modelData.from / 1440 * barWidth
+                                width: Math.max(1, (modelData.to - modelData.from) / 1440 * barWidth)
+                                height: parent.height
+                                color: modelData.color ? modelData.color : "#2f5bd6"
                             }
                         }
                     }
@@ -349,6 +405,13 @@ Window {
                             anchors.top: parent.top
                             anchors.margins: 8
                             spacing: 3
+                            property bool hasYear: modelData.hasYear === true
+                            property int sceneBar: {
+                                if (!hasYear)
+                                    return 480
+                                var room = Math.floor((width - 18 - 72) / 2)
+                                return Math.max(120, Math.min(480, room))
+                            }
                             Text { text: modelData.title; color: "#00f5d4"; font.bold: true; font.pixelSize: 12 }
                             Repeater {
                                 model: modelData.rows
@@ -364,6 +427,87 @@ Window {
                                 active: modelData.week !== undefined
                                 sourceComponent: weekComponent
                                 onLoaded: item.week = modelData.week
+                            }
+                            RowLayout {
+                                visible: modelData.schedule !== undefined
+                                Layout.fillWidth: true
+                                spacing: 18
+                                ColumnLayout {
+                                    Layout.alignment: Qt.AlignTop
+                                    Layout.fillWidth: !secCol.hasYear
+                                    Layout.preferredWidth: secCol.sceneBar + 36
+                                    spacing: 8
+                                    Text {
+                                        visible: secCol.hasYear
+                                        text: modelData.monthName ? modelData.monthName : qsTr("This month")
+                                        color: "#00f5d4"
+                                        font.pixelSize: 11
+                                        font.bold: true
+                                    }
+                                    Repeater {
+                                        model: modelData.schedule === undefined ? [] : modelData.schedule
+                                        delegate: ColumnLayout {
+                                            Layout.fillWidth: true
+                                            spacing: 3
+                                            RowLayout {
+                                                Layout.fillWidth: true
+                                                spacing: 8
+                                                Text {
+                                                    text: modelData.label
+                                                    color: modelData.color ? modelData.color : "#d7dee6"
+                                                    font.pixelSize: 11
+                                                    font.bold: true
+                                                    Layout.alignment: Qt.AlignTop
+                                                }
+                                                Text {
+                                                    text: modelData.hours
+                                                    color: modelData.color ? modelData.color : "#d7dee6"
+                                                    font.pixelSize: 11
+                                                    Layout.fillWidth: true
+                                                    wrapMode: Text.Wrap
+                                                    Layout.alignment: Qt.AlignTop
+                                                }
+                                            }
+                                            Loader {
+                                                id: sceneWeek
+                                                width: secCol.sceneBar + 36
+                                                sourceComponent: weekComponent
+                                                onLoaded: item.week = modelData.week
+                                                Binding {
+                                                    target: sceneWeek.item
+                                                    property: "barWidth"
+                                                    value: secCol.sceneBar
+                                                    when: sceneWeek.status === Loader.Ready
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                ColumnLayout {
+                                    visible: secCol.hasYear
+                                    Layout.alignment: Qt.AlignTop
+                                    Layout.preferredWidth: secCol.sceneBar + 36
+                                    spacing: 8
+                                    Text {
+                                        text: qsTr("Year")
+                                        color: "#8898a6"
+                                        font.pixelSize: 11
+                                        font.bold: true
+                                    }
+                                    Loader {
+                                        id: sceneYear
+                                        active: secCol.hasYear
+                                        visible: secCol.hasYear
+                                        sourceComponent: yearComponent
+                                        onLoaded: item.year = modelData.year
+                                        Binding {
+                                            target: sceneYear.item
+                                            property: "barWidth"
+                                            value: secCol.sceneBar
+                                            when: sceneYear.status === Loader.Ready
+                                        }
+                                    }
+                                }
                             }
                         }
                     }

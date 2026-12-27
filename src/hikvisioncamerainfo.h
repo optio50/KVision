@@ -27,7 +27,10 @@ public:
     // Works out the camera list from the saved recorders and emits camerasLoaded(): maps with name, ip, user.
     Q_INVOKABLE void loadCameras(const QString &recordersJson, const QString &configPath);
     // Reads one camera (an address from the list). Emits cameraRead(ip, sections) with a list of
-    // {title, rows:[{label, value}], schedule?:[{label, days:[[{from,to}...] x7]}]}, or readFailed(ip, why).
+    // {title, rows:[{label, value}], week?: seven days of {from,to},
+    //  schedule?:[{label, hours, color, week, year?}], hasYear?: bool, monthName?: string,
+    //  year?: twelve months of {name, spans, current}},
+    // or readFailed(ip, why).
     Q_INVOKABLE void readCamera(const QString &ip, const QString &user, const QString &password);
     // Reads every camera in the list one after the other. Each finished camera is emitted with overviewRowReady
     // right away, then overviewRead(rows) once with the whole table when the walk finishes. A stopped walk does

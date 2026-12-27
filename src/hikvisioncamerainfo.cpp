@@ -1,5 +1,6 @@
 #include "hikvisioncamerainfo.h"
 #include "camerastatustext.h"
+#include "imageschedule.h"
 
 #include "hikvisionmanager.h"
 
@@ -583,70 +584,51 @@ void deviceSections(const Cam &cam, QVariantList &out, QString *why)
 
 namespace {
 // The "Image Parameters Switch": whether the camera changes its picture scene on a schedule, and which scene applies now.
-void imageSwitchRows(const Cam &cam, QVariantList &rows, int local)
+// An active schedule is also returned so the page can draw it like the speaker and white-light hours.
+ImageParameterSchedule imageSwitchRows(const Cam &cam, QVariantList &rows, int local)
 {
+    ImageParameterSchedule schedule;
     QByteArray b;
     if (!fetchDoc(cam, QStringLiteral("/ISAPI/Image/channels/%1/displayParamSwitch").arg(local), &b, nullptr))
-        return;
+        return schedule;
     const QString x = QString::fromUtf8(b);
     const QString mode = tag(x, QStringLiteral("mode"));
-    const QString label = QStringLiteral("Image parameters switch");
-    static const QHash<QString, QString> scenes = {
-        {QStringLiteral("normal"), QStringLiteral("Basic")}, {QStringLiteral("backlight"), QStringLiteral("Back light")},
-        {QStringLiteral("frontlight"), QStringLiteral("Front light")}, {QStringLiteral("lowIllumination"), QStringLiteral("Low Illumination")},
-        {QStringLiteral("custom1"), QStringLiteral("Custom1")}, {QStringLiteral("custom2"), QStringLiteral("Custom2")}};
-    static const QRegularExpression perRx(QStringLiteral("<Period>([\\s\\S]*?)</Period>"));
-    static const QRegularExpression rngRx(QStringLiteral("<TimeRange>([\\s\\S]*?)</TimeRange>"));
-
-    if (mode == QLatin1String("timingSwitch")) { // a PTZ: one schedule per preset
-        int used = 0;
-        auto it = perRx.globalMatch(x);
-        while (it.hasNext()) {
-            if (tag(it.next().captured(1), QStringLiteral("enabled")) == QLatin1String("true"))
-                ++used;
-        }
-        rows << row(label, used > 0 ? QStringLiteral("Timing switch, %1 period(s) in use").arg(used)
-                                    : QStringLiteral("Timing switch, no period in use"));
-        return;
-    }
-    if (mode == QLatin1String("disable")) {
-        rows << row(label, x.contains(QLatin1String("<linkScene>")) ? QStringLiteral("Not Switch (a schedule is stored but not used)")
-                                                                      : QStringLiteral("Not Switch"));
-        return;
-    }
-    if (mode != QLatin1String("month")) {
-        rows << row(label, mode);
-        return;
-    }
-
-    // Scheduled-Switch: one period per month, each a list of time ranges with a scene. "Now" is the camera's own clock.
-    rows << row(label, QStringLiteral("Scheduled-Switch"));
     int month = 0, nowMin = -1;
-    if (fetchDoc(cam, QStringLiteral("/ISAPI/System/time"), &b, nullptr)) {
-        const QString t = tag(QString::fromUtf8(b), QStringLiteral("localTime")); // 2026-11-12T19:01:31-09:00
-        month = t.mid(5, 2).toInt();
-        nowMin = minutesOf(t.mid(11, 5));
-    }
-    auto pit = perRx.globalMatch(x);
-    while (pit.hasNext()) {
-        const QString block = pit.next().captured(1);
-        if (tag(block, QStringLiteral("id")).toInt() != month)
-            continue;
-        QStringList spans;
-        QString now;
-        auto rit = rngRx.globalMatch(block);
-        while (rit.hasNext()) {
-            const QString r = rit.next().captured(1);
-            const int from = minutesOf(tag(r, QStringLiteral("beginTime"))), to = minutesOf(tag(r, QStringLiteral("endTime")));
-            const QString scene = scenes.value(tag(r, QStringLiteral("linkScene")), tag(r, QStringLiteral("linkScene")));
-            spans << QStringLiteral("%1-%2 %3").arg(tag(r, QStringLiteral("beginTime")).left(5), tag(r, QStringLiteral("endTime")).left(5), scene);
-            if (nowMin >= from && nowMin < to)
-                now = scene;
+    if (mode == QLatin1String("month") || mode == QLatin1String("timingSwitch")) {
+        if (fetchDoc(cam, QStringLiteral("/ISAPI/System/time"), &b, nullptr)) {
+            const QString t = tag(QString::fromUtf8(b), QStringLiteral("localTime")); // 2026-11-12T19:01:31-09:00
+            month = t.mid(5, 2).toInt();
+            nowMin = minutesOf(t.mid(11, 5));
         }
-        rows << row(QStringLiteral("Scene now"), now.isEmpty() ? QStringLiteral("none set for this time") : now)
-             << row(QStringLiteral("Scene schedule this month"), spans.isEmpty() ? QStringLiteral("none") : spans.join(QStringLiteral(", ")));
-        break;
     }
+    schedule = imageParameterSchedule(x, month, nowMin);
+    rows << row(QStringLiteral("Image parameters switch"), schedule.modeText);
+    if (schedule.showSceneNow)
+        rows << row(QStringLiteral("Scene now"), schedule.sceneNow);
+    if (schedule.showMonthLine)
+        rows << row(QStringLiteral("Scene schedule this month"), schedule.monthLine);
+    return schedule;
+}
+
+QVariantMap imageScheduleSection(const ImageParameterSchedule &schedule, const QString &lens, bool many)
+{
+    QVariantList items;
+    for (const ImageSceneSchedule &scene : schedule.scenes) {
+        items << QVariantMap{{QStringLiteral("label"), scene.label},
+                             {QStringLiteral("hours"), scene.hours},
+                             {QStringLiteral("color"), scene.color},
+                             {QStringLiteral("week"), scene.week},
+                             {QStringLiteral("year"), scene.year}};
+    }
+    QVariantMap s = section(sectionTitle(QStringLiteral("Image schedule"), lens, many), {});
+    s.insert(QStringLiteral("schedule"), items);
+    if (!schedule.monthName.isEmpty())
+        s.insert(QStringLiteral("monthName"), schedule.monthName);
+    // A nested list on the row does not expose a length the page can trust, so the chart is gated here.
+    s.insert(QStringLiteral("hasYear"), !schedule.year.isEmpty());
+    if (!schedule.year.isEmpty())
+        s.insert(QStringLiteral("year"), schedule.year);
+    return s;
 }
 
 // Video streams, overlays and the picture settings.
@@ -733,9 +715,11 @@ void videoSections(const Cam &cam, QVariantList &out)
             pick(QStringLiteral("Day/night filter"), QStringLiteral("IrcutFilterType"), im);
             pick(QStringLiteral("White balance"), QStringLiteral("WhiteBalanceStyle"), im);
             pick(QStringLiteral("Mains frequency"), QStringLiteral("powerLineFrequencyMode"), im);
-            imageSwitchRows(cam, rows, lens.local);
+            const ImageParameterSchedule schedule = imageSwitchRows(cam, rows, lens.local);
             if (!rows.isEmpty())
                 out << section(sectionTitle(QStringLiteral("Image"), lens.name, many), rows);
+            if (!schedule.scenes.isEmpty())
+                out << imageScheduleSection(schedule, lens.name, many);
         }
     }
 }
@@ -1224,6 +1208,14 @@ QString HikvisionCameraInfo::sectionsToText(const QVariantList &sections) const
             const QString state = r.value(QStringLiteral("state")).toString();
             const QString flag = state == QLatin1String("warning") ? QStringLiteral("  [WARNING]") : (state == QLatin1String("problem") ? QStringLiteral("  [PROBLEM]") : QString());
             lines << QStringLiteral("%1: %2%3").arg(r.value(QStringLiteral("label")).toString(), r.value(QStringLiteral("value")).toString(), flag);
+        }
+        for (const QVariant &item : s.value(QStringLiteral("schedule")).toList()) {
+            const QVariantMap m = item.toMap();
+            lines << QStringLiteral("%1: %2").arg(m.value(QStringLiteral("label")).toString(), m.value(QStringLiteral("hours")).toString());
+            for (const QVariant &month : m.value(QStringLiteral("year")).toList()) {
+                const QVariantMap my = month.toMap();
+                lines << QStringLiteral("  %1 %2").arg(my.value(QStringLiteral("name")).toString(), my.value(QStringLiteral("hours")).toString());
+            }
         }
         lines << QString();
     }
