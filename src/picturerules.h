@@ -15,6 +15,7 @@
 // One saved row: when `from` reports a ticked kind, each camera in `to` takes one picture,
 // each camera in `audio` plays its warning sound, and each camera in `flash` flashes its light.
 // The three lists are separate. Keys are "address#channel".
+// A kind may name a zone, "Line crossing zone 2". The kind alone means every zone.
 struct PictureRule {
     QString from;
     QStringList to;
@@ -175,16 +176,69 @@ inline QVector<PictureRule> parsePictureRules(const QString &json)
     return out;
 }
 
+// "Line crossing zone 2". Zone 0 is not a zone.
+inline QString pictureRuleZoneKind(const QString &kind, int zone)
+{
+    if (kind.isEmpty() || zone <= 0)
+        return QString();
+    return kind + QStringLiteral(" zone ") + QString::number(zone);
+}
+
+// The zone number in a detection "where" string, or 0 when the report names none.
+inline int pictureRuleZoneNumber(const QString &where)
+{
+    const QStringList tok = where.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+    for (int i = 0; i + 1 < tok.size(); ++i) {
+        if (tok.at(i) != QLatin1String("zone"))
+            continue;
+        bool ok = false;
+        const int zone = tok.at(i + 1).toInt(&ok);
+        if (ok && zone > 0)
+            return zone;
+    }
+    return 0;
+}
+
+// True when the saved list names at least one zone of this kind.
+inline bool pictureRuleHasZoneTick(const QStringList &kinds, const QString &kind)
+{
+    if (kind.isEmpty())
+        return false;
+    const QString prefix = kind + QStringLiteral(" zone ");
+    for (const QString &saved : kinds) {
+        if (!saved.startsWith(prefix))
+            continue;
+        bool ok = false;
+        if (saved.mid(prefix.size()).toInt(&ok) > 0 && ok)
+            return true;
+    }
+    return false;
+}
+
+// A ticked zone asks only for that zone, even when the kind itself is also ticked.
+// The kind alone, with no zone ticked, matches every zone.
+inline bool pictureRuleKindMatches(const QStringList &kinds, const QString &kind, int zone)
+{
+    if (kind.isEmpty())
+        return false;
+    if (pictureRuleHasZoneTick(kinds, kind)) {
+        const QString zoned = pictureRuleZoneKind(kind, zone);
+        return !zoned.isEmpty() && kinds.contains(zoned);
+    }
+    return kinds.contains(kind);
+}
+
 // Cameras named by one of the three lists. A snapshot skips the camera that reported the event.
 // The sound and the light do not. Two rows that name the same camera count once.
+// zone 0 matches a kind that names no zone. A larger zone also matches "Kind zone N".
 inline QStringList pictureRuleCameras(const QVector<PictureRule> &rules, const QString &fromKey, const QString &kind,
-                                     const QStringList PictureRule::*field, bool skipSelf)
+                                     const QStringList PictureRule::*field, bool skipSelf, int zone = 0)
 {
     QStringList out;
     if (fromKey.isEmpty() || kind.isEmpty())
         return out;
     for (const PictureRule &r : rules) {
-        if (r.from != fromKey || !r.kinds.contains(kind))
+        if (r.from != fromKey || !pictureRuleKindMatches(r.kinds, kind, zone))
             continue;
         for (const QString &key : r.*field) {
             if (key.isEmpty() || (skipSelf && key == r.from))
@@ -197,14 +251,55 @@ inline QStringList pictureRuleCameras(const QVector<PictureRule> &rules, const Q
 }
 
 // The cameras to ask for a picture.
-inline QStringList pictureRuleTargets(const QVector<PictureRule> &rules, const QString &fromKey, const QString &kind)
+inline QStringList pictureRuleTargets(const QVector<PictureRule> &rules, const QString &fromKey, const QString &kind,
+                                      int zone = 0)
 {
-    return pictureRuleCameras(rules, fromKey, kind, &PictureRule::to, true);
+    return pictureRuleCameras(rules, fromKey, kind, &PictureRule::to, true, zone);
 }
 
-inline QStringList pictureRuleAudio(const QVector<PictureRule> &rules, const QString &fromKey, const QString &kind)
+inline QStringList pictureRuleAudio(const QVector<PictureRule> &rules, const QString &fromKey, const QString &kind,
+                                    int zone = 0)
 {
-    return pictureRuleCameras(rules, fromKey, kind, &PictureRule::audio, false);
+    return pictureRuleCameras(rules, fromKey, kind, &PictureRule::audio, false, zone);
+}
+
+inline QStringList pictureRuleFlash(const QVector<PictureRule> &rules, const QString &fromKey, const QString &kind,
+                                    int zone = 0)
+{
+    return pictureRuleCameras(rules, fromKey, kind, &PictureRule::flash, false, zone);
+}
+
+// The quiet-gap name for a warning sound or a flashing light. The kind alone, when a tick names
+// no zone. The zone name when only a zone tick matched, so zone 1 does not use up zone 2's gap.
+// A snapshot does not use this. pictureRulePictureGates gives that camera one ask for the whole row.
+inline QString pictureRuleQuietKind(const QVector<PictureRule> &rules, const QString &fromKey, const QString &kind,
+                                    int zone, const QString &target, const QStringList PictureRule::*field, bool skipSelf)
+{
+    bool plain = false;
+    bool zoned = false;
+    const QString zoneKind = pictureRuleZoneKind(kind, zone);
+    for (const PictureRule &r : rules) {
+        if (r.from != fromKey)
+            continue;
+        bool names = false;
+        for (const QString &key : r.*field) {
+            if (key.isEmpty() || (skipSelf && key == r.from) || key != target)
+                continue;
+            names = true;
+            break;
+        }
+        if (!names)
+            continue;
+        if (pictureRuleHasZoneTick(r.kinds, kind)) {
+            if (!zoneKind.isEmpty() && r.kinds.contains(zoneKind))
+                zoned = true;
+        } else if (r.kinds.contains(kind)) {
+            plain = true;
+        }
+    }
+    if (plain || !zoned)
+        return kind;
+    return zoneKind;
 }
 
 inline QStringList pictureRuleFlash(const QVector<PictureRule> &rules, const QString &fromKey, const QString &kind)

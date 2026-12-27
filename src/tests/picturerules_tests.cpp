@@ -45,6 +45,54 @@ TEST(PictureRules, FiresForTheTickedKindAndCamera)
     EXPECT_TRUE(pictureRuleTargets(rules, QStringLiteral("192.0.0.99#4"), QStringLiteral("Line crossing")).isEmpty());
 }
 
+TEST(PictureRules, AZoneTickMatchesOnlyThatZone)
+{
+    const QString json = QStringLiteral(
+        "[{\"from\":\"192.0.0.99#15\",\"to\":[\"192.168.20.90#1\"],"
+        "\"kinds\":[\"Region entrance zone 1\",\"Line crossing zone 2\"]}]");
+    const QVector<PictureRule> rules = parsePictureRules(json);
+    ASSERT_EQ(rules.size(), 1);
+    EXPECT_EQ(pictureRuleTargets(rules, QStringLiteral("192.0.0.99#15"), QStringLiteral("Region entrance"), 1),
+              QStringList({QStringLiteral("192.168.20.90#1")}));
+    EXPECT_TRUE(pictureRuleTargets(rules, QStringLiteral("192.0.0.99#15"), QStringLiteral("Region entrance"), 3).isEmpty());
+    EXPECT_TRUE(pictureRuleTargets(rules, QStringLiteral("192.0.0.99#15"), QStringLiteral("Region entrance")).isEmpty());
+    EXPECT_EQ(pictureRuleTargets(rules, QStringLiteral("192.0.0.99#15"), QStringLiteral("Line crossing"), 2),
+              QStringList({QStringLiteral("192.168.20.90#1")}));
+    EXPECT_TRUE(pictureRuleTargets(rules, QStringLiteral("192.0.0.99#15"), QStringLiteral("Line crossing"), 1).isEmpty());
+    EXPECT_EQ(pictureRuleZoneNumber(QStringLiteral("box 0.1/0.2/0.3/0.4 zone 2 poly 0.1/0.2")), 2);
+    EXPECT_EQ(pictureRuleZoneNumber(QStringLiteral("box 0.1/0.2/0.3/0.4")), 0);
+    EXPECT_EQ(pictureRuleQuietKind(rules, QStringLiteral("192.0.0.99#15"), QStringLiteral("Line crossing"), 2,
+                                   QStringLiteral("192.168.20.90#1"), &PictureRule::to, true),
+              QStringLiteral("Line crossing zone 2"));
+}
+
+TEST(PictureRules, ZoneTicksNarrowTheEvent)
+{
+    const QString json = QStringLiteral(
+        "[{\"from\":\"192.0.0.99#15\",\"to\":[\"192.168.20.90#1\"],"
+        "\"kinds\":[\"Region entrance\",\"Region entrance zone 1\"]}]");
+    const QVector<PictureRule> rules = parsePictureRules(json);
+    EXPECT_EQ(pictureRuleTargets(rules, QStringLiteral("192.0.0.99#15"), QStringLiteral("Region entrance"), 1),
+              QStringList({QStringLiteral("192.168.20.90#1")}));
+    EXPECT_TRUE(pictureRuleTargets(rules, QStringLiteral("192.0.0.99#15"), QStringLiteral("Region entrance"), 2).isEmpty());
+    EXPECT_EQ(pictureRuleQuietKind(rules, QStringLiteral("192.0.0.99#15"), QStringLiteral("Region entrance"), 1,
+                                   QStringLiteral("192.168.20.90#1"), &PictureRule::to, true),
+              QStringLiteral("Region entrance zone 1"));
+}
+
+TEST(PictureRules, AKindWithNoZoneStillMatchesEveryZone)
+{
+    const QString json = QStringLiteral(
+        "[{\"from\":\"192.0.0.99#15\",\"to\":[\"192.168.20.90#1\"],\"kinds\":[\"Region entrance\"]}]");
+    const QVector<PictureRule> rules = parsePictureRules(json);
+    EXPECT_EQ(pictureRuleTargets(rules, QStringLiteral("192.0.0.99#15"), QStringLiteral("Region entrance"), 1),
+              QStringList({QStringLiteral("192.168.20.90#1")}));
+    EXPECT_EQ(pictureRuleTargets(rules, QStringLiteral("192.0.0.99#15"), QStringLiteral("Region entrance"), 4),
+              QStringList({QStringLiteral("192.168.20.90#1")}));
+    EXPECT_EQ(pictureRuleQuietKind(rules, QStringLiteral("192.0.0.99#15"), QStringLiteral("Region entrance"), 3,
+                                   QStringLiteral("192.168.20.90#1"), &PictureRule::to, true),
+              QStringLiteral("Region entrance"));
+}
 TEST(PictureRules, DoesNotAskTheSameCameraTwiceOrItself)
 {
     const QString json = QStringLiteral(

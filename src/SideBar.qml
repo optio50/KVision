@@ -3627,12 +3627,44 @@ FocusScope {
                                     return { keys: keys, labels: labels };
                                 }
 
+                                readonly property var zoneKinds: [
+                                    "Line crossing", "Intrusion", "Region entrance", "Region exit"
+                                ]
+
+                                function zoneKey(kind, zone) {
+                                    return kind + " zone " + zone;
+                                }
+
+                                function zonesOf(kinds, kind) {
+                                    var found = [];
+                                    if (!kinds)
+                                        return found;
+                                    for (var z = 1; z <= 4; ++z) {
+                                        if (kinds.indexOf(pictureRulesCol.zoneKey(kind, z)) >= 0)
+                                            found.push(z);
+                                    }
+                                    return found;
+                                }
+
+                                function eventOn(kinds, key) {
+                                    if (!kinds)
+                                        return false;
+                                    if (kinds.indexOf(key) >= 0)
+                                        return true;
+                                    return pictureRulesCol.zonesOf(kinds, key).length > 0;
+                                }
+
                                 function kindText(kinds) {
                                     if (!kinds || kinds.length === 0)
                                         return qsTr("Choose events");
                                     var labels = [];
                                     for (var i = 0; i < pictureRulesCol.kindChoices.length; ++i) {
-                                        if (kinds.indexOf(pictureRulesCol.kindChoices[i].key) >= 0)
+                                        var key = pictureRulesCol.kindChoices[i].key;
+                                        var zones = pictureRulesCol.zoneKinds.indexOf(key) >= 0
+                                                ? pictureRulesCol.zonesOf(kinds, key) : [];
+                                        if (zones.length > 0)
+                                            labels.push(pictureRulesCol.kindChoices[i].label + " " + zones.join(", "));
+                                        else if (kinds.indexOf(key) >= 0)
                                             labels.push(pictureRulesCol.kindChoices[i].label);
                                     }
                                     if (labels.length === 0)
@@ -3801,6 +3833,50 @@ FocusScope {
                                     pictureRulesCol.save();
                                 }
 
+                                function withoutEvent(kinds, kind) {
+                                    var next = [];
+                                    var prefix = kind + " zone ";
+                                    for (var i = 0; i < kinds.length; ++i) {
+                                        if (kinds[i] === kind || String(kinds[i]).indexOf(prefix) === 0)
+                                            continue;
+                                        next.push(kinds[i]);
+                                    }
+                                    return next;
+                                }
+
+                                function setEvent(ruleIndex, kind, on) {
+                                    var row = pictureRulesCol.rules[ruleIndex];
+                                    if (!row || !kind)
+                                        return;
+                                    var kinds = pictureRulesCol.withoutEvent(row.kinds || [], kind);
+                                    if (on)
+                                        kinds.push(kind);
+                                    row.kinds = kinds;
+                                    pictureRulesCol.kindStamp = pictureRulesCol.kindStamp + 1;
+                                    pictureRulesCol.save();
+                                }
+
+                                function setZone(ruleIndex, kind, zone, on) {
+                                    var row = pictureRulesCol.rules[ruleIndex];
+                                    if (!row || !kind || zone < 1)
+                                        return;
+                                    var kinds = (row.kinds || []).slice();
+                                    var key = pictureRulesCol.zoneKey(kind, zone);
+                                    var plain = kinds.indexOf(kind);
+                                    if (plain >= 0)
+                                        kinds.splice(plain, 1);
+                                    var at = kinds.indexOf(key);
+                                    if (on && at < 0)
+                                        kinds.push(key);
+                                    if (!on && at >= 0)
+                                        kinds.splice(at, 1);
+                                    if (pictureRulesCol.zonesOf(kinds, kind).length === 0)
+                                        kinds.push(kind);
+                                    row.kinds = kinds;
+                                    pictureRulesCol.kindStamp = pictureRulesCol.kindStamp + 1;
+                                    pictureRulesCol.save();
+                                }
+
                                 function addRule() {
                                     var cams = pictureRulesCol.cameras();
                                     var rows = pictureRulesCol.rules.slice();
@@ -3830,7 +3906,7 @@ FocusScope {
                                 }
 
                                 SelectableLabel {
-                                    text: qsTr("When a camera reports an event you tick, each camera you choose takes one picture, plays its warning sound, or flashes its light. Open a picture from that event's line in Detection events. The caption names the camera that took it. One picture per visit. No rows means nothing is asked. The background logger uses these same rows while KVision is closed. Smart motion names a person, vehicle, or animal. Plain motion does not, and it asks the other camera even when plain motion is not written to the detection log.")
+                                    text: qsTr("When a camera reports an event you tick, each camera you choose takes one picture, plays its warning sound, or flashes its light. Open a picture from that event's line in Detection events. The caption names the camera that took it. One picture per visit. No rows means nothing is asked. The background logger uses these same rows while KVision is closed. Smart motion names a person, vehicle, or animal. Plain motion does not, and it asks the other camera even when plain motion is not written to the detection log. Line crossing, intrusion, region entrance, and region exit have four boxes beside the name, for zones 1 to 4. A ticked box asks only for that zone. No box ticked still means every zone.")
                                     textColor: "#6f7f8c"
                                     font.pixelSize: 10
                                     wrapMode: TextEdit.Wrap
@@ -3885,7 +3961,7 @@ FocusScope {
                                                     padding: 8
                                                     modal: true
                                                     focus: true
-                                                    width: 220
+                                                    width: 360
                                                     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
                                                     function place() {
                                                         var overlay = Overlay.overlay
@@ -3924,15 +4000,50 @@ FocusScope {
                                                             spacing: 2
                                                             Repeater {
                                                                 model: pictureRulesCol.kindChoices
-                                                                CheckBox {
+                                                                Row {
                                                                     width: kindColumn.width
-                                                                    text: modelData.label
-                                                                    checked: {
-                                                                        var kinds = pictureRulesCol.kindStamp >= 0 && pictureRulesCol.rules[ruleIndex] && pictureRulesCol.rules[ruleIndex].kinds
-                                                                                ? pictureRulesCol.rules[ruleIndex].kinds : []
-                                                                        return kinds.indexOf(modelData.key) >= 0
+                                                                    spacing: 2
+                                                                    property string eventKey: modelData.key
+                                                                    CheckBox {
+                                                                        // One name width, so zone 1 through 4 start on the same line down the list.
+                                                                        width: pictureRulesCol.zoneKinds.indexOf(eventKey) >= 0 ? 176 : implicitWidth
+                                                                        text: modelData.label
+                                                                        checked: {
+                                                                            var kinds = pictureRulesCol.kindStamp >= 0 && pictureRulesCol.rules[ruleIndex] && pictureRulesCol.rules[ruleIndex].kinds
+                                                                                    ? pictureRulesCol.rules[ruleIndex].kinds : []
+                                                                            return pictureRulesCol.eventOn(kinds, eventKey)
+                                                                        }
+                                                                        onClicked: {
+                                                                            if (pictureRulesCol.zoneKinds.indexOf(eventKey) >= 0)
+                                                                                pictureRulesCol.setEvent(ruleIndex, eventKey, checked)
+                                                                            else
+                                                                                pictureRulesCol.setKind(ruleIndex, eventKey, checked)
+                                                                        }
                                                                     }
-                                                                    onClicked: pictureRulesCol.setKind(ruleIndex, modelData.key, checked)
+                                                                    Row {
+                                                                        visible: pictureRulesCol.zoneKinds.indexOf(eventKey) >= 0
+                                                                        anchors.verticalCenter: parent.verticalCenter
+                                                                        spacing: 0
+                                                                        Repeater {
+                                                                            model: 4
+                                                                            CheckBox {
+                                                                                readonly property int zone: index + 1
+                                                                                width: 40
+                                                                                text: String(zone)
+                                                                                padding: 1
+                                                                                leftPadding: 3
+                                                                                rightPadding: 3
+                                                                                spacing: 2
+                                                                                font.pixelSize: 11
+                                                                                checked: {
+                                                                                    var kinds = pictureRulesCol.kindStamp >= 0 && pictureRulesCol.rules[ruleIndex] && pictureRulesCol.rules[ruleIndex].kinds
+                                                                                            ? pictureRulesCol.rules[ruleIndex].kinds : []
+                                                                                    return kinds.indexOf(pictureRulesCol.zoneKey(eventKey, zone)) >= 0
+                                                                                }
+                                                                                onClicked: pictureRulesCol.setZone(ruleIndex, eventKey, zone, checked)
+                                                                            }
+                                                                        }
+                                                                    }
                                                                 }
                                                             }
                                                         }

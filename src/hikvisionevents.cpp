@@ -1995,7 +1995,7 @@ bool HikvisionEvents::beginOtherHold(Conn *c, const QString &target, const QStri
     }
     if (hold.pictureAddress.isEmpty())
         return false;
-    maybeAskPicture(c, ruleKind.isEmpty() ? kind : ruleKind, cameraTime, eventChannel);
+    maybeAskPicture(c, ruleKind.isEmpty() ? kind : ruleKind, cameraTime, eventChannel, pictureRuleZoneNumber(where));
     bool closed = false;
     {
         QMutexLocker lock(&m_otherMu);
@@ -2137,7 +2137,7 @@ void HikvisionEvents::logDetection(const Conn *c, const QString &target, const Q
     if (hold.stale)
         return;
     writeHold(hold);
-    maybeAskPicture(c, ruleKind.isEmpty() ? kind : ruleKind, cameraTime, eventChannel);
+    maybeAskPicture(c, ruleKind.isEmpty() ? kind : ruleKind, cameraTime, eventChannel, pictureRuleZoneNumber(where));
 }
 
 void HikvisionEvents::logOtherEvent(const Conn *c, const QString &type, const QString &state, const QString &cameraTime,
@@ -2477,14 +2477,15 @@ QString HikvisionEvents::eventPictureKey(const Conn *c, int eventChannel) const
     return pictureEventKey(c->recIp, c->ip, c->recorderMode, eventChannel, c->recChannel, lensNvr);
 }
 
-void HikvisionEvents::maybeAskPicture(const Conn *c, const QString &kind, const QString &cameraTime, int eventChannel)
+void HikvisionEvents::maybeAskPicture(const Conn *c, const QString &kind, const QString &cameraTime, int eventChannel,
+                                      int zone)
 {
     if (!c || m_wPictureRules.isEmpty() || reportIsLate(cameraTime))
         return;
     const QString from = eventPictureKey(c, eventChannel);
-    const QStringList targets = pictureRuleTargets(m_wPictureRules, from, kind);
-    const QStringList audioKeys = pictureRuleAudio(m_wPictureRules, from, kind);
-    const QStringList flashKeys = pictureRuleFlash(m_wPictureRules, from, kind);
+    const QStringList targets = pictureRuleTargets(m_wPictureRules, from, kind, zone);
+    const QStringList audioKeys = pictureRuleAudio(m_wPictureRules, from, kind, zone);
+    const QStringList flashKeys = pictureRuleFlash(m_wPictureRules, from, kind, zone);
     // A row can ask for a picture, a sound, a light, or any mix. A light with no snapshot still has to run.
     if (targets.isEmpty() && audioKeys.isEmpty() && flashKeys.isEmpty())
         return;
@@ -2527,9 +2528,11 @@ void HikvisionEvents::maybeAskPicture(const Conn *c, const QString &kind, const 
         QMutexLocker lock(&m_mu);
         conns = pictureConns();
     }
-    const auto fireAlarm = [this, &conns, from, kind, nowMs](const QStringList &keys, bool audio) {
+    const auto fireAlarm = [this, &conns, from, kind, zone, nowMs](const QStringList &keys, bool audio) {
         for (const QString &key : keys) {
-            const QString gate = from + QLatin1Char('|') + kind + QLatin1Char('|')
+            const QString listed = pictureRuleQuietKind(m_wPictureRules, from, kind, zone, key,
+                                                        audio ? &PictureRule::audio : &PictureRule::flash, false);
+            const QString gate = from + QLatin1Char('|') + listed + QLatin1Char('|')
                     + (audio ? QStringLiteral("audio") : QStringLiteral("flash")) + QLatin1Char('|') + key;
             if (!pictureAskDue(m_askedAt.value(gate, 0), nowMs, kMotionQuietMs))
                 continue;

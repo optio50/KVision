@@ -360,7 +360,8 @@ private:
     void savePicture(const QString &address, int lens, const QString &kind, qint64 secs, const QByteArray &jpeg);
     void takeSnapshot(const QString &ip, int cameraChannel, qint64 secs, const QString &kind = QString());
     // After a detection line is written. A matching rule asks the other camera once per visit.
-    void maybeAskPicture(const Conn *c, const QString &kind, const QString &cameraTime, int eventChannel);
+    // zone is the report's zone, or 0 when it names none. A tick with no zone still matches.
+    void maybeAskPicture(const Conn *c, const QString &kind, const QString &cameraTime, int eventChannel, int zone = 0);
     QString eventPictureKey(const Conn *c, int eventChannel) const;
     void enqueueAsked(const QString &targetKey, qint64 secs, const QString &sourceKey, const QString &sourceKind);
     // The camera's own warning sound, or its flashing light. The light is the right-click command. One try.
