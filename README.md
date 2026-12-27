@@ -14,6 +14,34 @@
   <a href="https://paypal.me/optio50"><img src="images/donate.svg" width="300" alt="Support KVision: donate with PayPal"></a>
 </p>
 
+## Screenshots
+
+| Twenty cameras | Large camera and five small |
+| :---: | :---: |
+| <a href="images/screenshot_wall.png"><img src="images/screenshot_wall.png" width="350" alt="Twenty cameras"/></a> | <a href="images/screenshot_large.png"><img src="images/screenshot_large.png" width="350" alt="Large camera and five small"/></a> |
+
+| Camera menu | Cycle |
+| :---: | :---: |
+| <a href="images/screenshot_menu.png"><img src="images/screenshot_menu.png" width="350" alt="Camera menu"/></a> | <a href="images/screenshot_cycle.png"><img src="images/screenshot_cycle.png" width="350" alt="Cycle"/></a> |
+
+| One camera | Presets |
+| :---: | :---: |
+| <a href="images/screenshot_one.png"><img src="images/screenshot_one.png" width="350" alt="One camera"/></a> | <a href="images/screenshot_presets.png"><img src="images/screenshot_presets.png" width="350" alt="Presets"/></a> |
+
+| Recorders | Detection |
+| :---: | :---: |
+| <a href="images/screenshot_recorders.png"><img src="images/screenshot_recorders.png" width="350" alt="Recorders"/></a> | <a href="images/screenshot_detection.png"><img src="images/screenshot_detection.png" width="350" alt="Detection"/></a> |
+
+| Camera tools | Archive |
+| :---: | :---: |
+| <a href="images/screenshot_tools.png"><img src="images/screenshot_tools.png" width="350" alt="Camera tools"/></a> | <a href="images/screenshot_archive.png"><img src="images/screenshot_archive.png" width="350" alt="Archive"/></a> |
+
+| Smart search |
+| :---: |
+| <a href="images/screenshot_smart.png"><img src="images/screenshot_smart.png" width="350" alt="Smart search"/></a> |
+
+These screenshots are of this version. The camera pictures are fictional, and the controls, menus, and settings are the current interface.
+
 This repository is a personal fork of the upstream KVision/cctv-viewer project. It keeps the original application and adds the fixes and features I use on my own system, shared in case they are useful to others.
 
 KVision is an independent, Linux-only fork. It starts from [Arkanista/KVision](https://github.com/Arkanista/KVision) release 2.7.5 and no longer tracks upstream. See [What this fork adds](#what-this-fork-adds-to-upstream-kvision) for the short list, and `CHANGELOG.md` for the full history.
@@ -109,34 +137,6 @@ Starting point: [Arkanista/KVision](https://github.com/Arkanista/KVision) releas
 - Builds on Debian 10 (GCC 9, Qt 5.11).
 
 **Removed from upstream:** Windows support (Linux only), the Debian, Arch and Snap packaging recipes, and every translation except English.
-
-## Screenshots
-
-| Twenty cameras | Large camera and five small |
-| :---: | :---: |
-| <a href="images/screenshot_wall.png"><img src="images/screenshot_wall.png" width="350" alt="Twenty cameras"/></a> | <a href="images/screenshot_large.png"><img src="images/screenshot_large.png" width="350" alt="Large camera and five small"/></a> |
-
-| Camera menu | Cycle |
-| :---: | :---: |
-| <a href="images/screenshot_menu.png"><img src="images/screenshot_menu.png" width="350" alt="Camera menu"/></a> | <a href="images/screenshot_cycle.png"><img src="images/screenshot_cycle.png" width="350" alt="Cycle"/></a> |
-
-| One camera | Presets |
-| :---: | :---: |
-| <a href="images/screenshot_one.png"><img src="images/screenshot_one.png" width="350" alt="One camera"/></a> | <a href="images/screenshot_presets.png"><img src="images/screenshot_presets.png" width="350" alt="Presets"/></a> |
-
-| Recorders | Detection |
-| :---: | :---: |
-| <a href="images/screenshot_recorders.png"><img src="images/screenshot_recorders.png" width="350" alt="Recorders"/></a> | <a href="images/screenshot_detection.png"><img src="images/screenshot_detection.png" width="350" alt="Detection"/></a> |
-
-| Camera tools | Archive |
-| :---: | :---: |
-| <a href="images/screenshot_tools.png"><img src="images/screenshot_tools.png" width="350" alt="Camera tools"/></a> | <a href="images/screenshot_archive.png"><img src="images/screenshot_archive.png" width="350" alt="Archive"/></a> |
-
-| Smart search |
-| :---: |
-| <a href="images/screenshot_smart.png"><img src="images/screenshot_smart.png" width="350" alt="Smart search"/></a> |
-
-These screenshots are of this version. The camera pictures are fictional, and the controls, menus, and settings are the current interface.
 
 ## Build and run
 
