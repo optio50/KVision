@@ -209,6 +209,8 @@ Window {
     // One camera opened from the live view: size the window to that picture and keep the
     // timeline buttons on the screen. pictureWidth/Height are the live frame when we have it.
     property bool sizeToPicture: false
+    // A panoramic recording is maximized. Settle must not resize that window back down.
+    property bool keepMaximized: false
     // Toolbar archive: no camera yet. Use most of the screen, and at least the timeline buttons.
     property bool sizeToControls: false
     property int pictureWidth: 0
@@ -301,9 +303,20 @@ Window {
 
     // Picture area matches the camera, as large as the screen allows, and at least as wide as the playback buttons.
     // The timeline is drawn over the bottom of the picture, so it is not added to the window height.
+    // A panoramic stitch is a short wide picture. Matching the window to that height leaves a thin strip,
+    // so that recording opens maximized, with the title bar and the border. 16:9 is about 1.8, and 32:9 is about 3.6.
     function fitWindowToPicture(frameW, frameH) {
         if (!(frameW > 0) || !(frameH > 0))
             return;
+        if (frameW / frameH >= 2.4) {
+            if (!keepMaximized && playbackWindow.visibility !== Window.Maximized && playbackWindow.visibility !== Window.FullScreen) {
+                keepMaximized = true;
+                fitWindowToControls();
+                // show() from the loader runs after this function. Maximize on the next turn so that show() does not undo it.
+                Qt.callLater(function() { playbackWindow.showMaximized(); });
+            }
+            return;
+        }
         var area = screenWorkArea();
         if (!(area.width > 100) || !(area.height > 100))
             return;
@@ -343,6 +356,13 @@ Window {
 
     // Second pass: the button row now has a real width, and the frame has been placed.
     function settleFit() {
+        if (keepMaximized || playbackWindow.visibility === Window.FullScreen || playbackWindow.visibility === Window.Maximized) {
+            applyingFit = false;
+            acceptUserSize = true;
+            if (keepMaximized && playbackWindow.visibility !== Window.FullScreen)
+                playbackWindow.showMaximized();
+            return;
+        }
         if (userAdjustedSize || (!sizeToPicture && !sizeToControls)) {
             applyingFit = false;
             acceptUserSize = true;
