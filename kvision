@@ -14,6 +14,27 @@ if ! cd . >/dev/null 2>&1; then
     cd -- "$root" 2>/dev/null || cd -- "${HOME:-/}" 2>/dev/null || cd / 2>/dev/null || true
 fi
 
+# One picture tool is removed by the installer. The window does not open.
+remove=
+help=0
+for arg in "$@"; do
+    case "$arg" in
+        -h|--help|--help-all)
+            help=1
+            ;;
+        --remove-upscayl|--remove-picture|--remove-other)
+            if [ -n "$remove" ]; then
+                echo "Use one remove command at a time." >&2
+                exit 2
+            fi
+            remove=$arg
+            ;;
+    esac
+done
+if [ "$help" -eq 0 ] && [ -n "$remove" ]; then
+    exec "$root/install.sh" "$remove"
+fi
+
 if [ ! -x "$binary" ]; then
     echo "Building KVision for first run..."
     cmake -S "$root" -B "$root/build" -DCMAKE_BUILD_TYPE=Release

@@ -14,6 +14,8 @@
 #include <QApplication>
 #include <QWidget>
 #include <QDebug>
+#include <cstdio>
+#include <unistd.h>
 #include "context.h"
 #include "recordersecrets.h"
 #include "settingsseal.h"
@@ -55,6 +57,9 @@ void Context::init()
     QCommandLineOption firstRunOption("first-run", "Force first-run assistant to launch.");
     QCommandLineOption simulateErrorOption("simulate-error", "Simulate an error for testing purposes.");
     QCommandLineOption mockNewVersionOption("mock-new-version", "Simulate a new version for testing purposes.");
+    QCommandLineOption removeUpscaylOption("remove-upscayl", "Remove Upscayl.");
+    QCommandLineOption removePictureOption("remove-picture", "Remove natural language picture search.");
+    QCommandLineOption removeOtherOption("remove-other", "Remove the Other picture detector.");
 
     parseCommandLineOptions({configOption,
                              presetOption,
@@ -65,7 +70,35 @@ void Context::init()
                              verboseOption,
                              firstRunOption,
                              simulateErrorOption,
-                             mockNewVersionOption});
+                             mockNewVersionOption,
+                             removeUpscaylOption,
+                             removePictureOption,
+                             removeOtherOption});
+
+    const bool removeUpscayl = m_commandLineParser.isSet(removeUpscaylOption);
+    const bool removePicture = m_commandLineParser.isSet(removePictureOption);
+    const bool removeOther = m_commandLineParser.isSet(removeOtherOption);
+    const int removeCount = int(removeUpscayl) + int(removePicture) + int(removeOther);
+    if (removeCount > 1) {
+        fprintf(stderr, "Use one remove command at a time.\n");
+        fflush(stderr);
+        _exit(2);
+    }
+    if (removeCount == 1) {
+        const char *flag = removeUpscayl ? "--remove-upscayl"
+            : (removePicture ? "--remove-picture" : "--remove-other");
+        const QString script = QDir(QCoreApplication::applicationDirPath()).absoluteFilePath(QStringLiteral("../install.sh"));
+        const QByteArray path = QFile::encodeName(script);
+        if (!QFileInfo(script).isExecutable()) {
+            fprintf(stderr, "The installer was not found.\n");
+            fflush(stderr);
+            _exit(1);
+        }
+        execl(path.constData(), path.constData(), flag, static_cast<char *>(nullptr));
+        fprintf(stderr, "The installer could not be started.\n");
+        fflush(stderr);
+        _exit(1);
+    }
 
     m_isAuxiliary = m_commandLineParser.isSet(auxiliaryOption);
     m_enableLogs = m_commandLineParser.isSet(verboseOption);
@@ -182,7 +215,6 @@ void Context::init()
 
 void Context::parseCommandLineOptions(const QList<QCommandLineOption> &options)
 {
-    m_commandLineParser.setApplicationDescription(tr("LNG_00476"));
     m_commandLineParser.addHelpOption();
     m_commandLineParser.addVersionOption();
 

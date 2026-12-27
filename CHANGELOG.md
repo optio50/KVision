@@ -5,6 +5,7 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Added
+* **kvision removes one picture tool.** `--remove-upscayl`, `--remove-picture`, and `--remove-other` run the installer for that tool and do not open the window. `kvision --help` lists each one on its own line.
 * **Removing a recorder asks once.** The trash can still asks if you are sure. Accepting that removes the recorder. The second warning is gone.
 * **A missing picture search names AI search.** The Picture tools row and the installer say AI search stays off until natural language picture search is installed. Smart search stays available.
 * **The KVision update keeps one build line.** The percentage on that line climbs as the build moves forward. A carriage return rewrites the line being written. A note, a warning, and the finish line stay.
