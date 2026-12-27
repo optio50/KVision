@@ -68,6 +68,9 @@ Window {
         onTriggered: playbackWindow.settleFit()
     }
     readonly property bool isBottomPanelShowed: !playbackWindow.hideTimelineOption || bottomHoverArea.containsMouse || bottomPanelMouseArea.containsMouse || bottomKeepVisibleTimer.running
+    // One camera's recording bar, and the colored mark drawn on it. A little taller than the old 8 by 6.
+    readonly property int timelineBarPitch: 12
+    readonly property int timelineBarHeight: 10
     property int fullScreenPlayerIndex: -1
 
     onGridLayoutColumnsChanged: fullScreenPlayerIndex = -1
@@ -302,7 +305,7 @@ Window {
     }
 
     // Picture area matches the camera, as large as the screen allows, and at least as wide as the playback buttons.
-    // The timeline is drawn over the bottom of the picture, so it is not added to the window height.
+    // The timeline sits under the picture. The picture fits in the space above it, so the timeline is not added to the window height.
     // A panoramic stitch is a short wide picture. Matching the window to that height leaves a thin strip,
     // so that recording opens maximized, with the title bar and the border. 16:9 is about 1.8, and 32:9 is about 3.6.
     function fitWindowToPicture(frameW, frameH) {
@@ -2639,6 +2642,7 @@ Window {
                 anchors.left: parent.left
                 anchors.right: parent.right
                 anchors.bottom: parent.bottom
+                anchors.bottomMargin: Math.max(0, rightArea.height - bottomPanel.y)
                 color: "black"
                 
                 Item {
@@ -2697,7 +2701,8 @@ Window {
                                 property real zoomWidth: 1.0
                                 property real zoomHeight: 1.0
                                 property bool fullScreen: index === fullScreenPlayerIndex && modelData !== null
-                                readonly property real bottomOverlap: (fullScreen || (Math.floor(index / gridLayoutColumns) === gridLayoutRows - 1)) ? Math.max(0, rightArea.height - bottomPanel.y) : 0
+                                // The picture ends at the timeline, so the controls sit on the picture.
+                                readonly property real bottomOverlap: 0
 
                                 onIsOneToOneChanged: {
                                     if (isOneToOne) {
@@ -3814,7 +3819,19 @@ Window {
                 anchors.left: parent.left
                 anchors.right: parent.right
                 y: isBottomPanelShowed ? (parent.height - height) : parent.height
-                height: 70 + Math.max(0, (getLoadedCameras().length - 1) * 8)
+                height: {
+                    var listed = activePlayersList
+                    var n = 0
+                    if (listed) {
+                        for (var i = 0; i < listed.length; ++i) {
+                            if (listed[i])
+                                n++
+                        }
+                    }
+                    if (n < 1)
+                        n = 1
+                    return 78 + n * playbackWindow.timelineBarPitch
+                }
                 color: (playbackWindow.visibility === Window.FullScreen) ? "#441c242c" : "#991c242c"
                 visible: true
                 z: 200
@@ -4458,7 +4475,9 @@ Window {
                             var barColor = "#1e5a94"
                             var activeCams = getLoadedCameras()
                             var N = activeCams.length
-                            var barsTotalHeight = N * 8
+                            var barPitch = playbackWindow.timelineBarPitch
+                            var barH = playbackWindow.timelineBarHeight
+                            var barsTotalHeight = N * barPitch
                             
                             // Find the start date and end date of the visible range
                             var startDate = new Date(sodTime + panOffsetMs)
@@ -4469,7 +4488,7 @@ Window {
                             // Draw stacked timeline segments for all active viewports
                             for (var i = 0; i < N; i++) {
                                 var cam = activeCams[i]
-                                var barY = height - (N - i) * 8
+                                var barY = height - (N - i) * barPitch
                                 
                                 ctx.fillStyle = barColor
                                 
@@ -4496,7 +4515,7 @@ Window {
                                                 ctx.save();
                                                 ctx.globalAlpha = 0.25;
                                                 ctx.fillStyle = barColor;
-                                                ctx.fillRect(drawX, barY, drawW, 6);
+                                                ctx.fillRect(drawX, barY, drawW, barH);
                                                 ctx.restore();
                                             }
                                         }
@@ -4518,7 +4537,7 @@ Window {
                                         if (x2 >= 0 && x1 <= width) {
                                             var drawX = Math.max(0, x1)
                                             var drawW = Math.max(1, Math.min(width - drawX, x2 - drawX))
-                                            ctx.fillRect(drawX, barY, drawW, 6)
+                                            ctx.fillRect(drawX, barY, drawW, barH)
                                         }
                                     }
 
@@ -4543,8 +4562,9 @@ Window {
                                                 if (ex2 >= 0 && ex1 <= width) {
                                                     var eventX = Math.max(0, ex1)
                                                     var eventW = Math.max(2, Math.min(width - eventX, ex2 - eventX))
-                                                    // What only the detection log has is drawn as a thinner strip in the lower half
-                                                    ctx.fillRect(eventX, eventSeg.log ? barY + 3 : barY, eventW, eventSeg.log ? 3 : 6)
+                                                    // What only the detection log has is drawn half as tall, in the lower half
+                                                    var logH = Math.max(2, Math.round(barH / 2))
+                                                    ctx.fillRect(eventX, eventSeg.log ? barY + (barH - logH) : barY, eventW, eventSeg.log ? logH : barH)
                                                     seenKinds[kindNow] = true
                                                     if (eventSeg.log)
                                                         seenKinds["_log"] = true
@@ -4559,7 +4579,7 @@ Window {
                                 var labelText = cam.cameraName || ("CH " + cam.channelId)
                                 ctx.font = "9px sans-serif"
                                 ctx.fillStyle = "#ffffff"
-                                ctx.fillText(labelText, 8, barY + 6)
+                                ctx.fillText(labelText, 8, barY + barH)
                             }
                             
                             // Legend: the kinds of event drawn above, top right

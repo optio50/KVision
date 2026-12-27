@@ -384,7 +384,7 @@ Available by clicking the clock/play icon next to a specific camera or recorder.
   * **„1x”, „2x”, „4x”, and „6x” icons**: Set the playback speed. 1× plays the sound. 2×, 4×, and 6× are silent. A new recording file starts at 1×, and the speed you chose is put back when that file's header arrives.
 * **VCR Jump Buttons**:
   * **„15”, „45”, and „60” icons with circular arrows**: Let you quickly skip backward or forward by the specified number of seconds.
-* **Recording Availability Bars**: Colored bars representing the found video segments on the recorder's disk are rendered below the timeline. A caching system prevents them from flickering while dragging. A mark the NVR saved is the full height of the bar. A mark that only the detection log has is half that height, in the lower half. When one of those is on screen, the note says tall = from the NVR.
+* **Recording Availability Bars**: Colored bars representing the found video segments on the recorder's disk are rendered below the timeline. A caching system prevents them from flickering while dragging. A mark the NVR saved is the full height of the bar. A mark that only the detection log has is half that height, in the lower half. When one of those is on screen, the note says tall = from the NVR. The timeline sits under the picture, and the picture fits in the space above it.
 * **Auto-follow (Indicator tracking)**: The playback indicator (vertical red line) is constantly monitored. If the indicator goes outside the visible range of the timeline, the view will automatically scroll to center it. This option is intelligently locked during manual indicator dragging by the user.
 
 ### Camera Side Panel in Playback Window
