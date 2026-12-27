@@ -1035,7 +1035,7 @@ FocusScope {
                     Layout.fillWidth: true
                     spacing: 8
 
-                    property int activeIndex: 3
+                    property int activeIndex: 4
 
                     function selectTab(index) {
                         activeIndex = index;
@@ -1616,7 +1616,7 @@ FocusScope {
             id: pagesStack
             Layout.fillWidth: true
             Layout.fillHeight: true
-            currentIndex: 3
+            currentIndex: 4
 
             onCurrentIndexChanged: {
                 rootSideBar.resetPathChangesCheckbox();
