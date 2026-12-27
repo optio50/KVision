@@ -30,15 +30,20 @@ Popup {
     readonly property int targetColumn: 64
     readonly property int typeColumn: 104
     readonly property int cameraColumn: 248
-    readonly property int playColumn: 28
+    readonly property int otherColumn: 208
     readonly property int rowGap: 6
+    property int otherMenuWidth: 280
+    property var playbackCameras: []
+    property var otherChoices: []
+    property var otherEntry: null
+    property string otherKey: ""
     readonly property int rowLeft: 8
     readonly property int rowRight: 18
 
     signal shownCountEdited(int count)
 
     padding: 10
-    width: rowLeft + thumbColumn + timeColumn + targetColumn + typeColumn + cameraColumn + playColumn + rowGap * 5 + rowRight + padding * 2
+    width: rowLeft + thumbColumn + timeColumn + targetColumn + typeColumn + cameraColumn + otherColumn + rowGap * 5 + rowRight + padding * 2
     height: Math.min(560, panel.maxPanelHeight)
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
     modal: true
@@ -60,21 +65,187 @@ Popup {
         return entry.recorderIp !== "" && entry.channel > 0 && entry.epochMs > 0;
     }
 
-    function videoGone(entry) {
+    function hostOf(ip) {
+        return String(ip || "").trim().split(":")[0];
+    }
+
+    function cameraKey(ip, channel) {
+        return panel.hostOf(ip) + "#" + (parseInt(channel, 10) || 0);
+    }
+
+    function startMs(entry) {
+        return entry && entry.epochMs > 0 ? entry.epochMs - panel.leadInSeconds * 1000 : 0;
+    }
+
+    // True when the recorder's oldest saved video is later than this playback start.
+    function recordingMissing(ip, channel, whenMs) {
         var rev = HikvisionRecordingSpan.revision;
-        if (rev < 0 || !panel.canPlay(entry))
+        if (rev < 0 || whenMs <= 0)
             return false;
-        var oldest = HikvisionRecordingSpan.oldestMs(entry.recorderIp, entry.channel);
-        return oldest > 0 && (entry.epochMs - panel.leadInSeconds * 1000) < oldest;
+        var oldest = HikvisionRecordingSpan.oldestMs(ip, channel);
+        return oldest > 0 && whenMs < oldest;
+    }
+
+    function videoGone(entry) {
+        if (!panel.canPlay(entry))
+            return false;
+        return panel.recordingMissing(entry.recorderIp, entry.channel, panel.startMs(entry));
+    }
+
+    function playAt(ip, channel, whenMs) {
+        if (!panel.host)
+            return;
+        if (!panel.host.openPlaybackAt(ip, channel, whenMs))
+            panel.host.showNotice(qsTr("This camera's recorder is not in the saved list"), "#ff9f43", 5000);
+        else if (panel.recordingMissing(ip, channel, whenMs))
+            panel.host.showNotice(qsTr("The recorder no longer has video from that time, so playback may be empty"), "#ff9f43", 5000);
     }
 
     function playEntry(entry) {
-        if (!panel.canPlay(entry) || !panel.host)
+        if (!panel.canPlay(entry))
             return;
-        if (!panel.host.openPlaybackAt(entry.recorderIp, entry.channel, entry.epochMs - panel.leadInSeconds * 1000))
-            panel.host.showNotice(qsTr("This camera's recorder is not in the saved list"), "#ff9f43", 5000);
-        else if (panel.videoGone(entry))
-            panel.host.showNotice(qsTr("The recorder no longer has video from that time, so playback may be empty"), "#ff9f43", 5000);
+        panel.playAt(entry.recorderIp, entry.channel, panel.startMs(entry));
+    }
+
+    // Saved cameras that can be played, recorders first. A pasted stream is left out.
+    function refreshPlaybackCameras() {
+        var list = [];
+        try {
+            list = JSON.parse(panel.host && panel.host.hikvisionRecordersJson ? panel.host.hikvisionRecordersJson : "[]");
+        } catch (e) {
+            panel.playbackCameras = [];
+            return;
+        }
+        if (!Array.isArray(list)) {
+            panel.playbackCameras = [];
+            return;
+        }
+        list = Utils.sortRecordersForArchive(list);
+        var cams = [];
+        var seen = {};
+        for (var i = 0; i < list.length; ++i) {
+            var rec = list[i];
+            var ip = panel.hostOf(rec && rec.ip);
+            if (ip === "")
+                continue;
+            var src = rec.cameras || [];
+            var recorder = rec.name || ip;
+            var nvr = !Utils.isStandaloneRecorder(rec);
+            for (var j = 0; j < src.length; ++j) {
+                var cam = src[j];
+                var channel = parseInt(cam && cam.channelId, 10) || 0;
+                if (channel <= 0)
+                    continue;
+                var key = ip + "#" + channel;
+                if (seen[key])
+                    continue;
+                seen[key] = true;
+                cams.push({
+                    "key": key,
+                    "ip": ip,
+                    "channel": channel,
+                    "name": (cam.customName || cam.name || qsTr("Camera %1").arg(channel)),
+                    "recorder": recorder,
+                    "nvr": nvr
+                });
+            }
+        }
+        panel.playbackCameras = cams;
+    }
+
+    function hasOtherCamera(entry) {
+        var cams = panel.playbackCameras;
+        if (!entry || !(entry.epochMs > 0) || !cams || cams.length === 0)
+            return false;
+        var key = panel.cameraKey(entry.recorderIp, entry.channel);
+        for (var i = 0; i < cams.length; ++i) {
+            if (cams[i].key !== key)
+                return true;
+        }
+        return false;
+    }
+
+    // The event's own camera is left out. Double-click already plays that one.
+    // A recorder channel is named recorder, channel, then camera. A camera on its own keeps its name.
+    function othersFor(entry) {
+        var cams = panel.playbackCameras || [];
+        var skip = panel.cameraKey(entry ? entry.recorderIp : "", entry ? entry.channel : 0);
+        var raw = [];
+        for (var i = 0; i < cams.length; ++i) {
+            if (cams[i].key === skip)
+                continue;
+            raw.push(cams[i]);
+        }
+        var labels = [];
+        var labelCount = {};
+        for (var j = 0; j < raw.length; ++j) {
+            var cam = raw[j];
+            var label = cam.nvr ? qsTr("%1 Ch. %2 %3").arg(cam.recorder).arg(cam.channel).arg(cam.name) : cam.name;
+            labels.push(label);
+            labelCount[label] = (labelCount[label] || 0) + 1;
+        }
+        var out = [];
+        for (var k = 0; k < raw.length; ++k) {
+            var shown = labels[k];
+            if ((labelCount[shown] || 0) > 1)
+                shown = raw[k].nvr ? qsTr("%1 \u2014 %2").arg(shown).arg(raw[k].ip)
+                                    : qsTr("%1 \u2014 %2").arg(raw[k].name).arg(raw[k].recorder);
+            out.push({
+                "key": raw[k].key,
+                "ip": raw[k].ip,
+                "channel": raw[k].channel,
+                "label": shown
+            });
+        }
+        return out;
+    }
+
+    function otherMenuFor(entry) {
+        return otherMenu.opened && panel.otherKey !== "" && panel.otherKey === panel.entryKey(entry);
+    }
+
+    function openOtherMenu(entry, button) {
+        var choices = panel.othersFor(entry);
+        if (choices.length === 0 || !button)
+            return;
+        panel.countMenuOpen = false;
+        panel.otherKey = panel.entryKey(entry);
+        panel.otherEntry = entry;
+        panel.otherChoices = choices;
+        var widest = 120;
+        for (var i = 0; i < choices.length; ++i) {
+            choiceMetric.text = choices[i].label;
+            if (choiceMetric.width > widest)
+                widest = choiceMetric.width;
+        }
+        var limit = Math.max(160, recentBody.width - 16);
+        panel.otherMenuWidth = Math.min(limit, Math.ceil(widest) + 28);
+        var menuW = panel.otherMenuWidth;
+        var menuH = Math.min(280, choices.length * 28 + 2);
+        var pos = button.mapToItem(recentBody, 0, button.height + 2);
+        var left = 8;
+        var right = recentBody.width - menuW - 8;
+        if (right < left)
+            right = left;
+        if (pos.x > right)
+            pos.x = right;
+        if (pos.x < left)
+            pos.x = left;
+        var top = 8;
+        var bottom = recentBody.height - menuH - 8;
+        if (pos.y > bottom)
+            pos.y = button.mapToItem(recentBody, 0, -menuH - 2).y;
+        if (pos.y < top)
+            pos.y = top;
+        otherMenu.x = pos.x;
+        otherMenu.y = pos.y;
+        otherMenu.open();
+    }
+
+    function playCamera(entry, cam) {
+        if (!entry || !cam)
+            return;
+        panel.playAt(cam.ip, cam.channel, panel.startMs(entry));
     }
 
     function entryIndexOf(entry) {
@@ -217,7 +388,10 @@ Popup {
     function selectRow(i) {
         if (i < 0 || i >= panel.entries.length)
             return;
-        panel.selectedKey = panel.entryKey(panel.entries[i]);
+        var key = panel.entryKey(panel.entries[i]);
+        if (otherMenu.opened && panel.otherKey !== key)
+            otherMenu.close();
+        panel.selectedKey = key;
         list.currentIndex = i;
         list.positionViewAtIndex(i, ListView.Contain);
     }
@@ -334,9 +508,13 @@ Popup {
         Qt.callLater(panel.restoreSelection);
     }
 
-    onOpened: panel.beginLoad()
+    onOpened: {
+        panel.refreshPlaybackCameras();
+        panel.beginLoad();
+    }
     onClosed: {
         panel.countMenuOpen = false;
+        otherMenu.close();
         panel.discardEnhancedFiles();
     }
 
@@ -964,8 +1142,18 @@ Popup {
         }
     }
 
-    contentItem: ColumnLayout {
-        spacing: 8
+    TextMetrics {
+        id: choiceMetric
+        font.family: "DejaVu Sans Condensed"
+        font.pixelSize: 12
+    }
+
+    contentItem: Item {
+        id: recentBody
+
+        ColumnLayout {
+            anchors.fill: parent
+            spacing: 8
 
         RowLayout {
             Layout.fillWidth: true
@@ -1009,7 +1197,10 @@ Popup {
                         id: countHit
                         anchors.fill: parent
                         hoverEnabled: true
-                        onClicked: panel.countMenuOpen = !panel.countMenuOpen
+                        onClicked: {
+                            otherMenu.close();
+                            panel.countMenuOpen = !panel.countMenuOpen;
+                        }
                         ToolTip.visible: containsMouse && !panel.countMenuOpen
                         ToolTip.delay: 500
                         ToolTip.text: qsTr("How many of the newest detections to list")
@@ -1056,7 +1247,10 @@ Popup {
 
             Button {
                 text: qsTr("Refresh")
-                onClicked: panel.beginLoad()
+                onClicked: {
+                    otherMenu.close();
+                    panel.beginLoad();
+                }
             }
         }
 
@@ -1092,7 +1286,7 @@ Popup {
                 Text { width: panel.targetColumn; height: parent.height; text: qsTr("Target"); color: "#00f5d4"; font.bold: true; font.pixelSize: 12; verticalAlignment: Text.AlignVCenter }
                 Text { width: panel.typeColumn; height: parent.height; text: qsTr("Type"); color: "#00f5d4"; font.bold: true; font.pixelSize: 12; verticalAlignment: Text.AlignVCenter }
                 Text { width: panel.cameraColumn; height: parent.height; text: qsTr("Camera"); color: "#00f5d4"; font.bold: true; font.pixelSize: 12; verticalAlignment: Text.AlignVCenter }
-                Item { width: panel.playColumn; height: parent.height }
+                Item { width: panel.otherColumn; height: parent.height }
             }
         }
 
@@ -1105,6 +1299,7 @@ Popup {
             currentIndex: -1
             boundsBehavior: Flickable.StopAtBounds
             ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+            onContentYChanged: if (otherMenu.opened) otherMenu.close()
 
             delegate: Rectangle {
                 id: row
@@ -1124,6 +1319,7 @@ Popup {
                     acceptedButtons: Qt.LeftButton
                     onClicked: {
                         panel.countMenuOpen = false;
+                        otherMenu.close();
                         panel.selectRow(index);
                     }
                     onDoubleClicked: panel.playEntry(modelData)
@@ -1157,6 +1353,7 @@ Popup {
                                 hoverEnabled: true
                                 onClicked: {
                                     panel.countMenuOpen = false;
+                                    otherMenu.close();
                                     panel.selectRow(index);
                                     panel.showPicture(modelData);
                                 }
@@ -1219,10 +1416,56 @@ Popup {
                         elide: Text.ElideRight
                     }
                     Item {
-                        width: panel.playColumn
+                        width: panel.otherColumn
                         height: parent.height
+                        Rectangle {
+                            id: otherButton
+                            anchors.top: parent.top
+                            anchors.topMargin: 6
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            height: 28
+                            radius: 4
+                            visible: panel.hasOtherCamera(modelData)
+                            color: otherHit.containsMouse || panel.otherMenuFor(modelData) ? "#3a4550" : "#1c242c"
+                            border.width: 1
+                            border.color: otherHit.containsMouse || panel.otherMenuFor(modelData) ? "#00f5d4" : "#2a3540"
+                            Row {
+                                anchors.centerIn: parent
+                                spacing: 4
+                                Text {
+                                    text: qsTr("Play this event on another camera")
+                                    color: "#eeeeee"
+                                    font.pixelSize: 11
+                                }
+                                Text {
+                                    text: "\u25BE"
+                                    color: "#00f5d4"
+                                    font.pixelSize: 10
+                                }
+                            }
+                            MouseArea {
+                                id: otherHit
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                enabled: otherButton.visible
+                                onClicked: {
+                                    panel.countMenuOpen = false;
+                                    panel.selectRow(index);
+                                    if (otherMenu.opened && panel.otherKey === panel.entryKey(modelData))
+                                        otherMenu.close();
+                                    else
+                                        panel.openOtherMenu(modelData, otherButton);
+                                }
+                                ToolTip.visible: containsMouse && !panel.otherMenuFor(modelData)
+                                ToolTip.delay: 400
+                                ToolTip.text: qsTr("Play another camera from %1 seconds before this moment").arg(panel.leadInSeconds)
+                            }
+                        }
                         Text {
-                            anchors.centerIn: parent
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            anchors.top: otherButton.bottom
+                            anchors.topMargin: 10
                             visible: row.playable
                             text: "\u25B6"
                             font.pixelSize: 11
@@ -1250,6 +1493,78 @@ Popup {
                 text: qsTr("Loading events")
                 color: "#8899aa"
                 font.pixelSize: 13
+            }
+        }
+        }
+
+        // Inside this popup. A second popup on the window overlay draws behind it.
+        MouseArea {
+            z: 10
+            anchors.fill: parent
+            enabled: otherMenu.opened
+            visible: otherMenu.opened
+            onClicked: otherMenu.close()
+        }
+
+        Rectangle {
+            id: otherMenu
+            z: 20
+            property bool opened: false
+            visible: opened
+            width: panel.otherMenuWidth
+            height: Math.min(280, Math.max(28, panel.otherChoices.length * 28 + 2))
+            color: "#0f151b"
+            border.color: "#00f5d4"
+            border.width: 1
+            radius: 4
+            clip: true
+
+            function open() {
+                opened = true;
+            }
+            function close() {
+                if (!opened)
+                    return;
+                opened = false;
+                panel.otherKey = "";
+            }
+
+            ListView {
+                id: otherList
+                anchors.fill: parent
+                clip: true
+                boundsBehavior: Flickable.StopAtBounds
+                model: panel.otherChoices
+                ScrollBar.vertical: ScrollBar {
+                    policy: panel.otherChoices.length * 28 > 280 ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff
+                }
+                delegate: Rectangle {
+                    width: otherList.width
+                    height: 28
+                    color: otherChoice.containsMouse ? "#14332e" : "transparent"
+                    Text {
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.leftMargin: 8
+                        anchors.rightMargin: otherList.ScrollBar.vertical.visible ? 14 : 8
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: modelData.label
+                        color: "#eeeeee"
+                        font.pixelSize: 12
+                        elide: Text.ElideMiddle
+                    }
+                    MouseArea {
+                        id: otherChoice
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        onClicked: {
+                            var choice = modelData;
+                            var entry = panel.otherEntry;
+                            otherMenu.close();
+                            panel.playCamera(entry, choice);
+                        }
+                    }
+                }
             }
         }
     }
