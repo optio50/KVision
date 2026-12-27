@@ -345,6 +345,28 @@ inline QString pictureAskedKind()
     return QStringLiteral("Asked");
 }
 
+// The playback address only names a whole second, so the recording opens one second before the event.
+// The end is a few seconds later so the camera has frames to send. Times are written in UTC.
+inline QString pictureRulePlaybackPath(int cameraChannel, const QDateTime &eventTime)
+{
+    if (cameraChannel <= 0 || !eventTime.isValid())
+        return {};
+    const QDateTime start = eventTime.toUTC().addSecs(-1);
+    const QDateTime end = start.addSecs(4);
+    const QString form = QStringLiteral("yyyyMMdd'T'HHmmss'Z'");
+    return QStringLiteral("/Streaming/tracks/%1?starttime=%2&endtime=%3")
+            .arg(cameraChannel * 100 + 1)
+            .arg(start.toString(form), end.toString(form));
+}
+
+// Frames kept from that opening, in milliseconds after the first frame.
+// The opening is one second before the event, so the first kept frame is that full second.
+// The later frames step toward the event.
+inline QVector<int> pictureRuleKeptFrameMs()
+{
+    return {0, 300, 600, 900};
+}
+
 // Prefer the camera's own connection. A recorder connection is not a substitute: the snapshot
 // stays on the camera that was asked. A key with no open camera connection is not a shot.
 inline PictureShot resolvePictureShot(const QVector<PictureConn> &conns, const QString &key)

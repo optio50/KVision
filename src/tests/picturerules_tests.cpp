@@ -131,6 +131,20 @@ TEST(PictureRules, OnePicturePerCameraForTheWholeRule)
                                    QStringLiteral("192.0.0.99#2"), &PictureRule::flash, false),
               QStringLiteral("Line crossing zone 2"));
 }
+
+TEST(PictureRules, PlaybackUsesTheEventSecond)
+{
+    const QDateTime event = QDateTime::fromString(QStringLiteral("2026-12-26T15:38:10-09:00"), Qt::ISODate);
+    ASSERT_TRUE(event.isValid());
+    EXPECT_EQ(pictureRulePlaybackPath(1, event),
+              QStringLiteral("/Streaming/tracks/101?starttime=20261227T003809Z&endtime=20261227T003813Z"));
+    EXPECT_EQ(pictureRulePlaybackPath(2, event),
+              QStringLiteral("/Streaming/tracks/201?starttime=20261227T003809Z&endtime=20261227T003813Z"));
+    EXPECT_EQ(pictureRuleKeptFrameMs(), QVector<int>({0, 300, 600, 900}));
+    EXPECT_TRUE(pictureRulePlaybackPath(0, event).isEmpty());
+    EXPECT_TRUE(pictureRulePlaybackPath(1, QDateTime()).isEmpty());
+}
+
 TEST(PictureRules, DoesNotAskTheSameCameraTwiceOrItself)
 {
     const QString json = QStringLiteral(

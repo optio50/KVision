@@ -12,6 +12,7 @@
 #include "facebuffer.h"
 
 #include <QAuthenticator>
+#include <QBuffer>
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QDebug>
@@ -34,9 +35,19 @@
 #include <QPointer>
 #include <QRegularExpression>
 #include <QSet>
+#include <QSharedPointer>
 #include <QUrl>
+#include <QVector>
 #include <algorithm>
 #include <cmath>
+
+extern "C" {
+#include <libavcodec/avcodec.h>
+#include <libavformat/avformat.h>
+#include <libavutil/imgutils.h>
+#include <libavutil/time.h>
+#include <libswscale/swscale.h>
+}
 
 namespace {
 const int kMaxFailures = 3;       // after this many failed attempts in a row, tell the user once (it keeps trying)
@@ -1378,7 +1389,8 @@ int HikvisionEvents::pictureLens(const Conn *c, int eventChannel) const
     return 0;
 }
 
-void HikvisionEvents::savePicture(const QString &address, int lens, const QString &kind, qint64 secs, const QByteArray &jpeg)
+void HikvisionEvents::savePicture(const QString &address, int lens, const QString &kind, qint64 secs, const QByteArray &jpeg,
+                                  int shotIndex)
 {
     // The file is written here, on the thread that has the JPEG. Queueing the write onto the worker lost it when the
     // window exited as soon as the reply came back: the process was gone before the worker ran. The folder trim is
@@ -1389,7 +1401,9 @@ void HikvisionEvents::savePicture(const QString &address, int lens, const QStrin
     const QString dirPath = dir + QStringLiteral("/pictures");
     QDir().mkpath(dirPath);
     QString path = picturePath(QFileInfo(dir).absolutePath(), address, secs, lens, kind);
-    if (kind == QLatin1String("Face detection") && QFile::exists(path)) {
+    if (shotIndex > 1)
+        path = indexedPicturePath(path, shotIndex);
+    else if (kind == QLatin1String("Face detection") && QFile::exists(path)) {
         for (int n = 2; n <= 8; ++n) {
             const QString spare = indexedPicturePath(path, n);
             if (!QFile::exists(spare) || n == 8) {
@@ -2639,7 +2653,228 @@ void HikvisionEvents::enqueueAsked(const QString &targetKey, qint64 secs, const 
     job.askedSourceKey = sourceKey;
     job.askedKind = sourceKind;
     job.askedName = shot.name;
-    enqueueSnapshot(job);
+    beginEarlierPicture(job);
+}
+
+namespace {
+QByteArray frameJpeg(SwsContext *&sws, AVFrame *frame)
+{
+    QByteArray jpeg;
+    if (!frame || frame->width < 16 || frame->height < 16)
+        return jpeg;
+    sws = sws_getCachedContext(sws, frame->width, frame->height, static_cast<AVPixelFormat>(frame->format),
+                               frame->width, frame->height, AV_PIX_FMT_RGB32, SWS_BILINEAR, nullptr, nullptr, nullptr);
+    if (!sws)
+        return jpeg;
+    QImage image(frame->width, frame->height, QImage::Format_RGB32);
+    uint8_t *dst[4] = { image.bits(), nullptr, nullptr, nullptr };
+    int stride[4] = { static_cast<int>(image.bytesPerLine()), 0, 0, 0 };
+    sws_scale(sws, frame->data, frame->linesize, 0, frame->height, dst, stride);
+    QBuffer buffer(&jpeg);
+    buffer.open(QIODevice::WriteOnly);
+    image.save(&buffer, "JPG", 90);
+    if (jpeg.size() < 1000 || jpeg.left(3) != QByteArray("\xff\xd8\xff", 3))
+        jpeg.clear();
+    return jpeg;
+}
+
+QVector<QByteArray> grabPlaybackJpegs(const QString &rtspUrl)
+{
+    avformat_network_init();
+    AVFormatContext *fmt = nullptr;
+    AVCodecContext *codecCtx = nullptr;
+    AVFrame *frame = nullptr;
+    SwsContext *sws = nullptr;
+    AVPacket *pkt = nullptr;
+    QVector<QByteArray> jpegs;
+
+    auto cleanup = [&]() {
+        if (pkt)
+            av_packet_free(&pkt);
+        if (sws)
+            sws_freeContext(sws);
+        if (frame)
+            av_frame_free(&frame);
+        if (codecCtx)
+            avcodec_free_context(&codecCtx);
+        if (fmt)
+            avformat_close_input(&fmt);
+    };
+
+    fmt = avformat_alloc_context();
+    if (!fmt)
+        return jpegs;
+    struct Interrupt {
+        int64_t start = 0;
+    } tick;
+    tick.start = av_gettime();
+    fmt->interrupt_callback.callback = [](void *opaque) -> int {
+        const auto *tick = static_cast<const Interrupt *>(opaque);
+        return (av_gettime() - tick->start) > 6000000 ? 1 : 0;
+    };
+    fmt->interrupt_callback.opaque = &tick;
+
+    AVDictionary *opts = nullptr;
+    av_dict_set(&opts, "rtsp_transport", "tcp", 0);
+    const QByteArray timeoutUs = QByteArray::number(qint64(6000000));
+#if LIBAVFORMAT_VERSION_MAJOR < 59
+    av_dict_set(&opts, "stimeout", timeoutUs.constData(), 0);
+#else
+    av_dict_set(&opts, "timeout", timeoutUs.constData(), 0);
+#endif
+    av_dict_set(&opts, "rw_timeout", timeoutUs.constData(), 0);
+    const int opened = avformat_open_input(&fmt, rtspUrl.toUtf8().constData(), nullptr, &opts);
+    av_dict_free(&opts);
+    if (opened < 0) {
+        cleanup();
+        return jpegs;
+    }
+    if (avformat_find_stream_info(fmt, nullptr) < 0) {
+        cleanup();
+        return jpegs;
+    }
+    int videoIdx = -1;
+    for (unsigned i = 0; i < fmt->nb_streams; ++i) {
+        if (fmt->streams[i]->codecpar->codec_type == AVMEDIA_TYPE_VIDEO) {
+            videoIdx = static_cast<int>(i);
+            break;
+        }
+    }
+    if (videoIdx < 0) {
+        cleanup();
+        return jpegs;
+    }
+    const AVCodecParameters *par = fmt->streams[videoIdx]->codecpar;
+#if LIBAVCODEC_VERSION_MAJOR >= 59
+    const AVCodec *codec = avcodec_find_decoder(par->codec_id);
+#else
+    AVCodec *codec = avcodec_find_decoder(par->codec_id);
+#endif
+    if (!codec) {
+        cleanup();
+        return jpegs;
+    }
+    codecCtx = avcodec_alloc_context3(codec);
+    if (!codecCtx || avcodec_parameters_to_context(codecCtx, par) < 0 || avcodec_open2(codecCtx, codec, nullptr) < 0) {
+        cleanup();
+        return jpegs;
+    }
+    frame = av_frame_alloc();
+    pkt = av_packet_alloc();
+    if (!frame || !pkt) {
+        cleanup();
+        return jpegs;
+    }
+    const QVector<int> keepAt = pictureRuleKeptFrameMs();
+    int nextKeep = 0;
+    qint64 originMs = -1;
+    int decoded = 0;
+    bool seenKey = false;
+    for (int left = 400; left > 0 && nextKeep < keepAt.size(); --left) {
+        if (av_read_frame(fmt, pkt) < 0)
+            break;
+        const bool video = pkt->stream_index == videoIdx;
+        const bool key = pkt->flags & AV_PKT_FLAG_KEY;
+        if (!video || (!seenKey && !key)) {
+            av_packet_unref(pkt);
+            continue;
+        }
+        seenKey = true;
+        const int sent = avcodec_send_packet(codecCtx, pkt);
+        av_packet_unref(pkt);
+        if (sent < 0)
+            continue;
+        while (avcodec_receive_frame(codecCtx, frame) == 0 && nextKeep < keepAt.size()) {
+            int64_t ts = frame->best_effort_timestamp;
+            if (ts == AV_NOPTS_VALUE)
+                ts = frame->pts;
+            qint64 fromMs = decoded * 50;
+            if (ts != AV_NOPTS_VALUE) {
+                const qint64 ms = av_rescale_q(ts, fmt->streams[videoIdx]->time_base, AVRational{1, 1000});
+                if (originMs < 0)
+                    originMs = ms;
+                fromMs = ms - originMs;
+            }
+            ++decoded;
+            if (fromMs + 80 < keepAt.at(nextKeep))
+                continue;
+            const QByteArray jpeg = frameJpeg(sws, frame);
+            if (jpeg.isEmpty())
+                continue;
+            jpegs.append(jpeg);
+            ++nextKeep;
+        }
+    }
+    cleanup();
+    return jpegs;
+}
+}
+
+void HikvisionEvents::beginEarlierPicture(const SnapJob &job)
+{
+    QString user;
+    QString pass;
+    {
+        QMutexLocker lock(&m_mu);
+        Conn *c = m_conns.value(job.ip, nullptr);
+        if (!c || c->pictureRefused || m_logDir.isEmpty() || m_stopping.load() || job.cameraChannel <= 0 || job.secs <= 0) {
+            return;
+        }
+        if (LoginGuard::instance().isRefused(job.ip, c->user, c->pass)) {
+            c->pictureRefused = true;
+            return;
+        }
+        user = c->user;
+        pass = c->pass;
+    }
+    const QDateTime eventTime = QDateTime::fromSecsSinceEpoch(job.secs, Qt::UTC);
+    const QString path = pictureRulePlaybackPath(job.cameraChannel, eventTime);
+    if (path.isEmpty() || user.isEmpty()) {
+        enqueueSnapshot(job);
+        return;
+    }
+    const QString host = job.ip.section(QLatin1Char(':'), 0, 0).trimmed();
+    const QString rtsp = QStringLiteral("rtsp://%1:%2@%3:554%4")
+                                 .arg(QString::fromUtf8(QUrl::toPercentEncoding(user)),
+                                      QString::fromUtf8(QUrl::toPercentEncoding(pass)),
+                                      host, path);
+    auto jpegs = QSharedPointer<QVector<QByteArray>>::create();
+    QThread *worker = QThread::create([jpegs, rtsp]() { *jpegs = grabPlaybackJpegs(rtsp); });
+    if (!worker) {
+        enqueueSnapshot(job);
+        return;
+    }
+    connect(worker, &QThread::finished, worker, &QThread::deleteLater);
+    QPointer<HikvisionEvents> self(this);
+    connect(worker, &QThread::finished, this, [self, jpegs, job]() {
+        if (!self || self->m_stopping.load())
+            return;
+        QString address;
+        int lens = 0;
+        {
+            QMutexLocker lock(&self->m_mu);
+            Conn *c = self->m_conns.value(job.ip, nullptr);
+            if (c) {
+                address = self->cameraAddress(c, job.cameraChannel);
+                lens = self->pictureLens(c, job.cameraChannel);
+            }
+        }
+        if (!address.isEmpty() && !jpegs->isEmpty()) {
+            for (int i = 0; i < jpegs->size(); ++i) {
+                const int shot = i + 1;
+                self->savePicture(address, lens, job.kind, job.secs, jpegs->at(i), shot);
+                if (job.kind == pictureAskedKind() && !job.askedSourceKey.isEmpty()) {
+                    self->rememberAskedPicture(address, lens, job.secs, job.kind, job.askedSourceKey, job.askedKind,
+                                               job.askedName, shot);
+                }
+            }
+            self->logPictureRule(QStringLiteral("earlier picture"), job.askedSourceKey, job.askedKind, job.ip + QLatin1Char('#') + QString::number(job.cameraChannel));
+            return;
+        }
+        qWarning() << "[Events]" << job.ip << "had no recording frame for the event second. Taking a live picture.";
+        self->enqueueSnapshot(job);
+    });
+    worker->start();
 }
 
 namespace {
@@ -2826,7 +3061,8 @@ void HikvisionEvents::triggerCameraAlarm(const QString &ip, int httpPort, const 
 }
 
 void HikvisionEvents::rememberAskedPicture(const QString &address, int lens, qint64 secs, const QString &fileKind,
-                                           const QString &sourceKey, const QString &sourceKind, const QString &name)
+                                           const QString &sourceKey, const QString &sourceKind, const QString &name,
+                                           int shotIndex)
 {
     const QString dir = logDirectory();
     if (dir.isEmpty() || sourceKey.isEmpty() || secs <= 0)
@@ -2835,7 +3071,7 @@ void HikvisionEvents::rememberAskedPicture(const QString &address, int lens, qin
     note.secs = secs;
     note.sourceKey = sourceKey;
     note.kind = sourceKind;
-    note.path = picturePath(QFileInfo(dir).absolutePath(), address, secs, lens, fileKind);
+    note.path = indexedPicturePath(picturePath(QFileInfo(dir).absolutePath(), address, secs, lens, fileKind), shotIndex);
     note.name = name;
     const QString line = askedPictureLine(note);
     QMutexLocker lock(&m_logMu);

@@ -357,7 +357,8 @@ private:
     bool snapshotIsWaiting(const QString &ip) const;
     void customEvent(QEvent *event) override;
     void judgeJpeg(const QString &address, bool hasRect, const QRectF &rect, const QByteArray &jpeg);
-    void savePicture(const QString &address, int lens, const QString &kind, qint64 secs, const QByteArray &jpeg);
+    void savePicture(const QString &address, int lens, const QString &kind, qint64 secs, const QByteArray &jpeg,
+                     int shotIndex = 1);
     void takeSnapshot(const QString &ip, int cameraChannel, qint64 secs, const QString &kind = QString());
     // After a detection line is written. A matching rule asks the other camera once per visit.
     // zone is the report's zone, or 0 when it names none. A tick with no zone still matches.
@@ -374,7 +375,8 @@ private:
     // A posted snapshot has been handed to the queue, or sent. Clears the "waiting" mark for that camera.
     void noteSnapshotDelivered(const QString &ip);
     void rememberAskedPicture(const QString &address, int lens, qint64 secs, const QString &fileKind,
-                              const QString &sourceKey, const QString &sourceKind, const QString &name);
+                              const QString &sourceKey, const QString &sourceKind, const QString &name,
+                              int shotIndex = 1);
     // A snapshot that could not be asked for yet (two snapshot downloads were already in progress). A tracking
     // snapshot is queued, not dropped: the log line is already written, and it has to get its picture.
     // A picture the recorder is only storing does not take this slot.
@@ -412,6 +414,7 @@ private:
     void rememberParkedStill(const QString &ip, int channel, qint64 secs, const QString &address, int lens);
     void claimParkedStill(const QString &ip, int channel, qint64 askedSecs, qint64 lineSecs);
     void enqueueSnapshot(const SnapJob &job);
+    void beginEarlierPicture(const SnapJob &job);
     void issueSnapshot(const SnapJob &job, const QString &user, const QString &pass, int httpPort,
                        const QString &address, int lens);
     void issueStoredPicture(const StoredPicture &job, const QString &user, const QString &pass);

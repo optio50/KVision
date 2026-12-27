@@ -5,6 +5,7 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Added
+* **A picture rule takes its snapshot from the recording.** The recording opens one second before the event, and four frames are kept, from that full second before the event through just before it. They show on that event. A camera with no recording still gets a live picture. One visit still asks each camera once. A warning sound and a flashing light are unchanged.
 * **A picture rule takes one snapshot per camera.** The first matching event asks each snapshot camera once. Another event on that same rule does not ask that camera again until the visit has been quiet for 10 seconds. A second snapshot camera still gets its own picture, and that request is sent without waiting for the first picture to come back. A warning sound and a flashing light are unchanged. A different rule can still ask the same camera.
 * **A picture rule can name the zone.** Beside line crossing, intrusion, region entrance, and region exit are four boxes, for zones 1 to 4. The boxes line up in columns. A ticked box asks only when the event names that zone. No box ticked still means every zone, and a saved rule is unchanged.
 * **A lone Human on the target box is dropped.** When the box scores Human and the whole picture contains no person, vehicle, or animal, the picture stays Other. A person, a vehicle, or an animal anywhere in the whole picture keeps that Human tag. A Vehicle or Animal tag from the box is kept.
