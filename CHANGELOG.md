@@ -43,6 +43,8 @@ All notable changes to this project will be documented in this file.
 * **The installer installs the Python virtual environment.** A computer that has Python but not the python3-venv package can create natural language picture search. A half-made folder from a failed attempt is replaced.
 
 ### Changed
+* **Upscayl and the "Other" picture detector update stop when they are already current.** Upscayl asks which program is current and leaves a model file that is already present. The detector asks whether a newer package exists and leaves an installed model in place after its checksum is checked. Reinstall downloads that tool again.
+* **Natural language picture search update stops when it is already current.** Update compares the two installed commits with the ones KVision asks for. When they match, nothing is downloaded and the picture search service is not restarted. Reinstall downloads those copies again.
 * **Options opens on Settings.** The gear on the main toolbar opens the Options window on the Settings tab. Presets stays in that window.
 * **Edit on a recorder scrolls to the setup form.** The pencil on a LAN recorder or a LAN camera fills the form at the top of Recorders and scrolls that form into view. A saved stream still opens its own window.
 * **Check all headings sort the table.** Camera Tools, Check all: click Camera, Address, or Firmware to sort the rows. Click the same heading again to reverse the order.

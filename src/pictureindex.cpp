@@ -1384,14 +1384,29 @@ void PictureIndex::updateUpscayl()
     runTool(QStringLiteral("upscayl"), false);
 }
 
+void PictureIndex::reinstallUpscayl()
+{
+    runTool(QStringLiteral("upscayl"), false, true);
+}
+
 void PictureIndex::updatePictureService()
 {
     runTool(QStringLiteral("picture"), false);
 }
 
+void PictureIndex::reinstallPictureService()
+{
+    runTool(QStringLiteral("picture"), false, true);
+}
+
 void PictureIndex::updateOtherScore()
 {
     runTool(QStringLiteral("other"), false);
+}
+
+void PictureIndex::reinstallOtherScore()
+{
+    runTool(QStringLiteral("other"), false, true);
 }
 
 void PictureIndex::installUpscayl()
@@ -1409,7 +1424,7 @@ void PictureIndex::installOtherScore()
     runTool(QStringLiteral("other"), true);
 }
 
-void PictureIndex::runTool(const QString &which, bool install)
+void PictureIndex::runTool(const QString &which, bool install, bool force)
 {
     if (m_removePasswordWaiting)
         return;
@@ -1433,7 +1448,7 @@ void PictureIndex::runTool(const QString &which, bool install)
         } else {
             check = QStringLiteral("update-upscayl");
             blocked = tr("Upscayl is not installed.");
-            starting = tr("Updating Upscayl.");
+            starting = force ? tr("Reinstalling Upscayl.") : tr("Updating Upscayl.");
         }
     } else if (which == QLatin1String("picture")) {
         present = m_pictureServiceInstalled;
@@ -1444,7 +1459,8 @@ void PictureIndex::runTool(const QString &which, bool install)
         } else {
             check = QStringLiteral("update-picture");
             blocked = tr("Natural language picture search is not installed.");
-            starting = tr("Updating natural language picture search.");
+            starting = force ? tr("Reinstalling natural language picture search.")
+                             : tr("Updating natural language picture search.");
         }
     } else if (which == QLatin1String("other")) {
         present = m_otherScoreInstalled;
@@ -1455,7 +1471,9 @@ void PictureIndex::runTool(const QString &which, bool install)
         } else {
             check = QStringLiteral("update-other");
             blocked = tr("The \"Other\" picture detector is not installed.");
-            starting = tr("Updating the \"Other\" picture detector.");
+            starting = force
+                    ? tr("Reinstalling the \"Other\" picture detector.")
+                    : tr("Updating the \"Other\" picture detector.");
         }
     } else {
         return;
@@ -1472,6 +1490,8 @@ void PictureIndex::runTool(const QString &which, bool install)
 
     m_updating = true;
     m_updatingTool = which;
+    if (force)
+        m_updatingTool += QStringLiteral("-reinstall");
     emit updatingChanged();
     m_updateLines.clear();
     auto *proc = new QProcess(this);
@@ -1485,6 +1505,13 @@ void PictureIndex::runTool(const QString &which, bool install)
     env.remove(QStringLiteral("KVISION_UPSCAYL_FORCE"));
     env.remove(QStringLiteral("KVISION_OTHER_SCORE"));
     env.remove(QStringLiteral("KVISION_OTHER_FORCE"));
+    env.remove(QStringLiteral("KVISION_PICTURE_FORCE"));
+    if (force && which == QLatin1String("picture"))
+        env.insert(QStringLiteral("KVISION_PICTURE_FORCE"), QStringLiteral("1"));
+    else if (force && which == QLatin1String("upscayl"))
+        env.insert(QStringLiteral("KVISION_UPSCAYL_FORCE"), QStringLiteral("1"));
+    else if (force && which == QLatin1String("other"))
+        env.insert(QStringLiteral("KVISION_OTHER_FORCE"), QStringLiteral("1"));
     proc->setProcessEnvironment(env);
     proc->setWorkingDirectory(QFileInfo(script).absolutePath());
     proc->setProcessChannelMode(QProcess::MergedChannels);
@@ -1495,8 +1522,9 @@ void PictureIndex::runTool(const QString &which, bool install)
             rememberToolLine(line);
     });
     const bool installing = install;
+    const bool forcing = force;
     connect(proc, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished),
-            this, [this, proc, installing](int code, QProcess::ExitStatus) {
+            this, [this, proc, installing, forcing](int code, QProcess::ExitStatus) {
         if (m_update == proc)
             m_update = nullptr;
         proc->deleteLater();
@@ -1504,9 +1532,13 @@ void PictureIndex::runTool(const QString &which, bool install)
         const QStringList pendingLines = pending.split(QLatin1Char('\n'));
         for (const QString &line : pendingLines)
             rememberToolLine(line);
-        const QString end = code == 0
-                ? (installing ? tr("Install finished.") : tr("Update finished."))
-                : (installing ? tr("Install did not finish.") : tr("Update did not finish."));
+        QString end;
+        if (code == 0)
+            end = installing ? tr("Install finished.")
+                             : (forcing ? tr("Reinstall finished.") : tr("Update finished."));
+        else
+            end = installing ? tr("Install did not finish.")
+                             : (forcing ? tr("Reinstall did not finish.") : tr("Update did not finish."));
         rememberToolLine(end);
         m_updating = false;
         m_updatingTool.clear();

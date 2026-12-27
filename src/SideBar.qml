@@ -3258,6 +3258,20 @@ FocusScope {
                                     }
                                     Button {
                                         visible: PictureIndex.upscaylInstalled
+                                        text: PictureIndex.updatingTool === "upscayl-reinstall" ? qsTr("Reinstalling…") : qsTr("Reinstall")
+                                        Accessible.name: qsTr("Reinstall Upscayl")
+                                        ToolTip.visible: hovered
+                                        ToolTip.text: qsTr("Download Upscayl again, even when it is already current")
+                                        enabled: !PictureIndex.updating && !PictureIndex.running && !PictureIndex.removePasswordWaiting
+                                        Layout.alignment: Qt.AlignVCenter
+                                        Layout.preferredHeight: 28
+                                        padding: 4
+                                        leftPadding: 12
+                                        rightPadding: 12
+                                        onClicked: PictureIndex.reinstallUpscayl()
+                                    }
+                                    Button {
+                                        visible: PictureIndex.upscaylInstalled
                                         text: PictureIndex.updatingTool === "remove-upscayl" ? qsTr("Removing…") : qsTr("Remove")
                                         Accessible.name: qsTr("Remove Upscayl")
                                         ToolTip.visible: hovered
@@ -3327,6 +3341,20 @@ FocusScope {
                                     }
                                     Button {
                                         visible: PictureIndex.pictureServiceInstalled
+                                        text: PictureIndex.updatingTool === "picture-reinstall" ? qsTr("Reinstalling…") : qsTr("Reinstall")
+                                        Accessible.name: qsTr("Reinstall natural language picture search")
+                                        ToolTip.visible: hovered
+                                        ToolTip.text: qsTr("Download natural language picture search again, even when it is already current")
+                                        enabled: !PictureIndex.updating && !PictureIndex.running && !PictureIndex.removePasswordWaiting
+                                        Layout.alignment: Qt.AlignVCenter
+                                        Layout.preferredHeight: 28
+                                        padding: 4
+                                        leftPadding: 12
+                                        rightPadding: 12
+                                        onClicked: PictureIndex.reinstallPictureService()
+                                    }
+                                    Button {
+                                        visible: PictureIndex.pictureServiceInstalled
                                         text: PictureIndex.updatingTool === "remove-picture" ? qsTr("Removing…") : qsTr("Remove")
                                         Accessible.name: qsTr("Remove natural language picture search")
                                         ToolTip.visible: hovered
@@ -3393,6 +3421,20 @@ FocusScope {
                                         leftPadding: 12
                                         rightPadding: 12
                                         onClicked: PictureIndex.updateOtherScore()
+                                    }
+                                    Button {
+                                        visible: PictureIndex.otherScoreInstalled
+                                        text: PictureIndex.updatingTool === "other-reinstall" ? qsTr("Reinstalling…") : qsTr("Reinstall")
+                                        Accessible.name: qsTr("Reinstall the \"Other\" picture detector")
+                                        ToolTip.visible: hovered
+                                        ToolTip.text: qsTr("Download the \"Other\" picture detector again, even when it is already current")
+                                        enabled: !PictureIndex.updating && !PictureIndex.running && !PictureIndex.removePasswordWaiting
+                                        Layout.alignment: Qt.AlignVCenter
+                                        Layout.preferredHeight: 28
+                                        padding: 4
+                                        leftPadding: 12
+                                        rightPadding: 12
+                                        onClicked: PictureIndex.reinstallOtherScore()
                                     }
                                     Button {
                                         visible: PictureIndex.otherScoreInstalled

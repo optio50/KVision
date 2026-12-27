@@ -201,10 +201,132 @@ if grep -q 'Upscayl' "$base/out"; then
     echo "A natural language picture search update mentioned Upscayl" >&2
     exit 1
 fi
+
+# The installed commits are the ones KVision asks for. Update stops. Reinstall does not.
+model_rev=$(sed -n 's/^IMMICH_MODEL_REV=//p' "$base/tree/install.sh")
+ml_rev=$(sed -n 's/^IMMICH_ML_REV=//p' "$base/tree/install.sh")
+export PIP_LOG=$base/pip.log
+write_picture_record() {
+    local site=$HOME/.local/share/kvision/immich-ml/venv/lib/python3.12/site-packages
+    mkdir -p "$site/immich_model-0.2.0.dist-info" "$site/immich_ml-4.0.0rc0.dist-info" \
+        "$HOME/.local/share/kvision/immich-ml/venv/bin"
+    cat > "$HOME/.local/share/kvision/immich-ml/venv/bin/python" <<'EOF'
+#!/bin/sh
+printf '%s\n' "$*" >> "${PIP_LOG:-/tmp/pip-log-missing}"
+if [ "$1" = "-m" ] && [ "$2" = "pip" ] && [ "$3" = "--version" ]; then
+    exit 0
+fi
+exit 1
+EOF
+    chmod +x "$HOME/.local/share/kvision/immich-ml/venv/bin/python"
+    printf '%s\n' "{\"vcs_info\":{\"commit_id\":\"$1\",\"vcs\":\"git\"}}" \
+        > "$site/immich_model-0.2.0.dist-info/direct_url.json"
+    printf '%s\n' "{\"vcs_info\":{\"commit_id\":\"$2\",\"vcs\":\"git\"}}" \
+        > "$site/immich_ml-4.0.0rc0.dist-info/direct_url.json"
+}
+write_picture_record "$model_rev" "$ml_rev"
+: > "$PIP_LOG"
+: > "$UPSCAYL_NET_LOG"
+PATH="$base/bin:/usr/bin:/bin" KVISION_CHECK=update-picture HOME="$base/home" \
+    "$base/tree/install.sh" >"$base/out" 2>"$base/err"
+grep -q 'Natural language picture search is already current.' "$base/out"
+if grep -q 'install' "$PIP_LOG"; then
+    echo "A current picture search was downloaded again" >&2
+    exit 1
+fi
+if [ -s "$UPSCAYL_NET_LOG" ]; then
+    echo "A current picture search used the network" >&2
+    exit 1
+fi
+write_picture_record "$model_rev" "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+: > "$PIP_LOG"
+PATH="$base/bin:/usr/bin:/bin" KVISION_CHECK=update-picture HOME="$base/home" \
+    "$base/tree/install.sh" >"$base/out" 2>"$base/err"
+grep -q 'Updating natural language picture search.' "$base/out"
+grep -q 'Natural language picture search did not update.' "$base/out"
+if grep -q 'already current' "$base/out"; then
+    echo "A different picture-search commit was treated as current" >&2
+    exit 1
+fi
+grep -q 'pip install' "$PIP_LOG"
+write_picture_record "$model_rev" "$ml_rev"
+: > "$PIP_LOG"
+PATH="$base/bin:/usr/bin:/bin" KVISION_PICTURE_FORCE=1 KVISION_CHECK=update-picture HOME="$base/home" \
+    "$base/tree/install.sh" >"$base/out" 2>"$base/err"
+grep -q 'Reinstalling natural language picture search.' "$base/out"
+grep -q 'Natural language picture search did not update.' "$base/out"
+if grep -q 'already current' "$base/out"; then
+    echo "A forced reinstall stopped because the commits matched" >&2
+    exit 1
+fi
+grep -q 'pip install' "$PIP_LOG"
+unset KVISION_PICTURE_FORCE || true
 PATH="$base/bin:/usr/bin:/bin" KVISION_CHECK=update-other HOME="$base/home" \
     "$base/tree/install.sh" >"$base/out" 2>"$base/err"
 grep -q 'The "Other" picture detector is not installed. Nothing was downloaded.' "$base/out"
 [ ! -s "$UPSCAYL_NET_LOG" ]
+
+# An installed detector with the same package and model stops. Reinstall downloads the model again.
+other_home=$HOME/.local/share/kvision/other-score
+mkdir -p "$other_home/venv/bin" "$other_home/models/yolo26n"
+printf 'weights\n' > "$other_home/models/yolo26n/model.onnx"
+cat > "$other_home/venv/bin/python" <<'EOF'
+#!/bin/sh
+printf '%s\n' "$*" >> "${PIP_LOG:-/tmp/pip-log-missing}"
+if [ "$1" = "-m" ] && [ "$2" = "pip" ]; then
+    case "$3" in
+        --version) exit 0 ;;
+        show)
+            case "$4" in
+                sparrow-engine)
+                    printf 'Version: 1.2.3\n'
+                    exit 0
+                    ;;
+            esac
+            exit 1
+            ;;
+        install) exit 0 ;;
+    esac
+    exit 1
+fi
+if [ "$1" = "-" ]; then
+    printf 'model-force %s\n' "$4" >> "${PIP_LOG:-/tmp/pip-log-missing}"
+    exit 0
+fi
+exit 1
+EOF
+chmod +x "$other_home/venv/bin/python"
+: > "$PIP_LOG"
+PATH="/usr/bin:/bin" KVISION_CHECK=update-other HOME="$base/home" \
+    "$base/tree/install.sh" >"$base/out" 2>"$base/err"
+grep -q 'The "Other" picture detector is already current.' "$base/out"
+grep -q 'pip install' "$PIP_LOG"
+grep -q 'model-force 0' "$PIP_LOG"
+if grep -q 'model-force 1' "$PIP_LOG"; then
+    echo "A current detector re-downloaded its model" >&2
+    exit 1
+fi
+: > "$PIP_LOG"
+PATH="/usr/bin:/bin" KVISION_OTHER_FORCE=1 KVISION_CHECK=update-other HOME="$base/home" \
+    "$base/tree/install.sh" >"$base/out" 2>"$base/err"
+grep -q 'Reinstalling the "Other" picture detector.' "$base/out"
+grep -q 'The "Other" picture detector is updated.' "$base/out"
+if grep -q 'already current' "$base/out"; then
+    echo "A forced detector reinstall stopped because the model was present" >&2
+    exit 1
+fi
+grep -q 'model-force 1' "$PIP_LOG"
+unset KVISION_OTHER_FORCE || true
+rm -rf "$other_home/models/yolo26n"
+: > "$PIP_LOG"
+PATH="/usr/bin:/bin" KVISION_CHECK=update-other HOME="$base/home" \
+    "$base/tree/install.sh" >"$base/out" 2>"$base/err"
+grep -q 'The "Other" picture detector is updated.' "$base/out"
+if grep -q 'already current' "$base/out"; then
+    echo "A missing detector model was treated as current" >&2
+    exit 1
+fi
+rm -rf "$other_home"
 
 # An installed Upscayl is replaced. The stub download fails, and the other tools are not mentioned.
 place_bin "$share/upscayl-bin"
@@ -226,6 +348,92 @@ if grep -q 'Updating the "Other" picture detector.' "$base/out"; then
     echo "A missing detector was offered an update" >&2
     exit 1
 fi
+
+# A recorded release and valid model files stop the Upscayl update. Reinstall downloads again.
+cat > "$base/bin/curl" <<'EOF'
+#!/bin/sh
+printf '%s\n' "$*" >> "$UPSCAYL_NET_LOG"
+out=
+prev=
+for arg in "$@"; do
+    if [ "$prev" = "-o" ]; then
+        out=$arg
+    fi
+    prev=$arg
+done
+case "$*" in
+    *--help*)
+        printf '%s\n' '--no-progress-meter'
+        exit 0
+        ;;
+    *releases/latest*)
+        printf '%s\n' 'https://example.test/upscayl-2026-linux.zip' > "$out"
+        exit 0
+        ;;
+esac
+exit 1
+EOF
+chmod +x "$base/bin/curl"
+place_ready_upscayl() {
+    local dir=$share/models
+    mkdir -p "$dir"
+    place_bin "$share/upscayl-bin"
+    dd if=/dev/zero of="$dir/upscayl-standard-4x.param" bs=1000 count=1 status=none
+    dd if=/dev/zero of="$dir/upscayl-standard-4x.bin" bs=1000000 count=1 status=none
+    dd if=/dev/zero of="$dir/high-fidelity-4x.param" bs=1000 count=1 status=none
+    dd if=/dev/zero of="$dir/high-fidelity-4x.bin" bs=1000000 count=1 status=none
+    dd if=/dev/zero of="$dir/upscayl-lite-4x.param" bs=1000 count=1 status=none
+    dd if=/dev/zero of="$dir/upscayl-lite-4x.bin" bs=100000 count=1 status=none
+}
+place_ready_upscayl
+printf '%s\n' 'https://example.test/upscayl-2026-linux.zip' > "$share/release-url"
+: > "$UPSCAYL_NET_LOG"
+PATH="$base/bin:/usr/bin:/bin" KVISION_CHECK=update-upscayl HOME="$base/home" \
+    "$base/tree/install.sh" >"$base/out" 2>"$base/err"
+grep -q 'Upscayl is already current.' "$base/out"
+grep -q 'releases/latest' "$UPSCAYL_NET_LOG"
+if grep -q 'resources/models' "$UPSCAYL_NET_LOG"; then
+    echo "A current Upscayl downloaded a model" >&2
+    exit 1
+fi
+if grep -q 'example.test/upscayl-2026-linux.zip' "$UPSCAYL_NET_LOG"; then
+    echo "A current Upscayl downloaded the program" >&2
+    exit 1
+fi
+printf '%s\n' 'https://example.test/old-linux.zip' > "$share/release-url"
+: > "$UPSCAYL_NET_LOG"
+PATH="$base/bin:/usr/bin:/bin" KVISION_CHECK=update-upscayl HOME="$base/home" \
+    "$base/tree/install.sh" >"$base/out" 2>"$base/err"
+grep -q 'Upscayl did not update.' "$base/out"
+grep -q 'example.test/upscayl-2026-linux.zip' "$UPSCAYL_NET_LOG"
+if grep -q 'resources/models' "$UPSCAYL_NET_LOG"; then
+    echo "A failed program download continued into the models" >&2
+    exit 1
+fi
+if grep -q 'already current' "$base/out"; then
+    echo "A different Upscayl release was treated as current" >&2
+    exit 1
+fi
+place_ready_upscayl
+printf '%s\n' 'https://example.test/upscayl-2026-linux.zip' > "$share/release-url"
+: > "$UPSCAYL_NET_LOG"
+PATH="$base/bin:/usr/bin:/bin" KVISION_UPSCAYL_FORCE=1 KVISION_CHECK=update-upscayl HOME="$base/home" \
+    "$base/tree/install.sh" >"$base/out" 2>"$base/err"
+grep -q 'Reinstalling Upscayl.' "$base/out"
+grep -q 'Upscayl did not update.' "$base/out"
+grep -q 'example.test/upscayl-2026-linux.zip' "$UPSCAYL_NET_LOG"
+if grep -q 'already current' "$base/out"; then
+    echo "A forced Upscayl reinstall stopped because the release matched" >&2
+    exit 1
+fi
+unset KVISION_UPSCAYL_FORCE || true
+cat > "$base/bin/curl" <<'EOF'
+#!/bin/sh
+echo curl >> "$UPSCAYL_NET_LOG"
+exit 1
+EOF
+chmod +x "$base/bin/curl"
+rm -f "$share/release-url"
 
 # Debian can have Python without the python3-venv package. Creating an
 # environment then fails and leaves a half-made folder. Settings cannot ask

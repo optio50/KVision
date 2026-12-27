@@ -744,13 +744,24 @@ fetch_url_named() {
     fi
 }
 
+# A model file is usable when it is present, large enough, and not a Git LFS pointer.
+upscayl_file_ready() {
+    local dest=$1 min=$2 size
+    [ -f "$dest" ] || return 1
+    size=$(wc -c < "$dest")
+    [ "$size" -ge "$min" ] || return 1
+    ! grep -q 'git-lfs.github.com' "$dest"
+}
+
+upscayl_standard_ready() {
+    upscayl_file_ready "$UPSCAYL_HOME/models/upscayl-standard-4x.param" 1000 \
+        && upscayl_file_ready "$UPSCAYL_HOME/models/upscayl-standard-4x.bin" 1000000
+}
+
 fetch_upscayl_model() {
     local name=$1 min=$2 dest=$3 tmp size
-    if [ "${KVISION_UPSCAYL_FORCE:-}" != 1 ] && [ -f "$dest" ]; then
-        size=$(wc -c < "$dest")
-        if [ "$size" -ge "$min" ] && ! grep -q 'git-lfs.github.com' "$dest"; then
-            return 0
-        fi
+    if [ "${KVISION_UPSCAYL_FORCE:-}" != 1 ] && upscayl_file_ready "$dest" "$min"; then
+        return 0
     fi
     tmp=$(mktemp) || return 1
     if ! fetch_url_named "https://raw.githubusercontent.com/upscayl/upscayl/main/resources/models/$name" "$tmp"; then
@@ -770,84 +781,90 @@ fetch_upscayl_model() {
     mv "$tmp" "$dest"
 }
 
-install_upscayl() {
-    local bin=""
-    if [ "${KVISION_UPSCAYL_FORCE:-}" = 1 ] || ! bin=$(upscayl_bin_path); then
-        local arch tmp unpack url zip saved
-        arch=$(uname -m)
-        case "$arch" in
-            x86_64|amd64) ;;
-            *)
-                echo "This installer places the x86-64 Upscayl build. This computer is $arch."
-                return 1
-                ;;
-        esac
-        if ! command -v curl >/dev/null 2>&1 && ! command -v wget >/dev/null 2>&1; then
-            echo "curl or wget is needed to download Upscayl."
-            return 1
-        fi
-        tmp=$(mktemp -d) || return 1
-        if ! fetch_url_named "https://api.github.com/repos/upscayl/upscayl-ncnn/releases/latest" "$tmp/release.json"; then
-            rm -rf "$tmp"
-            echo "Could not find the Upscayl download."
-            return 1
-        fi
-        url=$(grep -o 'https://[^"[:space:]]*-linux\.zip' "$tmp/release.json" | head -n 1 || true)
-        if [ -z "$url" ]; then
-            rm -rf "$tmp"
-            echo "Could not find the Linux Upscayl download."
-            return 1
-        fi
-        if ! fetch_url_named "$url" "$tmp/upscayl.zip"; then
-            rm -rf "$tmp"
-            echo "Could not download Upscayl."
-            return 1
-        fi
-        unpack=$tmp/unpack
-        mkdir -p "$unpack" || { rm -rf "$tmp"; return 1; }
-        if command -v unzip >/dev/null 2>&1; then
-            if ! unzip -q -o "$tmp/upscayl.zip" -d "$unpack"; then
-                rm -rf "$tmp"
-                echo "Could not unpack Upscayl."
-                return 1
-            fi
-        elif command -v python3 >/dev/null 2>&1; then
-            if ! python3 -m zipfile -e "$tmp/upscayl.zip" "$unpack"; then
-                rm -rf "$tmp"
-                echo "Could not unpack Upscayl."
-                return 1
-            fi
-        else
-            rm -rf "$tmp"
-            echo "unzip is needed to unpack Upscayl."
-            return 1
-        fi
-        saved=$(find "$unpack" -type f -name upscayl-bin -print | head -n 1 || true)
-        case "$saved" in
-            "$unpack"/*) ;;
-            *)
-                rm -rf "$tmp"
-                echo "The Upscayl download did not contain upscayl-bin."
-                return 1
-                ;;
-        esac
-        mkdir -p "$UPSCAYL_HOME" || { rm -rf "$tmp"; return 1; }
-        if ! install -m 755 "$saved" "$UPSCAYL_HOME/upscayl-bin"; then
-            rm -rf "$tmp"
-            echo "Could not save upscayl-bin."
-            return 1
-        fi
-        rm -rf "$tmp"
-        bin=$UPSCAYL_HOME/upscayl-bin
-        if ! "$bin" -h >/dev/null 2>"$UPSCAYL_HOME/upscayl-start.err"; then
-            if grep -q 'error while loading shared libraries' "$UPSCAYL_HOME/upscayl-start.err"; then
-                rm -f "$UPSCAYL_HOME/upscayl-start.err"
-                echo "Upscayl did not start. A library it needs is missing."
-                return 1
-            fi
-        fi
-        rm -f "$UPSCAYL_HOME/upscayl-start.err"
+# The Linux zip from the latest Upscayl release. Empty on failure.
+upscayl_latest_zip_url() {
+    local tmp url
+    tmp=$(mktemp) || return 1
+    if ! fetch_url_named "https://api.github.com/repos/upscayl/upscayl-ncnn/releases/latest" "$tmp"; then
+        rm -f "$tmp"
+        return 1
     fi
+    url=$(grep -o 'https://[^"[:space:]]*-linux\.zip' "$tmp" | head -n 1 || true)
+    rm -f "$tmp"
+    [ -n "$url" ] || return 1
+    printf '%s\n' "$url"
+}
+
+# Saves one release zip as upscayl-bin and records its address.
+upscayl_save_release() {
+    local url=$1 tmp unpack saved bin
+    if ! command -v curl >/dev/null 2>&1 && ! command -v wget >/dev/null 2>&1; then
+        echo "curl or wget is needed to download Upscayl."
+        return 1
+    fi
+    case "$(uname -m)" in
+        x86_64|amd64) ;;
+        *)
+            echo "This installer places the x86-64 Upscayl build. This computer is $(uname -m)."
+            return 1
+            ;;
+    esac
+    tmp=$(mktemp -d) || return 1
+    if ! fetch_url_named "$url" "$tmp/upscayl.zip"; then
+        rm -rf "$tmp"
+        echo "Could not download Upscayl."
+        return 1
+    fi
+    unpack=$tmp/unpack
+    mkdir -p "$unpack" || { rm -rf "$tmp"; return 1; }
+    if command -v unzip >/dev/null 2>&1; then
+        if ! unzip -q -o "$tmp/upscayl.zip" -d "$unpack"; then
+            rm -rf "$tmp"
+            echo "Could not unpack Upscayl."
+            return 1
+        fi
+    elif command -v python3 >/dev/null 2>&1; then
+        if ! python3 -m zipfile -e "$tmp/upscayl.zip" "$unpack"; then
+            rm -rf "$tmp"
+            echo "Could not unpack Upscayl."
+            return 1
+        fi
+    else
+        rm -rf "$tmp"
+        echo "unzip is needed to unpack Upscayl."
+        return 1
+    fi
+    saved=$(find "$unpack" -type f -name upscayl-bin -print | head -n 1 || true)
+    case "$saved" in
+        "$unpack"/*) ;;
+        *)
+            rm -rf "$tmp"
+            echo "The Upscayl download did not contain upscayl-bin."
+            return 1
+            ;;
+    esac
+    mkdir -p "$UPSCAYL_HOME" || { rm -rf "$tmp"; return 1; }
+    if ! install -m 755 "$saved" "$UPSCAYL_HOME/upscayl-bin"; then
+        rm -rf "$tmp"
+        echo "Could not save upscayl-bin."
+        return 1
+    fi
+    rm -rf "$tmp"
+    bin=$UPSCAYL_HOME/upscayl-bin
+    if ! "$bin" -h >/dev/null 2>"$UPSCAYL_HOME/upscayl-start.err"; then
+        if grep -q 'error while loading shared libraries' "$UPSCAYL_HOME/upscayl-start.err"; then
+            rm -f "$UPSCAYL_HOME/upscayl-start.err"
+            echo "Upscayl did not start. A library it needs is missing."
+            return 1
+        fi
+    fi
+    rm -f "$UPSCAYL_HOME/upscayl-start.err"
+    printf '%s\n' "$url" > "$UPSCAYL_HOME/release-url"
+    return 0
+}
+
+upscayl_fetch_models() {
+    local optional=0
     mkdir -p "$UPSCAYL_HOME/models" || return 1
     if ! fetch_upscayl_model upscayl-standard-4x.param 1000 "$UPSCAYL_HOME/models/upscayl-standard-4x.param"; then
         echo "Could not download the Standard Upscayl model."
@@ -857,7 +874,6 @@ install_upscayl() {
         echo "Could not download the Standard Upscayl model."
         return 1
     fi
-    local optional=0
     fetch_upscayl_model high-fidelity-4x.param 1000 "$UPSCAYL_HOME/models/high-fidelity-4x.param" || optional=1
     fetch_upscayl_model high-fidelity-4x.bin 1000000 "$UPSCAYL_HOME/models/high-fidelity-4x.bin" || optional=1
     fetch_upscayl_model upscayl-lite-4x.param 1000 "$UPSCAYL_HOME/models/upscayl-lite-4x.param" || optional=1
@@ -869,6 +885,35 @@ Download high-fidelity-4x.param, high-fidelity-4x.bin, upscayl-lite-4x.param, an
         printf '\n%s\n' "$UPSCAYL_NOTE"
     fi
     return 0
+}
+
+upscayl_optional_ready() {
+    upscayl_file_ready "$UPSCAYL_HOME/models/high-fidelity-4x.param" 1000 \
+        && upscayl_file_ready "$UPSCAYL_HOME/models/high-fidelity-4x.bin" 1000000 \
+        && upscayl_file_ready "$UPSCAYL_HOME/models/upscayl-lite-4x.param" 1000 \
+        && upscayl_file_ready "$UPSCAYL_HOME/models/upscayl-lite-4x.bin" 100000
+}
+
+upscayl_path_note() {
+    if command -v upscayl-bin >/dev/null 2>&1; then
+        local found
+        found=$(command -v upscayl-bin)
+        if [ "$found" != "$UPSCAYL_HOME/upscayl-bin" ]; then
+            echo "Saved the new Upscayl in $UPSCAYL_HOME. A copy earlier on the program path is still the one KVision runs."
+        fi
+    fi
+}
+
+install_upscayl() {
+    if [ "${KVISION_UPSCAYL_FORCE:-}" = 1 ] || ! upscayl_bin_path >/dev/null; then
+        local url
+        url=$(upscayl_latest_zip_url) || {
+            echo "Could not find the Upscayl download."
+            return 1
+        }
+        upscayl_save_release "$url" || return 1
+    fi
+    upscayl_fetch_models
 }
 
 immich_code_ready() {
@@ -1034,28 +1079,88 @@ update_immich_cpu() {
 }
 
 # Replaces an installed Upscayl. A missing copy stays missing.
+# Update asks which program zip is current and leaves a valid model file.
+# KVISION_UPSCAYL_FORCE=1 downloads the program and the models again.
 update_upscayl() {
     if ! upscayl_bin_path >/dev/null 2>&1 && [ ! -x "$UPSCAYL_HOME/upscayl-bin" ]; then
         echo "Upscayl is not installed. Nothing was downloaded."
         return 0
     fi
-    echo "Updating Upscayl."
-    if KVISION_UPSCAYL_FORCE=1 install_upscayl; then
-        echo "Upscayl is updated."
-        if command -v upscayl-bin >/dev/null 2>&1; then
-            local found
-            found=$(command -v upscayl-bin)
-            if [ "$found" != "$UPSCAYL_HOME/upscayl-bin" ]; then
-                echo "Saved the new Upscayl in $UPSCAYL_HOME. A copy earlier on the program path is still the one KVision runs."
-            fi
+    if [ "${KVISION_UPSCAYL_FORCE:-}" = 1 ]; then
+        echo "Reinstalling Upscayl."
+        if install_upscayl; then
+            echo "Upscayl is updated."
+            upscayl_path_note
+        else
+            echo "Upscayl did not update."
         fi
+        return 0
+    fi
+    echo "Updating Upscayl."
+    local url marker changed=0 had_standard=0 had_optional=0
+    if upscayl_standard_ready; then
+        had_standard=1
+    fi
+    if upscayl_optional_ready; then
+        had_optional=1
+    fi
+    if url=$(upscayl_latest_zip_url); then
+        marker=$(cat "$UPSCAYL_HOME/release-url" 2>/dev/null || true)
+        if [ "$url" != "$marker" ]; then
+            if ! upscayl_save_release "$url"; then
+                echo "Upscayl did not update."
+                return 0
+            fi
+            changed=1
+        fi
+    elif [ "$had_standard" -eq 1 ]; then
+        echo "The Upscayl program version could not be checked. The installed files were left in place."
+        return 0
     else
+        echo "The Upscayl program version could not be checked."
+    fi
+    if ! upscayl_fetch_models; then
         echo "Upscayl did not update."
+        return 0
+    fi
+    if [ "$had_standard" -eq 0 ] || { [ "$had_optional" -eq 0 ] && upscayl_optional_ready; }; then
+        changed=1
+    fi
+    if [ "$changed" -eq 1 ]; then
+        echo "Upscayl is updated."
+        upscayl_path_note
+    elif [ -z "${UPSCAYL_NOTE:-}" ]; then
+        echo "Upscayl is already current."
     fi
     return 0
 }
 
-# Reinstalls natural language picture search when its files are already here. A missing service stays missing.
+# The commit pip recorded for one installed package, from its direct_url.json.
+picture_installed_commit() {
+    local name=$1 dir file commit
+    for dir in "$IMMICH_VENV"/lib/python*/site-packages/"${name}"-*.dist-info; do
+        [ -d "$dir" ] || continue
+        file=$dir/direct_url.json
+        [ -f "$file" ] || continue
+        commit=$(sed -n 's/.*"commit_id"[[:space:]]*:[[:space:]]*"\([0-9a-f][0-9a-f]*\)".*/\1/p' "$file" | head -n 1)
+        [ -n "$commit" ] || return 1
+        printf '%s\n' "$commit"
+        return 0
+    done
+    return 1
+}
+
+# True when both installed copies are the commits this installer asks for.
+picture_search_current() {
+    local model ml
+    model=$(picture_installed_commit immich_model) || return 1
+    ml=$(picture_installed_commit immich_ml) || return 1
+    [ "$model" = "$IMMICH_MODEL_REV" ] && [ "$ml" = "$IMMICH_ML_REV" ]
+}
+
+# Reinstalls natural language picture search when its files are already here.
+# A missing service stays missing. The same two commits stop the update.
+# KVISION_PICTURE_FORCE=1 downloads them again.
 update_picture_service() {
     if ! python_venv_has_pip "$IMMICH_VENV"; then
         if [ -d "$IMMICH_VENV" ]; then
@@ -1064,7 +1169,15 @@ update_picture_service() {
         echo "Natural language picture search is not installed. Nothing was downloaded."
         return 0
     fi
-    echo "Updating natural language picture search."
+    if [ "${KVISION_PICTURE_FORCE:-}" != 1 ] && picture_search_current; then
+        echo "Natural language picture search is already current."
+        return 0
+    fi
+    if [ "${KVISION_PICTURE_FORCE:-}" = 1 ]; then
+        echo "Reinstalling natural language picture search."
+    else
+        echo "Updating natural language picture search."
+    fi
     if update_immich_cpu; then
         echo "Natural language picture search is updated."
     else
@@ -1073,8 +1186,25 @@ update_picture_service() {
     return 0
 }
 
+# True when the detector model directory already holds a file.
+other_model_present() {
+    [ -d "$OTHER_HOME/models/$OTHER_MODEL" ] || return 1
+    [ -n "$(find "$OTHER_HOME/models/$OTHER_MODEL" -type f -print -quit)" ]
+}
+
+other_model_stamp() {
+    find "$OTHER_HOME/models/$OTHER_MODEL" -type f -printf '%T@\n' 2>/dev/null | sort -n | tail -n 1 || true
+}
+
+other_package_version() {
+    "$1" -m pip show sparrow-engine 2>/dev/null | sed -n 's/^Version: //p' | head -n 1 || true
+}
+
 # Reinstalls the CPU detector when its program is already here. A missing detector stays missing.
+# Update asks pip for a newer package and leaves an installed model unless its checksum changed.
+# KVISION_OTHER_FORCE=1 downloads the model again.
 update_other_score() {
+    local py before_ver after_ver before_stamp after_stamp had=0
     if ! python_venv_has_pip "$OTHER_VENV"; then
         if [ -d "$OTHER_VENV" ]; then
             remove_half_made_venv "$OTHER_VENV" || true
@@ -1082,9 +1212,31 @@ update_other_score() {
         echo "The \"Other\" picture detector is not installed. Nothing was downloaded."
         return 0
     fi
+    if [ "${KVISION_OTHER_FORCE:-}" = 1 ]; then
+        echo "Reinstalling the \"Other\" picture detector."
+        if install_other_score && other_score_ready; then
+            echo "The \"Other\" picture detector is updated."
+        else
+            echo "The \"Other\" picture detector did not update."
+        fi
+        return 0
+    fi
     echo "Updating the \"Other\" picture detector."
-    if KVISION_OTHER_FORCE=1 install_other_score && other_score_ready; then
-        echo "The \"Other\" picture detector is updated."
+    py=$OTHER_VENV/bin/python
+    if other_model_present; then
+        had=1
+    fi
+    before_ver=$(other_package_version "$py")
+    before_stamp=$(other_model_stamp)
+    if install_other_score && other_score_ready; then
+        after_ver=$(other_package_version "$py")
+        after_stamp=$(other_model_stamp)
+        if [ "$had" -eq 1 ] && [ -n "$before_ver" ] && [ "$before_ver" = "$after_ver" ] \
+            && [ "$before_stamp" = "$after_stamp" ]; then
+            echo "The \"Other\" picture detector is already current."
+        else
+            echo "The \"Other\" picture detector is updated."
+        fi
     else
         echo "The \"Other\" picture detector did not update."
     fi

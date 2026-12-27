@@ -156,8 +156,11 @@ public:
     bool claimDescription();
     void releaseDescription();
     Q_INVOKABLE void updateUpscayl();
+    Q_INVOKABLE void reinstallUpscayl();
     Q_INVOKABLE void updatePictureService();
+    Q_INVOKABLE void reinstallPictureService();
     Q_INVOKABLE void updateOtherScore();
+    Q_INVOKABLE void reinstallOtherScore();
     Q_INVOKABLE void installUpscayl();
     Q_INVOKABLE void installPictureService();
     Q_INVOKABLE void installOtherScore();
@@ -217,7 +220,7 @@ private:
     void runWaitingPass();
     void ensureBoxes();
     QString installerScript() const;
-    void runTool(const QString &which, bool install);
+    void runTool(const QString &which, bool install, bool force = false);
     void startRemove(const QString &check, const QString &toolId, const QString &starting,
                      const QString &toolName, bool withPassword, const QString &password);
     void beginToolLog(const QString &line);
