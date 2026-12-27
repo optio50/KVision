@@ -3532,11 +3532,33 @@ FocusScope {
                                         }
                                     }
 
+                                    Text {
+                                        id: toolLogTwenty
+                                        visible: false
+                                        font: toolLogLabel.font
+                                        text: "x\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx\nx"
+                                    }
+
+                                    // Measured outside the scroll box so the box height does not feed back into itself.
+                                    Text {
+                                        id: toolLogMeasure
+                                        visible: false
+                                        width: Math.max(1, toolLogLabel.width)
+                                        font: toolLogLabel.font
+                                        wrapMode: Text.Wrap
+                                        text: toolLogLabel.text
+                                    }
+
                                     ScrollView {
                                         id: toolLogView
+                                        readonly property int toolLogFloor: Math.ceil(toolLogTwenty.implicitHeight)
+                                        readonly property int toolLogWanted: Math.max(toolLogFloor, Math.ceil(toolLogMeasure.implicitHeight))
+                                        readonly property int toolLogLimit: Math.max(toolLogFloor, page4ScrollView.height)
+                                        readonly property int toolLogBox: Math.min(toolLogWanted, toolLogLimit)
                                         Layout.fillWidth: true
-                                        Layout.preferredHeight: Math.min(200, Math.max(36, toolLogLabel.implicitHeight))
-                                        Layout.maximumHeight: 200
+                                        Layout.minimumHeight: toolLogFloor
+                                        Layout.preferredHeight: toolLogBox
+                                        Layout.maximumHeight: toolLogBox
                                         clip: true
                                         ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
                                         background: Rectangle {
@@ -3548,6 +3570,7 @@ FocusScope {
                                         SelectableLabel {
                                             id: toolLogLabel
                                             width: Math.max(1, toolLogView.availableWidth)
+                                            height: Math.max(1, toolLogMeasure.implicitHeight)
                                             text: PictureIndex.toolLog
                                             textColor: "#c5d0da"
                                             font.pixelSize: 11

@@ -40,7 +40,7 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 * **Close follows Ask for confirmation before closing.** With that option off, the red close button on the main window and on an extra window closes without asking.
-* **A picture tool result stays until Close.** Install, Update, and Remove for Upscayl, natural language picture search, and the "Other" picture detector keep their output on the Picture tools screen. Close dismisses it. A long result scrolls inside that box.
+* **A picture tool result stays until Close.** Install, Update, and Remove for Upscayl, natural language picture search, and the "Other" picture detector keep their output on the Picture tools screen. Close dismisses it. The box stays at least twenty lines tall until Close, and it grows with the output, up to the settings page. A longer result scrolls inside that box.
 * **A detection does not flash an empty picture.** The live picture keeps the last frame until the next one is ready. A redraw while that next frame is copied, including a detection frame on a full-screen camera, no longer shows the empty green frame.
 * **Hold to talk keeps the other person's words whole.** The speaker keeps about six tenths of a second of the voice from the camera. A late packet is not replaced with silence, so a word is not cut out. A real pause still goes quiet.
 * **Hold to talk sends speech.** Speaking while the button is held is sent to the camera. The decision uses the microphone itself, before echo cancellation and before the level boost, so a normal voice is not dropped. The microphone's own noise is still not sent. Echo cancellation stays at a level that leaves the voice in place while the camera is playing.
