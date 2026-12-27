@@ -1032,29 +1032,35 @@ FocusScope {
                 Button {
                     id: updateKvisionBtn
                     Layout.fillWidth: true
-                    implicitHeight: 36
+                    Layout.preferredHeight: 40
+                    Layout.minimumHeight: 40
+                    Layout.maximumHeight: 40
                     enabled: !PictureIndex.appUpdating && !PictureIndex.appPasswordWaiting && !PictureIndex.updating
                     hoverEnabled: true
+                    padding: 0
+                    leftPadding: 10
+                    rightPadding: 10
                     text: PictureIndex.appUpdating ? qsTr("Updating…") : qsTr("Update KVision")
                     ToolTip.visible: hovered
                     ToolTip.delay: Compact.toolTipDelay
                     ToolTip.timeout: Compact.toolTipTimeout
-                    ToolTip.text: qsTr("Switch to master, download the latest files, and build. The output stays on this screen.")
+                    ToolTip.text: qsTr("Switch to master, download the latest files, and build. The output opens in its own window.")
                     onClicked: PictureIndex.updateApp()
                     contentItem: Text {
                         text: updateKvisionBtn.text
-                        color: !updateKvisionBtn.enabled ? "#8898a6" : (updateKvisionBtn.hovered ? "#0b0f13" : "#00f5d4")
-                        font.pixelSize: 12
+                        color: updateKvisionBtn.enabled ? "#0b0f13" : "#c5d0da"
+                        font.pixelSize: 13
                         font.bold: true
+                        elide: Text.ElideRight
                         horizontalAlignment: Text.AlignHCenter
                         verticalAlignment: Text.AlignVCenter
                     }
                     background: Rectangle {
-                        color: !updateKvisionBtn.enabled ? "#1c242c"
+                        color: !updateKvisionBtn.enabled ? "#243038"
                              : (updateKvisionBtn.pressed ? "#00c4aa"
-                                : (updateKvisionBtn.hovered ? "#00f5d4" : "transparent"))
+                                : (updateKvisionBtn.hovered ? "#00ffd8" : "#00f5d4"))
                         radius: 6
-                        border.color: updateKvisionBtn.enabled ? "#00f5d4" : "#2a3540"
+                        border.color: updateKvisionBtn.enabled ? "#00c4aa" : "#3d4d5c"
                         border.width: 1
                     }
                 }
@@ -5796,28 +5802,45 @@ FocusScope {
         }
     }
 
-    Rectangle {
-        id: appUpdatePanel
+    Window {
+        id: appUpdateWindow
+        width: 820
+        height: 560
+        minimumWidth: 520
+        minimumHeight: 360
+        title: qsTr("Update KVision")
+        color: "#0f151b"
+        flags: Qt.Window
         visible: PictureIndex.appLog !== ""
-        z: 5
-        anchors.left: pagesStack.left
-        anchors.top: pagesStack.top
-        anchors.right: pagesStack.right
-        anchors.bottom: pagesStack.bottom
-        color: "#0b0f13"
+
+        onVisibleChanged: {
+            if (!visible)
+                return
+            x = Math.round((Screen.width - width) / 2)
+            y = Math.round((Screen.height - height) / 2)
+            raise()
+            requestActivate()
+        }
+        onClosing: {
+            if (PictureIndex.appUpdating || PictureIndex.appPasswordWaiting) {
+                close.accepted = false
+                return
+            }
+            PictureIndex.clearAppLog()
+        }
 
         ColumnLayout {
             anchors.fill: parent
-            anchors.margins: 24
+            anchors.margins: 16
             spacing: 12
 
             RowLayout {
                 Layout.fillWidth: true
-                spacing: 8
+                spacing: 12
                 Text {
                     text: qsTr("Update KVision")
                     color: "#00f5d4"
-                    font.pixelSize: 16
+                    font.pixelSize: 18
                     font.bold: true
                     Layout.fillWidth: true
                 }
@@ -5825,24 +5848,24 @@ FocusScope {
                     id: appLogClose
                     text: qsTr("Close")
                     enabled: !PictureIndex.appUpdating && !PictureIndex.appPasswordWaiting
-                    Layout.preferredHeight: 28
-                    padding: 4
-                    leftPadding: 12
-                    rightPadding: 12
+                    Layout.preferredWidth: 88
+                    Layout.preferredHeight: 36
+                    Layout.minimumHeight: 36
+                    padding: 0
                     onClicked: PictureIndex.clearAppLog()
                     background: Rectangle {
-                        color: !appLogClose.enabled ? "#1c242c"
+                        color: !appLogClose.enabled ? "#243038"
                              : (appLogClose.pressed ? "#00c4aa"
                                 : (appLogClose.hovered ? "#00ffd8" : "#00f5d4"))
-                        radius: 4
-                        border.color: appLogClose.enabled ? "#00c4aa" : "#2a3540"
+                        radius: 6
+                        border.color: appLogClose.enabled ? "#00c4aa" : "#3d4d5c"
                         border.width: 1
                     }
                     contentItem: Text {
                         text: appLogClose.text
-                        color: appLogClose.enabled ? "#0b0f13" : "#8898a6"
-                        font.bold: appLogClose.enabled
-                        font.pixelSize: 11
+                        color: appLogClose.enabled ? "#0b0f13" : "#c5d0da"
+                        font.bold: true
+                        font.pixelSize: 13
                         horizontalAlignment: Text.AlignHCenter
                         verticalAlignment: Text.AlignVCenter
                     }
@@ -5852,8 +5875,8 @@ FocusScope {
             Text {
                 Layout.fillWidth: true
                 wrapMode: Text.WordWrap
-                color: "#8898a6"
-                font.pixelSize: 12
+                color: "#e8eef4"
+                font.pixelSize: 14
                 text: qsTr("Switching to master, then downloading the latest files and building. Close KVision and open it again when this finishes.")
             }
 
@@ -5864,17 +5887,21 @@ FocusScope {
                 clip: true
                 ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
                 background: Rectangle {
-                    color: "#0f151b"
-                    border.color: "#2a3540"
-                    radius: 4
+                    color: "#0b0f13"
+                    border.color: "#3d4d5c"
+                    radius: 6
                 }
 
                 SelectableLabel {
                     id: appLogLabel
-                    width: Math.max(1, appLogView.availableWidth)
+                    width: Math.max(1, appLogView.availableWidth - 16)
+                    leftPadding: 8
+                    rightPadding: 8
+                    topPadding: 8
+                    bottomPadding: 8
                     text: PictureIndex.appLog
-                    textColor: "#c5d0da"
-                    font.pixelSize: 12
+                    textColor: "#e8eef4"
+                    font.pixelSize: 14
                     font.family: "monospace"
                     wrapMode: TextEdit.Wrap
                     onTextChanged: {
