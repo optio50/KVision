@@ -7,11 +7,13 @@
 #include <QFileInfo>
 #include <QImage>
 #include <QString>
+#include <QStringList>
 #include <QSize>
 #include <QVector>
 
 // A picture the camera called Other can be sorted after the still is saved.
-// The program keeps the highest score. The model label "car" is a vehicle.
+// The program keeps the highest score. The lists below are the words that
+// become Human, Vehicle, or Animal. Anything else stays Other.
 // A score under the floor stays Other.
 
 struct OtherScoreHit
@@ -139,11 +141,25 @@ inline bool otherScoreRetryFull(bool usedCrop, const QString &target)
 inline QString otherScoreMapLabel(const QString &label)
 {
     const QString word = label.trimmed().toLower();
-    if (word == QLatin1String("person") || word == QLatin1String("human"))
+    static const QStringList human = {
+        QStringLiteral("person"), QStringLiteral("human")
+    };
+    static const QStringList vehicle = {
+        QStringLiteral("bicycle"), QStringLiteral("car"), QStringLiteral("motorcycle"),
+        QStringLiteral("airplane"), QStringLiteral("bus"), QStringLiteral("train"),
+        QStringLiteral("truck"), QStringLiteral("boat"), QStringLiteral("vehicle")
+    };
+    static const QStringList animal = {
+        QStringLiteral("bird"), QStringLiteral("cat"), QStringLiteral("dog"),
+        QStringLiteral("horse"), QStringLiteral("sheep"), QStringLiteral("cow"),
+        QStringLiteral("elephant"), QStringLiteral("bear"), QStringLiteral("zebra"),
+        QStringLiteral("giraffe"), QStringLiteral("animal")
+    };
+    if (human.contains(word))
         return QStringLiteral("human");
-    if (word == QLatin1String("car") || word == QLatin1String("vehicle"))
+    if (vehicle.contains(word))
         return QStringLiteral("vehicle");
-    if (word == QLatin1String("animal"))
+    if (animal.contains(word))
         return QStringLiteral("animal");
     return QString();
 }

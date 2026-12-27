@@ -5,6 +5,7 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Added
+* **The "Other" picture detector uses YOLO.** It scores with the compact Ultralytics YOLO26n model. A person is Human. A bicycle, car, motorcycle, airplane, bus, train, truck, or boat is Vehicle. A bird, cat, dog, horse, sheep, cow, elephant, bear, zebra, or giraffe is Animal. Anything else stays Other. A stored tag still needs a score of 0.20 or higher.
 * **A new recorder is checked on the three services KVision uses.** Connect & Discover, and Save & Update, check the SDK login, the web page, and RTSP. When one does not answer, a warning names it and says which switch to turn on. A refused password is reported as a password. Enhanced SDK Service is the encrypted SDK, and KVision does not use it.
 * **The main toolbar opens playback.** A play button opens the playback screen, sized for the timeline controls, with no camera selected.
 * **Each picture tool can be removed on its own.** Settings, Detection, Picture tools puts each tool on one row: the name, then Install or Update, and Remove when that tool is installed. Each button changes only that tool. KVision, settings, and saved pictures stay. When a file needs administrator permission, that screen asks for the password in a dialog. From a terminal, `./install.sh --remove-upscayl`, `--remove-picture`, or `--remove-other` asks for the password at the prompt.

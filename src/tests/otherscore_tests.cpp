@@ -23,8 +23,15 @@ TEST(OtherScore, HighestScoreBecomesTheTag)
     EXPECT_EQ(otherScoreTarget({{QStringLiteral("car"), 0.199}}), QStringLiteral("other"));
     EXPECT_EQ(otherScoreTarget({{QStringLiteral("tree"), 0.90}}), QStringLiteral("other"));
     EXPECT_EQ(otherScoreTarget({{QStringLiteral("Vehicle"), 0.50}}), QStringLiteral("vehicle"));
+    EXPECT_EQ(otherScoreTarget({{QStringLiteral("dog"), 0.55}}), QStringLiteral("animal"));
+    EXPECT_EQ(otherScoreTarget({{QStringLiteral("truck"), 0.61}}), QStringLiteral("vehicle"));
+    EXPECT_EQ(otherScoreTarget({{QStringLiteral("chair"), 0.90}}), QStringLiteral("other"));
+    EXPECT_EQ(otherScoreTarget({{QStringLiteral("bear"), 0.70}, {QStringLiteral("car"), 0.40}}),
+              QStringLiteral("animal"));
+    EXPECT_EQ(otherScoreTarget({{QStringLiteral("giraffe"), 0.19}}), QStringLiteral("other"));
+    EXPECT_EQ(otherScoreTarget({{QStringLiteral("bicycle"), 0.33}}), QStringLiteral("vehicle"));
+    EXPECT_EQ(otherScoreTarget({{QStringLiteral("bird"), 0.22}}), QStringLiteral("animal"));
 }
-
 TEST(OtherScore, AFailedCropIsScoredAgainOnTheWholePicture)
 {
     EXPECT_TRUE(otherScoreRetryFull(true, QStringLiteral("other")));
@@ -140,7 +147,7 @@ TEST(OtherScore, InstalledMeansTheProgramTheMarkerAndTheScript)
     ASSERT_TRUE(py.setPermissions(QFile::ExeUser | QFile::ReadUser | QFile::WriteUser));
     QFile marker(ready);
     ASSERT_TRUE(marker.open(QIODevice::WriteOnly));
-    marker.write("MDV6-yolov10-c\n");
+    marker.write("yolo26n\n");
     marker.close();
     EXPECT_FALSE(otherScoreInstalledAt(python, ready, script));
     QFile sc(script);

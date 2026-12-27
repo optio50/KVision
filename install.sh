@@ -72,7 +72,7 @@ IMMICH_HOME=$HOME/.local/share/kvision/immich-ml
 IMMICH_VENV=$IMMICH_HOME/venv
 OTHER_HOME=$HOME/.local/share/kvision/other-score
 OTHER_VENV=$OTHER_HOME/venv
-OTHER_MODEL=MDV6-yolov10-c
+OTHER_MODEL=yolo26n
 PICTURE_UNIT=$HOME/.config/systemd/user/kvision-picture.service
 
 PACKAGES=(
@@ -520,9 +520,9 @@ Install Python 3 and the python3-venv package from your distribution. Debian als
 Then press Install again. The installer removes a half-made folder. If one is still there, delete it with rm -rf ~/.local/share/kvision/other-score. Then run:
 
     python3 -m venv ~/.local/share/kvision/other-score/venv
-    ~/.local/share/kvision/other-score/venv/bin/python -m pip install sparrow-engine
+    ~/.local/share/kvision/other-score/venv/bin/python -m pip install onnxruntime pillow
 
-Use that CPU package. Do not install sparrow-engine-gpu. Set SPARROW_ENGINE_DEVICE to cpu and SPARROW_ENGINE_MODEL_DIR to ~/.local/share/kvision/other-score/models, then download the model ${OTHER_MODEL} with that Python. Install it to keep pictures from being labeled "Other". Cameras are unaffected.
+Use those CPU packages. Do not install sparrow-engine-gpu, onnxruntime-gpu, or onnxruntime-rocm. Download yolo26n.onnx from https://github.com/ultralytics/assets/releases/download/v8.4.0/yolo26n.onnx into ~/.local/share/kvision/other-score/models/yolo26n/yolo26n.onnx. A person is Human. A bicycle, car, motorcycle, airplane, bus, train, truck, or boat is Vehicle. A bird, cat, dog, horse, sheep, cow, elephant, bear, zebra, or giraffe is Animal. Anything else stays Other. Install it to keep pictures from being labeled "Other". Cameras are unaffected.
 EOF
 }
 
@@ -649,7 +649,7 @@ install_other_score() {
     fi
     py=$OTHER_VENV/bin/python
     "$py" -m pip install --upgrade pip || return 1
-    "$py" -m pip install --upgrade sparrow-engine || return 1
+    "$py" -m pip install --upgrade sparrow-engine onnxruntime pillow || return 1
     if "$py" -m pip show sparrow-engine-gpu >/dev/null 2>&1 \
         || "$py" -m pip show onnxruntime-gpu >/dev/null 2>&1 \
         || "$py" -m pip show onnxruntime-rocm >/dev/null 2>&1; then
@@ -663,13 +663,50 @@ install_other_score() {
     mkdir -p "$OTHER_HOME/models" || return 1
     if ! SPARROW_ENGINE_DEVICE=cpu SPARROW_ENGINE_MODEL_DIR="$OTHER_HOME/models" \
         "$py" - "$OTHER_HOME/models" "$OTHER_MODEL" "$force" <<'PY'
+import hashlib
 import os
 import sys
+import urllib.request
+
 dest, model, force = sys.argv[1], sys.argv[2], sys.argv[3] == "1"
 os.environ["SPARROW_ENGINE_DEVICE"] = "cpu"
-os.environ["SPARROW_ENGINE_MODEL_DIR"] = dest
-import sparrow_engine as spe
-spe.download_model(model, dest=dest, force=force)
+os.environ.pop("CUDA_VISIBLE_DEVICES", None)
+if model != "yolo26n":
+    sys.exit(1)
+url = "https://github.com/ultralytics/assets/releases/download/v8.4.0/yolo26n.onnx"
+digest = "2e947b787d9e787b93a16772a5f55b1d4d8c4d86f53146149c5d6a642442d6f7"
+folder = os.path.join(dest, model)
+os.makedirs(folder, exist_ok=True)
+path = os.path.join(folder, "yolo26n.onnx")
+partial = path + ".part"
+
+def file_digest(file_path):
+    hashed = hashlib.sha256()
+    with open(file_path, "rb") as handle:
+        while True:
+            block = handle.read(1024 * 1024)
+            if not block:
+                break
+            hashed.update(block)
+    return hashed.hexdigest()
+
+if os.path.isfile(path) and not force and file_digest(path) == digest:
+    sys.exit(0)
+try:
+    request = urllib.request.Request(url, headers={"User-Agent": "KVision-installer"})
+    with urllib.request.urlopen(request, timeout=60) as response, open(partial, "wb") as handle:
+        while True:
+            block = response.read(1024 * 1024)
+            if not block:
+                break
+            handle.write(block)
+    if file_digest(partial) != digest:
+        raise ValueError("checksum")
+    os.replace(partial, path)
+except Exception:
+    if os.path.exists(partial):
+        os.remove(partial)
+    raise
 PY
     then
         echo "The \"Other\" picture model did not download."
