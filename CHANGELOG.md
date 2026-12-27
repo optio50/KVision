@@ -35,6 +35,7 @@ All notable changes to this project will be documented in this file.
 * **The installer installs the Python virtual environment.** A computer that has Python but not the python3-venv package can create natural language picture search. A half-made folder from a failed attempt is replaced.
 
 ### Changed
+* **The settings gear matches the picture.** The options button, an extra window, the manual, and the Settings row use that eight-tooth cog, with a clear hole. The toolbar gear stays orange.
 * **Close turns teal when a picture-tool command finishes.** While Install, Update, or Remove is still running, Close stays dim. When the command finishes, Close turns teal.
 * **The picture-index line sits under Index saved pictures.** Finished, and the line that says how many pictures were already described, is directly under that button.
 * **Installer downloads hide curl's progress meter.** A failed download still prints the error, including an HTTP 503 and its retry.
