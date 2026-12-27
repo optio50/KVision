@@ -1068,6 +1068,14 @@ Popup {
             wrapMode: Text.WordWrap
         }
 
+        Text {
+            Layout.fillWidth: true
+            text: qsTr("Double-click the row to play the video.")
+            color: "#8aa0b4"
+            font.pixelSize: 12
+            wrapMode: Text.WordWrap
+        }
+
         Rectangle {
             Layout.fillWidth: true
             Layout.preferredHeight: 22
