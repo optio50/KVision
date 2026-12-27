@@ -12,8 +12,10 @@
 #include <QStringList>
 #include <QVector>
 
-// One saved row: when `from` reports a ticked kind, each camera in `to` takes one picture,
-// each camera in `audio` plays its warning sound, and each camera in `flash` flashes its light.
+// One saved row: when `from` reports a ticked kind, each camera in `to` takes one picture
+// for the visit, each camera in `audio` plays its warning sound, and each camera in `flash`
+// flashes its light. A later kind on that row does not ask a snapshot camera again until
+// the visit is over. Another snapshot camera on the row still gets its own picture.
 // The three lists are separate. Keys are "address#channel".
 // A kind may name a zone, "Line crossing zone 2". The kind alone means every zone.
 struct PictureRule {
@@ -302,9 +304,30 @@ inline QString pictureRuleQuietKind(const QVector<PictureRule> &rules, const QSt
     return zoneKind;
 }
 
-inline QStringList pictureRuleFlash(const QVector<PictureRule> &rules, const QString &fromKey, const QString &kind)
+// One picture per snapshot camera on a row, for the visit. Every kind and zone on that row
+// shares the gate, so the first match asks and a later event does not. A second snapshot
+// camera has its own gate. A different row has its own gate, even when it names the same camera.
+// Empty when this event does not ask that camera.
+inline QStringList pictureRulePictureGates(const QVector<PictureRule> &rules, const QString &fromKey,
+                                           const QString &kind, int zone, const QString &target)
 {
-    return pictureRuleCameras(rules, fromKey, kind, &PictureRule::flash, false);
+    QStringList gates;
+    if (fromKey.isEmpty() || kind.isEmpty() || target.isEmpty())
+        return gates;
+    for (const PictureRule &rule : rules) {
+        if (rule.from != fromKey || target == rule.from)
+            continue;
+        if (!pictureRuleKindMatches(rule.kinds, kind, zone))
+            continue;
+        if (!rule.to.contains(target))
+            continue;
+        const QString gate = rule.from + QLatin1Char('\n') + rule.kinds.join(QLatin1Char('\n'))
+                + QLatin1Char('\n') + rule.to.join(QLatin1Char('\n'))
+                + QLatin1Char('|') + target;
+        if (!gates.contains(gate))
+            gates << gate;
+    }
+    return gates;
 }
 
 // The first report of a visit asks. A repeat before the quiet gap does not.

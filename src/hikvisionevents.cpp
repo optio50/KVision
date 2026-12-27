@@ -2495,10 +2495,19 @@ void HikvisionEvents::maybeAskPicture(const Conn *c, const QString &kind, const 
     const qint64 secs = when.toSecsSinceEpoch();
     const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
     for (const QString &to : targets) {
-        const QString gate = from + QLatin1Char('|') + kind + QLatin1Char('|') + to;
-        if (!pictureAskDue(m_askedAt.value(gate, 0), nowMs, kMotionQuietMs))
+        // The first matching event asks this camera. Any other event on that same rule waits
+        // out the visit. A second snapshot camera has its own gate and is asked without waiting
+        // for this picture to come back. The request itself is sent and left to finish later.
+        const QStringList gates = pictureRulePictureGates(m_wPictureRules, from, kind, zone, to);
+        bool due = false;
+        for (const QString &gate : gates) {
+            if (!pictureAskDue(m_askedAt.value(gate, 0), nowMs, kMotionQuietMs))
+                continue;
+            m_askedAt.insert(gate, nowMs);
+            due = true;
+        }
+        if (!due)
             continue;
-        m_askedAt.insert(gate, nowMs);
         // Mark the camera waiting before this function returns, so a stored picture already
         // being pumped holds off. The picture it is storing can be fetched after this snapshot.
         QString postedIp;

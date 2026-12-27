@@ -93,6 +93,44 @@ TEST(PictureRules, AKindWithNoZoneStillMatchesEveryZone)
                                    QStringLiteral("192.168.20.90#1"), &PictureRule::to, true),
               QStringLiteral("Region entrance"));
 }
+
+TEST(PictureRules, OnePicturePerCameraForTheWholeRule)
+{
+    const QString json = QStringLiteral(
+        "[{\"from\":\"192.0.0.99#12\",\"to\":[\"192.168.20.90#1\",\"192.0.0.99#14\"],"
+        "\"audio\":[\"192.0.0.99#2\"],\"flash\":[\"192.0.0.99#2\"],"
+        "\"kinds\":[\"Line crossing zone 1\",\"Line crossing zone 2\",\"Region entrance zone 1\"]},"
+        "{\"from\":\"192.0.0.99#15\",\"to\":[\"192.168.20.90#1\"],"
+        "\"kinds\":[\"Line crossing zone 1\",\"Intrusion zone 2\"]}]");
+    const QVector<PictureRule> rules = parsePictureRules(json);
+    const QString high = QStringLiteral("192.168.20.90#1");
+    const QString other = QStringLiteral("192.0.0.99#14");
+    const QStringList zone1 = pictureRulePictureGates(rules, QStringLiteral("192.0.0.99#12"),
+                                                      QStringLiteral("Line crossing"), 1, high);
+    const QStringList zone2 = pictureRulePictureGates(rules, QStringLiteral("192.0.0.99#12"),
+                                                      QStringLiteral("Line crossing"), 2, high);
+    const QStringList entrance = pictureRulePictureGates(rules, QStringLiteral("192.0.0.99#12"),
+                                                         QStringLiteral("Region entrance"), 1, high);
+    ASSERT_EQ(zone1.size(), 1);
+    EXPECT_EQ(zone2, zone1);
+    EXPECT_EQ(entrance, zone1);
+    EXPECT_TRUE(pictureRulePictureGates(rules, QStringLiteral("192.0.0.99#12"),
+                                        QStringLiteral("Region entrance"), 3, high).isEmpty());
+    const QStringList secondCamera = pictureRulePictureGates(rules, QStringLiteral("192.0.0.99#12"),
+                                                             QStringLiteral("Line crossing"), 1, other);
+    ASSERT_EQ(secondCamera.size(), 1);
+    EXPECT_NE(secondCamera, zone1);
+    const QStringList otherRule = pictureRulePictureGates(rules, QStringLiteral("192.0.0.99#15"),
+                                                          QStringLiteral("Line crossing"), 1, high);
+    ASSERT_EQ(otherRule.size(), 1);
+    EXPECT_NE(otherRule, zone1);
+    EXPECT_EQ(pictureRuleQuietKind(rules, QStringLiteral("192.0.0.99#12"), QStringLiteral("Line crossing"), 1,
+                                   QStringLiteral("192.0.0.99#2"), &PictureRule::audio, false),
+              QStringLiteral("Line crossing zone 1"));
+    EXPECT_EQ(pictureRuleQuietKind(rules, QStringLiteral("192.0.0.99#12"), QStringLiteral("Line crossing"), 2,
+                                   QStringLiteral("192.0.0.99#2"), &PictureRule::flash, false),
+              QStringLiteral("Line crossing zone 2"));
+}
 TEST(PictureRules, DoesNotAskTheSameCameraTwiceOrItself)
 {
     const QString json = QStringLiteral(
