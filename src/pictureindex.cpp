@@ -169,7 +169,89 @@ bool serviceAnswers(QNetworkAccessManager *net, const std::shared_ptr<std::atomi
     return ok && !stop->load();
 }
 
+// [ 12%] from make, or [12/400] from ninja. Other bracket lines are notes.
+bool appLineIsProgress(const QString &line)
+{
+    if (!line.startsWith(QLatin1Char('[')))
+        return false;
+    int i = 1;
+    while (i < line.size() && line.at(i) == QLatin1Char(' '))
+        ++i;
+    if (i >= line.size() || !line.at(i).isDigit())
+        return false;
+    while (i < line.size() && line.at(i).isDigit())
+        ++i;
+    if (i < line.size() && line.at(i) == QLatin1Char('%'))
+        return i + 1 < line.size() && line.at(i + 1) == QLatin1Char(']');
+    if (i >= line.size() || line.at(i) != QLatin1Char('/'))
+        return false;
+    ++i;
+    if (i >= line.size() || !line.at(i).isDigit())
+        return false;
+    while (i < line.size() && line.at(i).isDigit())
+        ++i;
+    return i < line.size() && line.at(i) == QLatin1Char(']');
+}
+
+bool appLineStartsProgress(const QString &line)
+{
+    if (!line.startsWith(QLatin1Char('[')))
+        return false;
+    int i = 1;
+    while (i < line.size() && line.at(i) == QLatin1Char(' '))
+        ++i;
+    return i < line.size() && line.at(i).isDigit();
+}
+
+void keepAppLine(QStringList *lines, const QString &raw)
+{
+    const QString line = stripTerminalAnsi(raw).trimmed();
+    if (line.isEmpty() || !lines)
+        return;
+    if (!lines->isEmpty() && appLineIsProgress(line) && appLineIsProgress(lines->last()))
+        lines->last() = line;
+    else
+        lines->append(line);
+}
+
 } // namespace
+
+void foldAppOutput(QStringList *lines, QString *pending, bool *carriage, const QString &chunk)
+{
+    if (!lines || !pending || !carriage)
+        return;
+    for (int i = 0; i < chunk.size(); ++i) {
+        const QChar c = chunk.at(i);
+        if (c == QLatin1Char('\r')) {
+            *carriage = true;
+            continue;
+        }
+        if (c == QLatin1Char('\n')) {
+            *carriage = false;
+            keepAppLine(lines, *pending);
+            pending->clear();
+            continue;
+        }
+        if (*carriage) {
+            pending->clear();
+            *carriage = false;
+        }
+        pending->append(c);
+    }
+}
+
+QString appOutputText(const QStringList &lines, const QString &pending)
+{
+    QStringList shown = lines;
+    const QString open = stripTerminalAnsi(pending).trimmed();
+    if (!open.isEmpty()) {
+        if (!shown.isEmpty() && appLineStartsProgress(open) && appLineIsProgress(shown.last()))
+            shown.last() = open;
+        else
+            shown.append(open);
+    }
+    return shown.join(QLatin1Char('\n'));
+}
 
 struct PictureStore {
     mutable QMutex mu;
@@ -1731,7 +1813,48 @@ void PictureIndex::startRemove(const QString &check, const QString &toolId, cons
 void PictureIndex::beginAppLog(const QString &line)
 {
     m_appLines.clear();
+    m_appPartial.clear();
+    m_appCarriage = false;
     rememberAppLine(line);
+}
+
+void PictureIndex::dropAppPassword()
+{
+    const QString token = QStringLiteral("KVISION_NEEDS_PASSWORD");
+    for (int i = m_appLines.size() - 1; i >= 0; --i) {
+        if (m_appLines.at(i) != token)
+            continue;
+        m_appSawPassword = true;
+        m_appLines.removeAt(i);
+    }
+    if (stripTerminalAnsi(m_appPartial).trimmed() == token) {
+        m_appSawPassword = true;
+        m_appPartial.clear();
+        m_appCarriage = false;
+    }
+}
+
+void PictureIndex::capAppLines()
+{
+    const QString earlier = tr("Earlier lines are not shown.");
+    const int cap = 2000;
+    if (m_appLines.size() <= cap)
+        return;
+    while (m_appLines.size() > cap - 1)
+        m_appLines.removeFirst();
+    if (m_appLines.isEmpty() || m_appLines.first() != earlier)
+        m_appLines.prepend(earlier);
+    while (m_appLines.size() > cap)
+        m_appLines.removeAt(1);
+}
+
+void PictureIndex::refreshAppLog()
+{
+    const QString text = appOutputText(m_appLines, m_appPartial);
+    if (m_appLog == text)
+        return;
+    m_appLog = text;
+    emit appLogChanged();
 }
 
 void PictureIndex::rememberAppLine(const QString &line)
@@ -1743,46 +1866,38 @@ void PictureIndex::rememberAppLine(const QString &line)
         m_appSawPassword = true;
         return;
     }
-    m_appLines.append(trimmed);
-    const QString earlier = tr("Earlier lines are not shown.");
-    const int cap = 2000;
-    if (m_appLines.size() > cap) {
-        while (m_appLines.size() > cap - 1)
-            m_appLines.removeFirst();
-        if (m_appLines.isEmpty() || m_appLines.first() != earlier)
-            m_appLines.prepend(earlier);
-        while (m_appLines.size() > cap)
-            m_appLines.removeAt(1);
-    }
-    const QString text = m_appLines.join(QLatin1Char('\n'));
-    if (m_appLog == text)
-        return;
-    m_appLog = text;
-    emit appLogChanged();
+    QString pending;
+    bool carriage = false;
+    foldAppOutput(&m_appLines, &pending, &carriage, trimmed + QLatin1Char('\n'));
+    capAppLines();
+    refreshAppLog();
 }
 
 void PictureIndex::appendAppOutput(const QString &chunk)
 {
-    QString text = chunk;
-    text.replace(QLatin1Char('\r'), QLatin1Char('\n'));
-    const QStringList lines = text.split(QLatin1Char('\n'));
-    for (const QString &line : lines)
-        rememberAppLine(line);
+    foldAppOutput(&m_appLines, &m_appPartial, &m_appCarriage, chunk);
+    dropAppPassword();
+    capAppLines();
+    refreshAppLog();
 }
 
 void PictureIndex::clearAppLog()
 {
     if (m_appUpdating || m_appPasswordWaiting)
         return;
-    if (m_appLog.isEmpty() && m_appLines.isEmpty())
+    if (m_appLog.isEmpty() && m_appLines.isEmpty() && m_appPartial.isEmpty())
         return;
     m_appLines.clear();
+    m_appPartial.clear();
+    m_appCarriage = false;
     m_appLog.clear();
     emit appLogChanged();
 }
 
 void PictureIndex::finishAppUpdate(bool withPassword, int code)
 {
+    if (!m_appPartial.isEmpty())
+        appendAppOutput(QStringLiteral("\n"));
     if (m_appSawPassword && !withPassword) {
         m_appUpdating = false;
         m_updating = false;

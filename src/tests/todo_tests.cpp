@@ -2080,6 +2080,51 @@ TEST(PictureIndex, ClosingTheSearchKeepsTheSavedDescriptions)
     EXPECT_TRUE(rows.contains(QStringLiteral("file:gate.jpg")));
 }
 
+TEST(PictureIndex, ABuildPercentageStaysOnOneLine)
+{
+    QStringList lines;
+    QString pending;
+    bool carriage = false;
+    foldAppOutput(&lines, &pending, &carriage,
+                  QStringLiteral("Building.\n"
+                                 "[  1%] Compiling a.cpp\n"
+                                 "[  2%] Compiling b.cpp\n"
+                                 "[100%] Built target kvision\n"
+                                 "Done.\n"));
+    EXPECT_EQ(appOutputText(lines, pending),
+              QStringLiteral("Building.\n[100%] Built target kvision\nDone."));
+
+    lines.clear();
+    pending.clear();
+    carriage = false;
+    foldAppOutput(&lines, &pending, &carriage,
+                  QStringLiteral("[ 10%] Compiling a.cpp\nwarning: x\n[ 11%] Compiling b.cpp\n"));
+    EXPECT_EQ(appOutputText(lines, pending),
+              QStringLiteral("[ 10%] Compiling a.cpp\nwarning: x\n[ 11%] Compiling b.cpp"));
+
+    lines.clear();
+    pending.clear();
+    carriage = false;
+    foldAppOutput(&lines, &pending, &carriage, QStringLiteral("Receiving objects:  10%"));
+    EXPECT_EQ(appOutputText(lines, pending), QStringLiteral("Receiving objects:  10%"));
+    foldAppOutput(&lines, &pending, &carriage, QStringLiteral("\rReceiving objects:  40%\n"));
+    EXPECT_TRUE(pending.isEmpty());
+    EXPECT_EQ(appOutputText(lines, pending), QStringLiteral("Receiving objects:  40%"));
+
+    lines.clear();
+    pending.clear();
+    carriage = false;
+    foldAppOutput(&lines, &pending, &carriage,
+                  QStringLiteral("[1/3] Compiling a.cpp\n[2/3] Compiling b.cpp\n[3/3] Linking kvision\n"));
+    EXPECT_EQ(appOutputText(lines, pending), QStringLiteral("[3/3] Linking kvision"));
+
+    lines.clear();
+    pending.clear();
+    carriage = false;
+    foldAppOutput(&lines, &pending, &carriage, QStringLiteral("Note.\r\nNext.\n"));
+    EXPECT_EQ(appOutputText(lines, pending), QStringLiteral("Note.\nNext."));
+}
+
 TEST(PtzSnapshot, SnapshotDoesNotWaitForAStoredPicture)
 {
     EXPECT_FALSE(kvisionSnapshotWaits(0, kMaxPictureDownloads, false));

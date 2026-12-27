@@ -37,6 +37,11 @@ constexpr int kPictureIndexPassCap = 200;
 
 int pictureIndexWaitMs(bool first);
 
+// Installer text for the update window. A carriage return rewrites the line
+// being written. A build percentage replaces the previous percentage.
+void foldAppOutput(QStringList *lines, QString *pending, bool *carriage, const QString &chunk);
+QString appOutputText(const QStringList &lines, const QString &pending);
+
 // A pass starts only when nothing else is using natural language picture search.
 bool pictureIndexPassMayStart(bool running, bool updating, bool searchBusy);
 
@@ -242,6 +247,9 @@ private:
     void beginAppLog(const QString &line);
     void rememberAppLine(const QString &line);
     void appendAppOutput(const QString &chunk);
+    void dropAppPassword();
+    void capAppLines();
+    void refreshAppLog();
     void startAppUpdate(bool withPassword, const QString &password);
     void finishAppUpdate(bool withPassword, int code);
 
@@ -259,6 +267,8 @@ private:
     bool m_boxesReady = false;
     QStringList m_updateLines;
     QStringList m_appLines;
+    QString m_appPartial;
+    bool m_appCarriage = false;
     QString m_appLog;
     bool m_appUpdating = false;
     bool m_appPasswordWaiting = false;
