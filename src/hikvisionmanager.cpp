@@ -918,8 +918,8 @@ LONG HikvisionManager::getSession(const QString &ip, int port, const QString &us
             qWarning() << "[Hikvision] getSession skipped, login already refused for" << host;
         return -1;
     }
-    // Check now asked for this try. A login that opens drops the old refusal,
-    // so the five-minute check can use it. A rejected try records the refusal again below.
+    // This try was asked for. A login that opens drops the old refusal.
+    // A rejected try records the refusal again below.
     auto accepted = [&](LONG id) {
         if (userRetry && id >= 0)
             LoginGuard::instance().forget(host, username);

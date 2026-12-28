@@ -22,9 +22,9 @@ inline StatusLoginRetry statusLoginRetry(bool failedIsPrivate, bool failedIsShar
     return retry;
 }
 
-// A check the user did not ask for does not send a password this process already saw refused.
-// That includes the five-minute check and the shorter checks after an error.
-// Check now is one more try. A successful try drops the refusal. A rejected try records it again.
+// A check that does not ask skips a password this process already saw refused.
+// Check now and the scheduled recheck ask. A successful try drops the refusal and
+// the red button goes green. A rejected try records the refusal again.
 inline bool statusMayLogin(bool userAsked, bool alreadyRefused)
 {
     return userAsked || !alreadyRefused;

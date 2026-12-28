@@ -125,7 +125,8 @@ public:
     // those calls cannot overlap this class's login and I-frame work.
     void withSdkLock(const std::function<void()> &fn);
 
-    // userRetry is Check now. A refused login is tried once. A success drops that refusal.
+    // userRetry tries a refused login once. Check now and the scheduled recheck set it.
+    // A success drops that refusal.
     LONG getSession(const QString &ip, int port, const QString &username, const QString &password, bool userRetry = false);
     // A failed status read. Logs out the private login when that is the one that
     // failed, leaves a shared login in place, and opens a new private login.

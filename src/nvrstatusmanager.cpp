@@ -23,7 +23,8 @@ NvrStatusManager::NvrStatusManager(QObject *parent)
     // minutes. An error waits 15 seconds twice, then longer, up to five minutes.
     m_timer = new QTimer(this);
     m_timer->setSingleShot(true);
-    connect(m_timer, &QTimer::timeout, this, [this]() { startCheck(false); });
+    // Same check as Check now. A connection that succeeds turns the red button off.
+    connect(m_timer, &QTimer::timeout, this, [this]() { startCheck(true); });
 
     // Run first check after a short delay (e.g., 5 seconds) to allow initial sessions to settle
     QTimer::singleShot(5000, this, [this]() {
