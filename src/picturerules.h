@@ -67,6 +67,16 @@ struct PictureShot {
     QString name;
 };
 
+// Where the recording of that picture is stored. An NVR channel is read from the recorder.
+// A camera named on its own address is read from that camera.
+struct PicturePlayback {
+    bool ok = false;
+    QString ip;
+    int channel = 0;
+    QString user;
+    QString pass;
+};
+
 // One line in logs/asked-pictures.log. The detection log uses it to put this file on the detecting camera's row.
 struct AskedPictureNote {
     qint64 secs = 0;
@@ -346,17 +356,84 @@ inline QString pictureAskedKind()
 }
 
 // The playback address only names a whole second, so the recording opens one second before the event.
-// The end is a few seconds later so the camera has frames to send. Times are written in UTC.
-inline QString pictureRulePlaybackPath(int cameraChannel, const QDateTime &eventTime)
+// The end is a few seconds later so the device has frames to send.
+// The Z on the time is the recorder's local clock, the same clock the recording search uses. It is not UTC.
+// The channel is the channel on the device that holds the recording.
+inline int pictureRulePlaybackLeadSeconds()
 {
-    if (cameraChannel <= 0 || !eventTime.isValid())
+    return 1;
+}
+
+inline int pictureRulePlaybackSpanSeconds()
+{
+    return 4;
+}
+
+// The first open. Some seconds play at about a minute. Others still answer 400.
+inline int pictureRulePlaybackReadySeconds()
+{
+    return 60;
+}
+
+// A clock far ahead does not hold the first open longer than this.
+inline int pictureRulePlaybackDelayCapMs()
+{
+    return 75000;
+}
+
+// Asked at 14:32:45, the same channel answered 400 through 90 seconds and played at 120.
+// Later opens continue until this age. The live picture is already saved.
+inline int pictureRulePlaybackGiveUpSeconds()
+{
+    return 180;
+}
+
+// Gap between those later opens. A 400 comes back at once, so this is not a long hold.
+inline int pictureRulePlaybackRetryGapMs()
+{
+    return 30000;
+}
+
+// A bad clock cannot keep opening the same second.
+inline int pictureRulePlaybackMaxTries()
+{
+    return 8;
+}
+
+// Milliseconds until the next open. 0 means stop and keep the live picture.
+inline int pictureRulePlaybackRetryMs(qint64 eventSecs, qint64 nowMs, int tries)
+{
+    if (eventSecs <= 0 || tries < 0 || tries >= pictureRulePlaybackMaxTries())
+        return 0;
+    const qint64 giveUpMs = (eventSecs + pictureRulePlaybackGiveUpSeconds()) * 1000;
+    if (nowMs >= giveUpMs)
+        return 0;
+    const qint64 room = giveUpMs - nowMs;
+    return int(qMin(room, qint64(pictureRulePlaybackRetryGapMs())));
+}
+
+inline QString pictureRulePlaybackPath(int channel, const QDateTime &eventTime)
+{
+    if (channel <= 0 || !eventTime.isValid())
         return {};
-    const QDateTime start = eventTime.toUTC().addSecs(-1);
-    const QDateTime end = start.addSecs(4);
+    const QDateTime start = eventTime.toLocalTime().addSecs(-pictureRulePlaybackLeadSeconds());
+    const QDateTime end = start.addSecs(pictureRulePlaybackSpanSeconds());
     const QString form = QStringLiteral("yyyyMMdd'T'HHmmss'Z'");
     return QStringLiteral("/Streaming/tracks/%1?starttime=%2&endtime=%3")
-            .arg(cameraChannel * 100 + 1)
+            .arg(channel * 100 + 1)
             .arg(start.toString(form), end.toString(form));
+}
+
+// Milliseconds to wait before opening that range. A clock far ahead waits at most the cap.
+inline int pictureRulePlaybackDelayMs(qint64 eventSecs, qint64 nowMs)
+{
+    if (eventSecs <= 0)
+        return 0;
+    const qint64 readyMs = (eventSecs + pictureRulePlaybackReadySeconds()) * 1000;
+    if (nowMs >= readyMs)
+        return 0;
+    const qint64 wait = readyMs - nowMs;
+    return int(qMin(wait, qint64(pictureRulePlaybackDelayCapMs())));
 }
 
 // Frames kept from that opening, in milliseconds after the first frame.
@@ -365,6 +442,61 @@ inline QString pictureRulePlaybackPath(int cameraChannel, const QDateTime &event
 inline QVector<int> pictureRuleKeptFrameMs()
 {
     return {0, 300, 600, 900};
+}
+
+// The recording behind a picture-rule snapshot. A key that names a recorder is that recorder's
+// channel, on every recorder. A key that names a camera is that camera. The snapshot itself
+// still goes to the camera (resolvePictureShot).
+inline PicturePlayback resolvePicturePlayback(const QVector<PictureConn> &conns, const QString &key)
+{
+    QString host;
+    int channel = 0;
+    if (!pictureKeyParts(key, &host, &channel))
+        return {};
+    auto filled = [](const PictureConn &c, const QString &ip, int ch) {
+        PicturePlayback p;
+        p.ok = !ip.isEmpty() && ch > 0 && !c.user.isEmpty();
+        p.ip = pictureHost(ip);
+        p.channel = ch;
+        p.user = c.user;
+        p.pass = c.pass;
+        return p;
+    };
+    for (const PictureConn &c : conns) {
+        if (c.recorderMode && pictureHost(c.ip) == host)
+            return filled(c, c.ip, channel);
+    }
+    // The recorder connection is not open. The camera that sits on this channel still names it.
+    for (const PictureConn &c : conns) {
+        if (c.recorderMode || pictureHost(c.recIp) != host || pictureHost(c.ip) == host)
+            continue;
+        bool mine = c.recChannel == channel;
+        for (const PictureLens &lens : c.lenses) {
+            if (lens.nvrChannel == channel)
+                mine = true;
+        }
+        if (!mine)
+            continue;
+        return filled(c, host, channel);
+    }
+    for (const PictureConn &c : conns) {
+        if (c.recorderMode || pictureHost(c.ip) != host)
+            continue;
+        int local = channel;
+        if (!c.lenses.isEmpty()) {
+            local = 0;
+            for (const PictureLens &lens : c.lenses) {
+                if (lens.local == channel || lens.nvrChannel == channel) {
+                    local = lens.local > 0 ? lens.local : channel;
+                    break;
+                }
+            }
+            if (local <= 0)
+                continue;
+        }
+        return filled(c, c.ip, local);
+    }
+    return {};
 }
 
 // Prefer the camera's own connection. A recorder connection is not a substitute: the snapshot

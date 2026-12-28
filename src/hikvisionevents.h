@@ -392,9 +392,12 @@ private:
     struct SnapJob {
         QString ip;
         int cameraChannel = 0;
+        QString playbackIp; // the device that holds the recording; empty uses the camera
+        int playbackChannel = 0;
         qint64 secs = 0;
         QString kind;
         int tries = 0;
+        int playbackTries = 0;
         QString askedSourceKey; // the detecting camera, when this still was asked for by a rule
         QString askedKind;      // the log word of that event, so the line can find the file
         QString askedName;      // the camera that took the picture, for the caption
@@ -424,6 +427,9 @@ private:
     void claimParkedStill(const QString &ip, int channel, qint64 askedSecs, qint64 lineSecs);
     void enqueueSnapshot(const SnapJob &job);
     void beginEarlierPicture(const SnapJob &job);
+    void openEarlierPicture(const SnapJob &job);
+    // Caller holds m_mu. The login for the device that holds the recording.
+    bool recordingLogin(const QString &playIp, QString *user, QString *pass) const;
     void issueSnapshot(const SnapJob &job, const QString &user, const QString &pass, int httpPort,
                        const QString &address, int lens);
     void issueStoredPicture(const StoredPicture &job, const QString &user, const QString &pass);

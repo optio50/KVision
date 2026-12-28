@@ -136,13 +136,108 @@ TEST(PictureRules, PlaybackUsesTheEventSecond)
 {
     const QDateTime event = QDateTime::fromString(QStringLiteral("2026-12-26T15:38:10-09:00"), Qt::ISODate);
     ASSERT_TRUE(event.isValid());
-    EXPECT_EQ(pictureRulePlaybackPath(1, event),
-              QStringLiteral("/Streaming/tracks/101?starttime=20261227T003809Z&endtime=20261227T003813Z"));
-    EXPECT_EQ(pictureRulePlaybackPath(2, event),
-              QStringLiteral("/Streaming/tracks/201?starttime=20261227T003809Z&endtime=20261227T003813Z"));
+    const QDateTime start = event.toLocalTime().addSecs(-pictureRulePlaybackLeadSeconds());
+    const QDateTime end = start.addSecs(pictureRulePlaybackSpanSeconds());
+    const QString form = QStringLiteral("yyyyMMdd'T'HHmmss'Z'");
+    const QString stamp = QStringLiteral("starttime=%1&endtime=%2").arg(start.toString(form), end.toString(form));
+    EXPECT_EQ(pictureRulePlaybackPath(1, event), QStringLiteral("/Streaming/tracks/101?") + stamp);
+    EXPECT_EQ(pictureRulePlaybackPath(2, event), QStringLiteral("/Streaming/tracks/201?") + stamp);
+    if (QDateTime::currentDateTime().offsetFromUtc() != 0)
+        EXPECT_NE(stamp, QStringLiteral("starttime=20261227T003809Z&endtime=20261227T003813Z"));
     EXPECT_EQ(pictureRuleKeptFrameMs(), QVector<int>({0, 300, 600, 900}));
     EXPECT_TRUE(pictureRulePlaybackPath(0, event).isEmpty());
     EXPECT_TRUE(pictureRulePlaybackPath(1, QDateTime()).isEmpty());
+}
+
+TEST(PictureRules, PlaybackWaitsUntilTheFileCanBeRead)
+{
+    const qint64 eventSecs = 1700000000;
+    const qint64 eventMs = eventSecs * 1000;
+    EXPECT_EQ(pictureRulePlaybackDelayMs(eventSecs, eventMs), 60000);
+    EXPECT_EQ(pictureRulePlaybackDelayMs(eventSecs, eventMs + 59999), 1);
+    EXPECT_EQ(pictureRulePlaybackDelayMs(eventSecs, eventMs + 60000), 0);
+    EXPECT_EQ(pictureRulePlaybackDelayMs(eventSecs, eventMs + 80000), 0);
+    EXPECT_EQ(pictureRulePlaybackDelayMs(eventSecs + 100, eventMs), 75000);
+    EXPECT_EQ(pictureRulePlaybackDelayMs(0, eventMs), 0);
+}
+
+TEST(PictureRules, PlaybackKeepsAskingUntilTheFileOpens)
+{
+    const qint64 eventSecs = 1700000000;
+    const qint64 eventMs = eventSecs * 1000;
+    EXPECT_EQ(pictureRulePlaybackGiveUpSeconds(), 180);
+    EXPECT_EQ(pictureRulePlaybackRetryMs(eventSecs, eventMs + 60000, 0), 30000);
+    EXPECT_EQ(pictureRulePlaybackRetryMs(eventSecs, eventMs + 170000, 0), 10000);
+    EXPECT_EQ(pictureRulePlaybackRetryMs(eventSecs, eventMs + 180000, 0), 0);
+    EXPECT_EQ(pictureRulePlaybackRetryMs(eventSecs, eventMs + 240000, 0), 0);
+    EXPECT_EQ(pictureRulePlaybackRetryMs(eventSecs, eventMs + 60000, 7), 30000);
+    EXPECT_EQ(pictureRulePlaybackRetryMs(eventSecs, eventMs + 60000, 8), 0);
+    EXPECT_EQ(pictureRulePlaybackRetryMs(0, eventMs, 0), 0);
+}
+
+TEST(PictureRules, RecordingComesFromTheNvrChannel)
+{
+    PictureConn nvr = nvrConn(QStringLiteral("192.0.0.99"), QStringLiteral("NVR"), 14, QStringLiteral("PTZ"));
+    nvr.user = QStringLiteral("admin");
+    nvr.pass = QStringLiteral("nvr-pass");
+    PictureConn other = nvrConn(QStringLiteral("192.0.0.50"), QStringLiteral("Other"), 3, QStringLiteral("Yard"));
+    other.user = QStringLiteral("admin");
+    other.pass = QStringLiteral("other-pass");
+    PictureConn ptz = cameraConn(QStringLiteral("192.0.0.115"), QStringLiteral("192.0.0.99"), 14, QStringLiteral("PTZ"));
+    ptz.user = QStringLiteral("admin");
+    ptz.pass = QStringLiteral("cam-pass");
+    PictureLens closeup;
+    closeup.local = 1;
+    closeup.nvrChannel = 14;
+    closeup.name = QStringLiteral("PTZ");
+    PictureLens wide;
+    wide.local = 2;
+    wide.nvrChannel = 15;
+    wide.name = QStringLiteral("PTZ Fixed");
+    ptz.lenses.append(closeup);
+    ptz.lenses.append(wide);
+    PictureConn own = cameraConn(QStringLiteral("192.168.20.90"), QStringLiteral("192.168.20.90"), 1, QStringLiteral("High PTZ"));
+    own.user = QStringLiteral("admin");
+    own.pass = QStringLiteral("own-pass");
+
+    const QVector<PictureConn> conns = {nvr, other, ptz, own};
+    const PicturePlayback ch14 = resolvePicturePlayback(conns, QStringLiteral("192.0.0.99#14"));
+    EXPECT_TRUE(ch14.ok);
+    EXPECT_EQ(ch14.ip, QStringLiteral("192.0.0.99"));
+    EXPECT_EQ(ch14.channel, 14);
+    EXPECT_EQ(ch14.pass, QStringLiteral("nvr-pass"));
+    const PicturePlayback ch15 = resolvePicturePlayback(conns, QStringLiteral("192.0.0.99#15"));
+    EXPECT_TRUE(ch15.ok);
+    EXPECT_EQ(ch15.ip, QStringLiteral("192.0.0.99"));
+    EXPECT_EQ(ch15.channel, 15);
+    EXPECT_EQ(ch15.pass, QStringLiteral("nvr-pass"));
+    const PicturePlayback ch2 = resolvePicturePlayback(conns, QStringLiteral("192.0.0.99#2"));
+    EXPECT_TRUE(ch2.ok);
+    EXPECT_EQ(ch2.ip, QStringLiteral("192.0.0.99"));
+    EXPECT_EQ(ch2.channel, 2);
+    const PicturePlayback yard = resolvePicturePlayback(conns, QStringLiteral("192.0.0.50#3"));
+    EXPECT_TRUE(yard.ok);
+    EXPECT_EQ(yard.ip, QStringLiteral("192.0.0.50"));
+    EXPECT_EQ(yard.channel, 3);
+    EXPECT_EQ(yard.pass, QStringLiteral("other-pass"));
+
+    const PicturePlayback cameraNamed = resolvePicturePlayback(conns, QStringLiteral("192.0.0.115#1"));
+    EXPECT_TRUE(cameraNamed.ok);
+    EXPECT_EQ(cameraNamed.ip, QStringLiteral("192.0.0.115"));
+    EXPECT_EQ(cameraNamed.channel, 1);
+    EXPECT_EQ(cameraNamed.pass, QStringLiteral("cam-pass"));
+    const PicturePlayback standalone = resolvePicturePlayback(conns, QStringLiteral("192.168.20.90#1"));
+    EXPECT_TRUE(standalone.ok);
+    EXPECT_EQ(standalone.ip, QStringLiteral("192.168.20.90"));
+    EXPECT_EQ(standalone.channel, 1);
+    EXPECT_EQ(standalone.pass, QStringLiteral("own-pass"));
+
+    const PicturePlayback fromCamera = resolvePicturePlayback({ptz}, QStringLiteral("192.0.0.99#14"));
+    EXPECT_TRUE(fromCamera.ok);
+    EXPECT_EQ(fromCamera.ip, QStringLiteral("192.0.0.99"));
+    EXPECT_EQ(fromCamera.channel, 14);
+    EXPECT_EQ(fromCamera.pass, QStringLiteral("cam-pass"));
+    EXPECT_FALSE(resolvePicturePlayback({}, QStringLiteral("192.0.0.99#14")).ok);
 }
 
 TEST(PictureRules, DoesNotAskTheSameCameraTwiceOrItself)
