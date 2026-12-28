@@ -71,6 +71,7 @@ private:
     void handleTargetList(const unsigned char *p, int len, qint64 ms); // newer (G3) target records
     void addSample(const Sample &sample);
     bool targetInAlarm(quint32 tid, const QRectF &box, qint64 ms);
+    QHash<quint32, Alarm>::iterator findAlarm(quint32 boxId);
 
     mutable std::mutex m_mutex;     // guards everything below
     QByteArray m_carry;             // unfinished PS packet from the previous feed

@@ -1218,6 +1218,19 @@ TEST(VcaParse, AlarmIds)
     EXPECT_EQ(readVcaAlarm(legacy, 20).layout, VcaAlarmIds::None);
 }
 
+TEST(VcaParse, AlarmNamesTheWideTargetId)
+{
+    // Living-room G3, 27 Dec 2026. The alarm named 16848 and 16849.
+    // The boxes were 49616 and 49617, the same ids with the high bit set.
+    EXPECT_TRUE(vcaAlarmNamesTarget(16848u, 49616u));
+    EXPECT_TRUE(vcaAlarmNamesTarget(16849u, 49617u));
+    EXPECT_FALSE(vcaAlarmNamesTarget(16848u, 49617u));
+    EXPECT_TRUE(vcaAlarmNamesTarget(0x1234u, 0x1234u));
+    EXPECT_FALSE(vcaAlarmNamesTarget(0u, 49616u));
+    EXPECT_FALSE(vcaAlarmNamesTarget(16848u, 0u));
+    EXPECT_FALSE(vcaAlarmNamesTarget(1u, 0x8002u));
+}
+
 namespace {
 QByteArray psPack()
 {

@@ -40,6 +40,15 @@ struct VcaAlarmIds {
     quint32 target = 0;
 };
 
+// A G3 alarm keeps the low 15 bits of the tracking id. The box id stores those
+// bits with a high bit set, so 16848 and 49616 are the same target.
+inline bool vcaAlarmNamesTarget(quint32 alarmId, quint32 boxId)
+{
+    if (alarmId == 0 || boxId == 0)
+        return false;
+    return alarmId == boxId || alarmId == (boxId & 0x7fffu);
+}
+
 // Bodies of an older rule list. `gap` is the run of zero bytes between rules
 // (five on older cameras, four on a panoramic whose next rule may start with 0x00).
 QVector<VcaSpan> ruleBodySpans(const unsigned char *p, int len, int gap);

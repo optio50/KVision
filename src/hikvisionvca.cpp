@@ -199,8 +199,8 @@ void HikVcaDecoder::handleTargetList(const unsigned char *p, int len, qint64 ms)
         const QRectF rect(box.x, box.y, box.w, box.h);
         const bool alarm = targetInAlarm(box.id, rect, ms);
         if (alarm) {
-            const auto a = m_alarms.constFind(box.id);
-            if (a != m_alarms.constEnd() && a->rule != 0 && !sample.alarmRules.contains(a->rule))
+            const auto a = findAlarm(box.id);
+            if (a != m_alarms.end() && a->rule != 0 && !sample.alarmRules.contains(a->rule))
                 sample.alarmRules.append(a->rule);
         }
         sample.targets.append({box.id, rect, alarm, box.type});
@@ -263,8 +263,8 @@ void HikVcaDecoder::handlePacket(const unsigned char *p, int len, qint64 pts)
             const QRectF rect(box.x, box.y, box.w, box.h);
             const bool alarm = targetInAlarm(box.id, rect, ms);
             if (alarm) {
-                const auto a = m_alarms.constFind(box.id);
-                if (a != m_alarms.constEnd() && !sample.alarmRules.contains(a->rule))
+                const auto a = findAlarm(box.id);
+                if (a != m_alarms.end() && !sample.alarmRules.contains(a->rule))
                     sample.alarmRules.append(a->rule);
             }
             sample.targets.append({box.id, rect, alarm, box.type});
@@ -307,8 +307,8 @@ void HikVcaDecoder::handlePacket(const unsigned char *p, int len, qint64 pts)
             const bool alarm = targetInAlarm(tid, QRectF(x, y, w, h), ms);
             if (alarm) {
                 // The zone or line this target set off is drawn red too, so it shows where the alarm came from.
-                const auto a = m_alarms.constFind(tid);
-                if (a != m_alarms.constEnd() && !sample.alarmRules.contains(a->rule))
+                const auto a = findAlarm(tid);
+                if (a != m_alarms.end() && !sample.alarmRules.contains(a->rule))
                     sample.alarmRules.append(a->rule);
             }
             // PlayCtrl stores the same four class bits at byte 4 of the record.
@@ -363,9 +363,20 @@ void HikVcaDecoder::handlePacket(const unsigned char *p, int len, qint64 pts)
 }
 
 
+QHash<quint32, HikVcaDecoder::Alarm>::iterator HikVcaDecoder::findAlarm(quint32 boxId)
+{
+    auto it = m_alarms.find(boxId);
+    if (it != m_alarms.end() || boxId == 0)
+        return it;
+    const quint32 low = boxId & 0x7fffu;
+    if (low == 0 || low == boxId)
+        return m_alarms.end();
+    return m_alarms.find(low);
+}
+
 bool HikVcaDecoder::targetInAlarm(quint32 tid, const QRectF &box, qint64 ms)
 {
-    auto it = m_alarms.find(tid);
+    auto it = findAlarm(tid);
     if (it == m_alarms.end())
         return false;
     if (ms < it->since)
