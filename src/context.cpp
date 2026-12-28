@@ -60,7 +60,6 @@ void Context::init()
     QCommandLineOption removeUpscaylOption("remove-upscayl", "Remove Upscayl.");
     QCommandLineOption removePictureOption("remove-picture", "Remove natural language picture search.");
     QCommandLineOption removeOtherOption("remove-other", "Remove the Other picture detector.");
-    QCommandLineOption removeYoloLiveOption("remove-yolo-live", "Remove YOLO26n live boxes.");
 
     parseCommandLineOptions({configOption,
                              presetOption,
@@ -74,14 +73,12 @@ void Context::init()
                              mockNewVersionOption,
                              removeUpscaylOption,
                              removePictureOption,
-                             removeOtherOption,
-                             removeYoloLiveOption});
+                             removeOtherOption});
 
     const bool removeUpscayl = m_commandLineParser.isSet(removeUpscaylOption);
     const bool removePicture = m_commandLineParser.isSet(removePictureOption);
     const bool removeOther = m_commandLineParser.isSet(removeOtherOption);
-    const bool removeYoloLive = m_commandLineParser.isSet(removeYoloLiveOption);
-    const int removeCount = int(removeUpscayl) + int(removePicture) + int(removeOther) + int(removeYoloLive);
+    const int removeCount = int(removeUpscayl) + int(removePicture) + int(removeOther);
     if (removeCount > 1) {
         fprintf(stderr, "Use one remove command at a time.\n");
         fflush(stderr);
@@ -89,8 +86,7 @@ void Context::init()
     }
     if (removeCount == 1) {
         const char *flag = removeUpscayl ? "--remove-upscayl"
-            : (removePicture ? "--remove-picture"
-                             : (removeOther ? "--remove-other" : "--remove-yolo-live"));
+            : (removePicture ? "--remove-picture" : "--remove-other");
         const QString script = QDir(QCoreApplication::applicationDirPath()).absoluteFilePath(QStringLiteral("../install.sh"));
         const QByteArray path = QFile::encodeName(script);
         if (!QFileInfo(script).isExecutable()) {

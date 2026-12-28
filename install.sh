@@ -8,8 +8,6 @@
 #   ./install.sh --remove-upscayl   remove Upscayl only (keeps KVision, settings, saved pictures, and the other tools)
 #   ./install.sh --remove-picture  remove natural language picture search only
 #   ./install.sh --remove-other    remove the "Other" picture detector only
-#   ./install.sh --yolo-live      install YOLO26n live boxes without rebuilding
-#   ./install.sh --remove-yolo-live  remove YOLO26n live boxes only
 #   ./install.sh --no-youtube skip the yt-dlp download (can be combined with --update)
 #
 # Installing packages uses sudo. KVision itself is installed for the current user.
@@ -30,16 +28,6 @@
 # Settings updates each installed tool on its own, and removes each one on its own.
 # A missing tool stays missing until Settings installs that one tool.
 # An update does not install a missing tool. A removal does not remove the other tools.
-# YOLO26n live boxes are another picture tool. When a discrete AMD or NVIDIA
-# card is present and the live model is missing, the installer asks. No card
-# skips the question and does not install them. Answering yes installs the
-# Vulkan runner and the model. Answering no leaves them out, and the right-click
-# YOLO26n Boxes row stays off. Settings, Detection, Picture tools can install,
-# update, or remove them later, one tool at a time. ./install.sh --yolo-live
-# installs them without rebuilding. ./install.sh --remove-yolo-live removes only
-# that tool. The card holds the model only while the boxes are on. Closing
-# KVision lets it go. Turning every camera off lets it go after a few seconds.
-# No CUDA build and no ROCm are installed.
 # Hold to talk keeps the tile audible with libwebrtc-audio-processing.
 # The runtime library and the development package are both installed.
 # If that library is missing, the tile is silenced while you talk.
@@ -86,12 +74,6 @@ IMMICH_VENV=$IMMICH_HOME/venv
 OTHER_HOME=$HOME/.local/share/kvision/other-score
 OTHER_VENV=$OTHER_HOME/venv
 OTHER_MODEL=yolo26n
-YOLO_LIVE_HOME=$HOME/.local/share/kvision/yolo-live
-YOLO_LIVE_VENV=$YOLO_LIVE_HOME/venv
-YOLO_LIVE_MODEL=$ROOT/tools/yolo-live-model
-YOLO_LIVE_PARAM_SHA=7b48742b87cb21f4c1281535f622cdba20ecc348e3c8f85cf11a49f35a5dc289
-YOLO_LIVE_BIN_SHA=6a024c653147ba0e755cc2bf111ffc3e0d7df18500bea41d7f6044b11070b20c
-YOLO_LIVE_NOTE=
 PICTURE_UNIT=$HOME/.config/systemd/user/kvision-picture.service
 
 PACKAGES=(
@@ -611,10 +593,10 @@ python_venv_has_pip() {
     fi
 }
 
-# Only natural language picture search, the detector, and YOLO26n live boxes. Nowhere else is removed.
+# Only natural language picture search and the detector. Nowhere else is removed.
 python_venv_dest_ok() {
     case "$1" in
-        */kvision/immich-ml/venv|*/kvision/other-score/venv|*/kvision/yolo-live/venv) return 0 ;;
+        */kvision/immich-ml/venv|*/kvision/other-score/venv) return 0 ;;
         *) return 1 ;;
     esac
 }
@@ -1356,252 +1338,6 @@ install_missing_other() {
     return 0
 }
 
-# KVISION_YOLO_LIVE is for the installer test. A normal run looks for the program and both model files.
-yolo_file_sha() {
-    local path=$1 want=$2 got
-    [ -f "$path" ] || return 1
-    got=$(sha256sum -- "$path" | awk 'NR == 1 { print $1 }')
-    [ -n "$got" ] && [ "$got" = "$want" ]
-}
-
-yolo_live_model_dir() {
-    if [ -n "${KVISION_YOLO_MODEL_DIR:-}" ]; then
-        printf '%s\n' "$KVISION_YOLO_MODEL_DIR"
-        return 0
-    fi
-    printf '%s\n' "$YOLO_LIVE_MODEL"
-}
-
-yolo_live_models_match() {
-    yolo_file_sha "$YOLO_LIVE_HOME/models/yolo26n.ncnn.param" "$YOLO_LIVE_PARAM_SHA" \
-        && yolo_file_sha "$YOLO_LIVE_HOME/models/yolo26n.ncnn.bin" "$YOLO_LIVE_BIN_SHA"
-}
-
-yolo_live_ready() {
-    case "${KVISION_YOLO_LIVE:-}" in
-        ready) return 0 ;;
-        missing) return 1 ;;
-    esac
-    [ -x "$YOLO_LIVE_VENV/bin/python" ] || return 1
-    yolo_live_models_match
-}
-
-# KVISION_YOLO_GPU is for the installer test. A normal run asks Vulkan.
-# Intel, integrated graphics, and software renderers are not a discrete card.
-yolo_discrete_present() {
-    local script
-    case "${KVISION_YOLO_GPU:-}" in
-        none) return 1 ;;
-        amd|nvidia|discrete) return 0 ;;
-    esac
-    script=$ROOT/tools/yolo_discrete.py
-    [ -f "$script" ] || return 1
-    python3 "$script" >/dev/null
-}
-
-yolo_live_manual() {
-    cat <<EOF
-Install Python 3 and the python3-venv package from your distribution. Debian also asks for the matching python3.X-venv package, and installing python3-venv pulls that in. If the installer cannot ask for your password, run: sudo apt install python3-venv
-Then press Install again. The installer removes a half-made folder. If one is still there, delete it with rm -rf ~/.local/share/kvision/yolo-live. Then run:
-
-    python3 -m venv ~/.local/share/kvision/yolo-live/venv
-    ~/.local/share/kvision/yolo-live/venv/bin/python -m pip install --upgrade pip
-    ~/.local/share/kvision/yolo-live/venv/bin/python -m pip install --upgrade 'ncnn==1.0.20261020' 'pillow==13.0.0' 'numpy==2.5.5'
-
-Copy tools/yolo-live-model/yolo26n.ncnn.param and tools/yolo-live-model/yolo26n.ncnn.bin into ~/.local/share/kvision/yolo-live/models/. Do not install a CUDA build or ROCm. The card holds the model only while the boxes are on. Closing KVision lets it go.
-EOF
-}
-
-remember_yolo_live() {
-    YOLO_LIVE_NOTE="$1
-
-$(yolo_live_manual)"
-    printf '\n%s\n' "$YOLO_LIVE_NOTE"
-}
-
-confirm_yolo_live() {
-    case "${KVISION_YOLO_ANSWER:-}" in
-        yes|y|Y) return 0 ;;
-        no|n|N) return 1 ;;
-    esac
-    if [ ! -t 0 ]; then
-        return 1
-    fi
-    local answer
-    printf 'Install YOLO26n live boxes now? [y/N] '
-    if ! read -r answer; then
-        return 1
-    fi
-    case "$answer" in
-        y|Y|yes|YES) return 0 ;;
-        *) return 1 ;;
-    esac
-}
-
-copy_yolo_live_models() {
-    local srcdir name src dest tmp want
-    srcdir=$(yolo_live_model_dir)
-    mkdir -p "$YOLO_LIVE_HOME/models" || return 1
-    for name in yolo26n.ncnn.param yolo26n.ncnn.bin; do
-        src=$srcdir/$name
-        dest=$YOLO_LIVE_HOME/models/$name
-        case "$name" in
-            yolo26n.ncnn.param) want=$YOLO_LIVE_PARAM_SHA ;;
-            *) want=$YOLO_LIVE_BIN_SHA ;;
-        esac
-        if [ "${KVISION_YOLO_LIVE_FORCE:-}" != 1 ] && yolo_file_sha "$dest" "$want"; then
-            continue
-        fi
-        if ! yolo_file_sha "$src" "$want"; then
-            echo "The YOLO26n live model in this folder did not match."
-            return 1
-        fi
-        tmp=$(mktemp "$YOLO_LIVE_HOME/models/.yolo.XXXXXX") || return 1
-        if ! cp -- "$src" "$tmp"; then
-            rm -f -- "$tmp"
-            echo "The YOLO26n live model did not copy."
-            return 1
-        fi
-        if ! yolo_file_sha "$tmp" "$want"; then
-            rm -f -- "$tmp"
-            echo "The YOLO26n live model did not copy."
-            return 1
-        fi
-        mv -f -- "$tmp" "$dest"
-    done
-    return 0
-}
-
-# The Vulkan runner for live boxes. A CUDA or ROCm package is refused.
-# A failure does not stop the camera install.
-install_yolo_live() {
-    local py
-    if ! command -v python3 >/dev/null 2>&1; then
-        echo "Python 3 is needed for YOLO26n live boxes."
-        return 1
-    fi
-    if ! python3 -c 'import sys; raise SystemExit(0 if sys.version_info[0] >= 3 else 1)' >/dev/null 2>&1; then
-        echo "Python 3 is needed for YOLO26n live boxes."
-        return 1
-    fi
-    if ! ensure_python_venv "$YOLO_LIVE_VENV"; then
-        return 1
-    fi
-    py=$YOLO_LIVE_VENV/bin/python
-    "$py" -m pip install --upgrade pip || return 1
-    "$py" -m pip install --upgrade 'ncnn==1.0.20261020' 'pillow==13.0.0' 'numpy==2.5.5' || return 1
-    if "$py" -m pip show sparrow-engine-gpu >/dev/null 2>&1 \
-        || "$py" -m pip show onnxruntime-gpu >/dev/null 2>&1 \
-        || "$py" -m pip show onnxruntime-rocm >/dev/null 2>&1; then
-        echo "YOLO26n live boxes picked a CUDA or ROCm build. That build is not used."
-        return 1
-    fi
-    if ! "$py" -m pip show ncnn >/dev/null 2>&1; then
-        echo "YOLO26n live boxes did not install."
-        return 1
-    fi
-    copy_yolo_live_models || return 1
-    printf '%s\n' yolo26n > "$YOLO_LIVE_HOME/ready"
-    return 0
-}
-
-yolo_package_version() {
-    "$1" -m pip show "$2" 2>/dev/null | sed -n 's/^Version: //p' | head -n 1 || true
-}
-
-# Reinstalls live boxes when the program is already here. A missing install stays missing.
-# Update asks pip for the pinned packages and leaves model files whose checksums match.
-# KVISION_YOLO_LIVE_FORCE=1 copies the model again.
-update_yolo_live() {
-    local py before_ncnn after_ncnn before_pillow after_pillow before_numpy after_numpy
-    local before_models=0 after_models=0
-    if ! python_venv_has_pip "$YOLO_LIVE_VENV"; then
-        if [ -d "$YOLO_LIVE_VENV" ]; then
-            remove_half_made_venv "$YOLO_LIVE_VENV" || true
-        fi
-        echo "YOLO26n live boxes are not installed. Nothing was downloaded."
-        return 0
-    fi
-    if [ "${KVISION_YOLO_LIVE_FORCE:-}" = 1 ]; then
-        echo "Reinstalling YOLO26n live boxes."
-        if install_yolo_live && yolo_live_ready; then
-            echo "YOLO26n live boxes are updated."
-        else
-            echo "YOLO26n live boxes did not update."
-        fi
-        return 0
-    fi
-    echo "Updating YOLO26n live boxes."
-    py=$YOLO_LIVE_VENV/bin/python
-    if yolo_live_models_match; then
-        before_models=1
-    fi
-    before_ncnn=$(yolo_package_version "$py" ncnn)
-    before_pillow=$(yolo_package_version "$py" pillow)
-    before_numpy=$(yolo_package_version "$py" numpy)
-    if install_yolo_live && yolo_live_ready; then
-        after_ncnn=$(yolo_package_version "$py" ncnn)
-        after_pillow=$(yolo_package_version "$py" pillow)
-        after_numpy=$(yolo_package_version "$py" numpy)
-        if yolo_live_models_match; then
-            after_models=1
-        fi
-        if [ "$before_models" -eq 1 ] && [ "$after_models" -eq 1 ] \
-            && [ "$before_ncnn" = "1.0.20261020" ] && [ "$after_ncnn" = "$before_ncnn" ] \
-            && [ "$before_pillow" = "13.0.0" ] && [ "$after_pillow" = "$before_pillow" ] \
-            && [ "$before_numpy" = "2.5.5" ] && [ "$after_numpy" = "$before_numpy" ]; then
-            echo "YOLO26n live boxes are already current."
-        else
-            echo "YOLO26n live boxes are updated."
-        fi
-    else
-        echo "YOLO26n live boxes did not update."
-    fi
-    return 0
-}
-
-# Installs live boxes from Settings. The other picture tools are left as they are.
-install_missing_yolo_live() {
-    if yolo_live_ready; then
-        echo "YOLO26n live boxes are already installed."
-        return 0
-    fi
-    echo "Installing YOLO26n live boxes."
-    echo "The card holds the model only while the boxes are on. Closing KVision lets it go."
-    if install_yolo_live && yolo_live_ready; then
-        echo "YOLO26n live boxes are installed."
-    else
-        remember_yolo_live "YOLO26n live boxes did not install."
-    fi
-    return 0
-}
-
-# Asked on a fresh install and on --update, only when a discrete card is present
-# and the model is missing. A no leaves the right-click row off.
-offer_yolo_live() {
-    if yolo_live_ready; then
-        return 0
-    fi
-    if ! yolo_discrete_present; then
-        return 0
-    fi
-    printf '\n\033[1;33mYOLO26n live boxes\033[0m\n'
-    printf 'A discrete AMD or NVIDIA graphics card is present. Live boxes draw what YOLO26n sees on up to four cameras.\n'
-    printf 'The card holds the model only while the boxes are on. Closing KVision lets it go. Turning every camera off lets it go after a few seconds.\n'
-    printf 'No CUDA build and no ROCm are installed.\n'
-    if confirm_yolo_live; then
-        say "Installing YOLO26n live boxes"
-        if ! install_yolo_live || ! yolo_live_ready; then
-            remember_yolo_live "YOLO26n live boxes did not install."
-        else
-            echo "YOLO26n live boxes are installed."
-        fi
-    else
-        printf 'The right-click YOLO26n Boxes row stays off. Install them later from Settings, Detection, Picture tools.\n'
-    fi
-    return 0
-}
-
 kvision_config_dir() {
     printf '%s/KVision' "${XDG_CONFIG_HOME:-$HOME/.config}"
 }
@@ -1939,7 +1675,6 @@ offer_picture_tools() {
     fi
     if [ "$need_up" -eq 0 ] && [ "$need_im" -eq 0 ] && [ "$need_other" -eq 0 ]; then
         offer_picture_model
-        offer_yolo_live
         return 0
     fi
     printf '\n\033[1;33mPicture tools\033[0m\n'
@@ -1999,7 +1734,6 @@ offer_picture_tools() {
     if immich_ready; then
         offer_picture_model
     fi
-    offer_yolo_live
 }
 
 finish() {
@@ -2043,10 +1777,6 @@ finish() {
     if [ -n "$PICTURE_INDEX_NOTE" ]; then
         echo
         printf '%s\n' "$PICTURE_INDEX_NOTE"
-    fi
-    if [ -n "$YOLO_LIVE_NOTE" ]; then
-        echo
-        echo "$YOLO_LIVE_NOTE"
     fi
 }
 
@@ -2096,7 +1826,6 @@ picture_tool_dest_ok() {
         "$HOME"/.local/share/kvision/upscayl|\
         "$HOME"/.local/share/kvision/immich-ml|\
         "$HOME"/.local/share/kvision/other-score|\
-        "$HOME"/.local/share/kvision/yolo-live|\
         "${XDG_CACHE_HOME:-$HOME/.cache}/immich_ml")
             ;;
         *)
@@ -2111,8 +1840,7 @@ picture_tool_dest_ok() {
     case "$real" in
         "$home"/.local/share/kvision/upscayl|"$home"/.local/share/kvision/upscayl/*|\
         "$home"/.local/share/kvision/immich-ml|"$home"/.local/share/kvision/immich-ml/*|\
-        "$home"/.local/share/kvision/other-score|"$home"/.local/share/kvision/other-score/*|\
-        "$home"/.local/share/kvision/yolo-live|"$home"/.local/share/kvision/yolo-live/*)
+        "$home"/.local/share/kvision/other-score|"$home"/.local/share/kvision/other-score/*)
             return 0
             ;;
     esac
@@ -2285,21 +2013,6 @@ remove_other_tool() {
     echo "The \"Other\" picture detector was removed. KVision, your settings, and your saved pictures were left alone."
 }
 
-remove_yolo_live_tool() {
-    REMOVE_FOUND=0
-    REMOVE_LEFT=0
-    remove_listed_dirs "$YOLO_LIVE_HOME"
-    if [ "$REMOVE_FOUND" -eq 0 ]; then
-        echo "YOLO26n live boxes are not installed."
-        return 0
-    fi
-    if [ "$REMOVE_LEFT" -eq 1 ]; then
-        echo "YOLO26n live boxes could not be removed."
-        return 1
-    fi
-    echo "YOLO26n live boxes were removed. KVision, your settings, and your saved pictures were left alone."
-}
-
 do_uninstall() {
     say "Removing the menu entry and build files"
     rm -f "$DESKTOP_FILE" "$ICON_FILE"
@@ -2308,7 +2021,7 @@ do_uninstall() {
     command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "$(dirname "$DESKTOP_FILE")" 2>/dev/null || true
     stop_picture_service
     echo "Removed. This folder and your settings (~/.config/KVision) were left alone."
-    echo "Picture tools stay as they are. Settings, Detection, Picture tools removes one tool at a time. From a terminal: ./install.sh --remove-upscayl, ./install.sh --remove-picture, ./install.sh --remove-other, or ./install.sh --remove-yolo-live."
+    echo "Picture tools stay as they are. Settings, Detection, Picture tools removes one tool at a time. From a terminal: ./install.sh --remove-upscayl, ./install.sh --remove-picture, or ./install.sh --remove-other."
     echo "To remove KVision completely, delete this folder too."
 }
 
@@ -2316,7 +2029,7 @@ action=
 for arg in "$@"; do
     case "$arg" in
         --no-youtube) NO_YOUTUBE=1 ;;
-        --update|--uninstall|--remove-upscayl|--remove-picture|--remove-other|--yolo-live|--remove-yolo-live|-h|--help)
+        --update|--uninstall|--remove-upscayl|--remove-picture|--remove-other|-h|--help)
             [ -z "$action" ] || { usage; exit 2; }
             action=$arg
             ;;
@@ -2372,23 +2085,6 @@ if [ "${KVISION_CHECK:-}" = "remove-other" ]; then
     remove_other_tool || exit $?
     exit 0
 fi
-if [ "${KVISION_CHECK:-}" = "yolo-live" ]; then
-    offer_yolo_live
-    exit 0
-fi
-if [ "${KVISION_CHECK:-}" = "update-yolo" ]; then
-    update_yolo_live
-    exit 0
-fi
-if [ "${KVISION_CHECK:-}" = "install-yolo" ]; then
-    install_missing_yolo_live
-    exit 0
-fi
-if [ "${KVISION_CHECK:-}" = "remove-yolo-live" ]; then
-    remove_yolo_live_tool || exit $?
-    exit 0
-fi
-
 case "$action" in
     "")          check_system; install_dependencies; warn_nvidia_decode; build; ensure_ytdlp install; add_menu_entry; offer_picture_tools; finish ;;
     --update)    do_update ;;
@@ -2396,7 +2092,5 @@ case "$action" in
     --remove-upscayl) check_system; remove_upscayl_tool ;;
     --remove-picture) check_system; remove_picture_search_tool ;;
     --remove-other)   check_system; remove_other_tool ;;
-    --yolo-live)      check_system; install_missing_yolo_live ;;
-    --remove-yolo-live) check_system; remove_yolo_live_tool ;;
     -h|--help)   usage ;;
 esac

@@ -207,7 +207,6 @@ set(PROJ_FILES
     src/talkaacencoder.cpp src/talkaacencoder.h
     src/hikvisionevents.cpp src/hikvisionevents.h src/ptzsnapshot.h src/picturerules.h
     src/otherscoreworker.cpp src/otherscoreworker.h src/otherscore.h
-    src/yololive.cpp src/yololive.h src/yololivelist.h
     src/pictureenhance.cpp src/pictureenhance.h
     src/cliprank.cpp src/cliprank.h
     src/pictureindex.cpp src/pictureindex.h src/picturepath.h
@@ -372,7 +371,6 @@ if(NOT ANDROID)
             src/tests/ptzhome_tests.cpp
             src/tests/imageschedule_tests.cpp
             src/tests/otherscore_tests.cpp
-            src/tests/yololive_tests.cpp
             src/ffmpeglog.cpp
         )
         target_compile_definitions(kvision_tests PRIVATE

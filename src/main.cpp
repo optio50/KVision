@@ -87,7 +87,6 @@ int qmlRegisterSingletonInstance(const char *uri, int versionMajor, int versionM
 #include "pictureenhance.h"
 #include "cliprank.h"
 #include "pictureindex.h"
-#include "yololive.h"
 #include "scrollinput.h"
 #include "detectionsoundplayer.h"
 #include "hikvisioneventlogger.h"
@@ -542,9 +541,6 @@ int main(int argc, char *argv[])
     clipRank->setPictureIndex(pictureIndex);
     qmlRegisterSingletonInstance("CCTV_Viewer.Hikvision", 1, 0, "ClipRank", clipRank);
     qmlRegisterSingletonInstance("CCTV_Viewer.Hikvision", 1, 0, "PictureIndex", pictureIndex);
-    auto *yoloLive = new YoloLive(&app);
-    QObject::connect(pictureIndex, &PictureIndex::toolsChanged, yoloLive, &YoloLive::refreshInstalled);
-    qmlRegisterSingletonInstance("CCTV_Viewer.Hikvision", 1, 0, "YoloLive", yoloLive);
     if (!Context::isAuxiliary())
         pictureIndex->startScheduler();
     qmlRegisterSingletonInstance("CCTV_Viewer.Hikvision", 1, 0, "DetectionSound", new DetectionSound(&app));

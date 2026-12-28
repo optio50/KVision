@@ -137,7 +137,6 @@ class PictureIndex : public QObject
     Q_PROPERTY(bool upscaylInstalled READ upscaylInstalled NOTIFY toolsChanged)
     Q_PROPERTY(bool pictureServiceInstalled READ pictureServiceInstalled NOTIFY toolsChanged)
     Q_PROPERTY(bool otherScoreInstalled READ otherScoreInstalled NOTIFY toolsChanged)
-    Q_PROPERTY(bool yoloLiveInstalled READ yoloLiveInstalled NOTIFY toolsChanged)
     Q_PROPERTY(bool canUpdateTools READ canUpdateTools NOTIFY toolsChanged)
     Q_PROPERTY(QString updatingTool READ updatingTool NOTIFY updatingChanged)
     Q_PROPERTY(bool removePasswordWaiting READ removePasswordWaiting NOTIFY removePasswordWaitingChanged)
@@ -173,13 +172,9 @@ public:
     Q_INVOKABLE void installUpscayl();
     Q_INVOKABLE void installPictureService();
     Q_INVOKABLE void installOtherScore();
-    Q_INVOKABLE void updateYoloLive();
-    Q_INVOKABLE void reinstallYoloLive();
-    Q_INVOKABLE void installYoloLive();
     Q_INVOKABLE void removeUpscayl();
     Q_INVOKABLE void removePictureService();
     Q_INVOKABLE void removeOtherScore();
-    Q_INVOKABLE void removeYoloLive();
     Q_INVOKABLE void submitRemovePassword(const QString &password);
     Q_INVOKABLE void cancelRemovePassword();
     Q_INVOKABLE void refreshTools();
@@ -199,10 +194,9 @@ public:
     bool upscaylInstalled() const { return m_upscaylInstalled; }
     bool pictureServiceInstalled() const { return m_pictureServiceInstalled; }
     bool otherScoreInstalled() const { return m_otherScoreInstalled; }
-    bool yoloLiveInstalled() const { return m_yoloLiveInstalled; }
     bool canUpdateTools() const
     {
-        return m_upscaylInstalled || m_pictureServiceInstalled || m_otherScoreInstalled || m_yoloLiveInstalled;
+        return m_upscaylInstalled || m_pictureServiceInstalled || m_otherScoreInstalled;
     }
     QString updatingTool() const { return m_updatingTool; }
     bool removePasswordWaiting() const { return m_removePasswordWaiting; }
@@ -289,7 +283,6 @@ private:
     bool m_upscaylInstalled = false;
     bool m_pictureServiceInstalled = false;
     bool m_otherScoreInstalled = false;
-    bool m_yoloLiveInstalled = false;
     QString m_updatingTool;
     QString m_pendingRemoveCheck;
     QString m_pendingRemoveId;

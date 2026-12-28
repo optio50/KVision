@@ -2995,19 +2995,11 @@ FocusScope {
                         // The ticks are local. This menu does not ask the camera anything.
                         property bool targetsOn: false
                         property bool rulesOn: false
-                        property bool yoloOn: false
-                        property string yoloScoreText: "0.20"
                         onAboutToShow: {
-                            if (typeof YoloLive !== "undefined")
-                                YoloLive.refreshInstalled();
                             var p = playerPool.activePlayersMap[model.index];
                             targetsOn = !!p && p.vcaTargetsHere;
                             rulesOn = !!p && p.vcaRulesHere;
-                            yoloOn = !!p && p.yoloLiveHere;
-                            var score = (p && p.yoloFloorHere) ? p.yoloFloorHere() : 0.20;
-                            yoloScoreText = Number(score).toFixed(2);
                         }
-                        onAboutToHide: yoloScoreMenu.close()
                         margins: 6 // keeps the menu inside the window, even for a small cell near an edge
 
                         topPadding: 5
@@ -3051,7 +3043,6 @@ FocusScope {
                             ToolTip.delay: 600
                             ToolTip.text: qsTr("Draw this camera's rule lines and zones on the picture, as iVMS-4200 does, in blue (red while that rule is in alarm). KVision reads them from the camera's smart data over its own light connection, so they show on the main stream and the sub-stream, including a panoramic camera that cannot draw them into the video. The camera is not changed. The tick is remembered for this camera.")
 
-                            onHoveredChanged: if (hovered) yoloScoreMenu.close()
                             onTriggered: {
                                 vcaSubMenu.close();
                                 contextMenu.close();
@@ -3090,9 +3081,8 @@ FocusScope {
 
                             ToolTip.visible: hovered
                             ToolTip.delay: 600
-                            ToolTip.text: qsTr("Draw a box on every person or vehicle the camera tracks, as iVMS-4200 does: green, red while it sets off a rule. A small green dot stays tight in the top-left corner while this is on. The blue YOLO dot is the same size in the top-right corner. KVision reads the camera's smart data over its own light connection (works on the main stream and the sub-stream); the camera is not changed.")
+                            ToolTip.text: qsTr("Draw a box on every person or vehicle the camera tracks, as iVMS-4200 does: green, red while it sets off a rule. A small green dot stays tight in the top-left corner while this is on. KVision reads the camera's smart data over its own light connection (works on the main stream and the sub-stream); the camera is not changed.")
 
-                            onHoveredChanged: if (hovered) yoloScoreMenu.close()
                             onTriggered: {
                                 vcaSubMenu.close();
                                 contextMenu.close();
@@ -3106,167 +3096,6 @@ FocusScope {
                             }
                         }
 
-                        MenuItem {
-                            id: yoloLiveMenuItem
-                            readonly property bool yoloReady: typeof YoloLive !== "undefined" && YoloLive.installed
-                            text: (vcaSubMenu.yoloOn ? "\u2713 " : "    ") + qsTr("YOLO26n Boxes")
-                            visible: true
-                            enabled: yoloReady && model.url !== "" && String(model.url).indexOf("hikvision://") !== -1 && contextMenu.targetAvailable
-                            leftPadding: 12
-
-                            contentItem: Text {
-                                text: yoloLiveMenuItem.text
-                                font { pixelSize: 11; bold: false }
-                                color: yoloLiveMenuItem.enabled ? (yoloLiveMenuItem.hovered ? "#38BDF8" : "#F4F4F5") : "#71717A"
-                                horizontalAlignment: Text.AlignLeft
-                                verticalAlignment: Text.AlignVCenter
-                            }
-                            background: Rectangle {
-                                implicitWidth: 220
-                                implicitHeight: 22
-                                color: yoloLiveMenuItem.hovered && yoloLiveMenuItem.enabled ? "#3F3F46" : "transparent"
-                                border.color: "transparent"
-                                border.width: 0
-                                radius: 4
-                            }
-
-                            ToolTip.visible: hovered
-                            ToolTip.delay: 600
-                            ToolTip.text: yoloLiveMenuItem.yoloReady
-                                          ? qsTr("Draw a light blue box, with the name just outside it, around what YOLO26n sees. A small blue dot stays tight in the top-right corner of a tile that has this on. The green target-box dot is the same size in the opposite corner. Four cameras can be on. Turning a fifth on turns the oldest off. Score, in this menu, sets this camera's score. It starts at 0.20. KVision takes a still from that camera a few times a second. A camera on a recorder is asked through the recorder. An AMD or NVIDIA graphics card reads the still. The camera is not changed. The tick is remembered for this camera.")
-                                          : qsTr("YOLO26n live boxes are not installed. Install them from Settings, Detection, Picture tools.")
-
-                            onHoveredChanged: if (hovered) yoloScoreMenu.close()
-                            onTriggered: {
-                                vcaSubMenu.close();
-                                contextMenu.close();
-                                var player = playerPool.activePlayersMap[model.index];
-                                if (player) {
-                                    player.toggleYoloLiveHere();
-                                    var note = player.yoloLiveHere ? qsTr("on") : qsTr("off");
-                                    if (player.yoloDropped !== "")
-                                        note = qsTr("on. Another camera was turned off.");
-                                    var extra = (player.yoloLiveHere && YoloLive.problem !== "") ? ("\n" + YoloLive.problem) : "";
-                                    rootWindow.showNotice(qsTr("YOLO26n boxes") + "\n" + (player.cameraNameInfo || player.recorderIp) + "\n"
-                                                          + note + extra,
-                                                          "#00f5d4", extra !== "" ? 4000 : 2500);
-                                }
-                            }
-                        }
-
-                        MenuItem {
-                            id: yoloScoreMenuItem
-                            text: qsTr("Score")
-                            visible: true
-                            enabled: yoloLiveMenuItem.yoloReady && model.url !== "" && String(model.url).indexOf("hikvision://") !== -1 && contextMenu.targetAvailable
-                            // Sits under YOLO26n Boxes, in from that row's label.
-                            leftPadding: 40
-
-                            contentItem: RowLayout {
-                                spacing: 8
-                                Text {
-                                    Layout.fillWidth: true
-                                    text: yoloScoreMenuItem.text + "  " + vcaSubMenu.yoloScoreText
-                                    font { pixelSize: 11; bold: false }
-                                    color: yoloScoreMenuItem.enabled ? (yoloScoreMenuItem.hovered ? "#38BDF8" : "#F4F4F5") : "#71717A"
-                                    horizontalAlignment: Text.AlignLeft
-                                    verticalAlignment: Text.AlignVCenter
-                                }
-                                Text {
-                                    text: "\u25B6"
-                                    font { pixelSize: 9; bold: false }
-                                    color: yoloScoreMenuItem.enabled ? (yoloScoreMenuItem.hovered ? "#38BDF8" : "#F4F4F5") : "#71717A"
-                                    horizontalAlignment: Text.AlignRight
-                                    verticalAlignment: Text.AlignVCenter
-                                    rightPadding: 8
-                                }
-                            }
-                            background: Rectangle {
-                                implicitWidth: 220
-                                implicitHeight: 22
-                                color: yoloScoreMenuItem.hovered && yoloScoreMenuItem.enabled ? "#3F3F46" : "transparent"
-                                border.color: "transparent"
-                                border.width: 0
-                                radius: 4
-                            }
-
-                            ToolTip.visible: hovered
-                            ToolTip.delay: 600
-                            ToolTip.text: qsTr("The score for this camera. A higher score leaves off more weak guesses. 0.20 is the lowest. Another camera keeps its own score.")
-
-                            onHoveredChanged: {
-                                if (hovered && enabled) {
-                                    contextMenu.keepSubMenuOpen = true;
-                                    root.popupBeside(yoloScoreMenu, yoloScoreMenuItem);
-                                }
-                            }
-                            onTriggered: {
-                                contextMenu.keepSubMenuOpen = true;
-                                root.popupBeside(yoloScoreMenu, yoloScoreMenuItem);
-                            }
-                        }
-                    }
-
-                    Menu {
-                        id: yoloScoreMenu
-                        property int tileIndex: model.index
-                        property real yoloScore: 0.20
-                        onAboutToShow: {
-                            tileIndex = model.index;
-                            var p = playerPool.activePlayersMap[model.index];
-                            yoloScore = (p && p.yoloFloorHere) ? p.yoloFloorHere() : 0.20;
-                        }
-                        margins: 6
-                        topPadding: 5
-                        bottomPadding: 5
-
-                        background: Rectangle {
-                            implicitWidth: 120
-                            color: "#111114"
-                            border.color: "#16FFFFFF"
-                            border.width: 1
-                            radius: 6
-                        }
-
-                        Instantiator {
-                            model: [0.20, 0.25, 0.30, 0.35, 0.40, 0.45, 0.50, 0.55, 0.60, 0.65, 0.70, 0.75, 0.80, 0.85, 0.90]
-                            delegate: MenuItem {
-                                id: yoloScoreChoice
-                                property real scoreValue: modelData
-                                text: (Math.abs(scoreValue - yoloScoreMenu.yoloScore) < 0.001 ? "\u2713 " : "    ") + scoreValue.toFixed(2)
-                                leftPadding: 12
-                                contentItem: Text {
-                                    text: yoloScoreChoice.text
-                                    font { pixelSize: 11; bold: false }
-                                    color: yoloScoreChoice.hovered ? "#38BDF8" : "#F4F4F5"
-                                    horizontalAlignment: Text.AlignLeft
-                                    verticalAlignment: Text.AlignVCenter
-                                }
-                                background: Rectangle {
-                                    implicitWidth: 110
-                                    implicitHeight: 22
-                                    color: yoloScoreChoice.hovered ? "#3F3F46" : "transparent"
-                                    radius: 4
-                                }
-                                onTriggered: {
-                                    var picked = yoloScoreChoice.scoreValue;
-                                    var tile = yoloScoreMenu.tileIndex;
-                                    yoloScoreMenu.close();
-                                    vcaSubMenu.close();
-                                    contextMenu.keepSubMenuOpen = false;
-                                    contextMenu.close();
-                                    var player = playerPool.activePlayersMap[tile];
-                                    if (player) {
-                                        player.setYoloFloorHere(picked);
-                                        rootWindow.showNotice(qsTr("YOLO26n score") + "\n" + (player.cameraNameInfo || player.recorderIp) + "\n"
-                                                              + picked.toFixed(2),
-                                                              "#00f5d4", 2500);
-                                    }
-                                }
-                            }
-                            onObjectAdded: yoloScoreMenu.insertItem(index, object)
-                            onObjectRemoved: yoloScoreMenu.removeItem(object)
-                        }
                     }
 
                     Menu {
