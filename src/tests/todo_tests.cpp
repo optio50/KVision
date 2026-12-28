@@ -1747,6 +1747,75 @@ TEST(PictureIndex, AReclassifiedLineKeepsItsBoxAndNamesTheDetector)
     EXPECT_EQ(facts.value(name).channel, 17);
 }
 
+TEST(PictureIndex, AReclassifiedScoreKeepsTheBoxAndTheAddress)
+{
+    const QString config = QStringLiteral("/tmp/kvision-index-test");
+    const QString line = QStringLiteral(
+        "10 Nov 2026 08:52:24, Human detected, Line crossing, Yard, 10.0.0.17, recorder 10.0.0.2 ch 17, box 0.10/0.20/0.30/0.40, reclassified 0.8400, via NVR");
+    const QHash<QString, PictureBox> boxes = pictureBoxesFromLog(line, config);
+    QDateTime when = QLocale::c().toDateTime(QStringLiteral("10 Nov 2026 08:52:24"), QStringLiteral("dd MMM yyyy HH:mm:ss"));
+    when.setTimeSpec(Qt::LocalTime);
+    ASSERT_TRUE(when.isValid());
+    const QString name = QFileInfo(savedPicturePath(config, QStringLiteral("10.0.0.17"), when.toSecsSinceEpoch(), 0,
+                                                    QStringLiteral("Line crossing"))).fileName();
+    ASSERT_TRUE(boxes.contains(name));
+    EXPECT_DOUBLE_EQ(boxes.value(name).x, 0.10);
+    EXPECT_DOUBLE_EQ(boxes.value(name).w, 0.30);
+    const QHash<QString, SavedPictureFacts> facts = pictureFactsFromLog(line, config);
+    ASSERT_TRUE(facts.contains(name));
+    EXPECT_EQ(facts.value(name).kind, QStringLiteral("human"));
+    EXPECT_EQ(facts.value(name).detail, QStringLiteral("Line crossing  ·  YOLO26n"));
+    EXPECT_EQ(facts.value(name).channel, 17);
+}
+
+TEST(DetectionLog, AReclassifiedScoreBecomesAPercentage)
+{
+    auto peel = [](const QString &line, double *score) {
+        QStringList parts = line.split(QStringLiteral(", "));
+        EXPECT_TRUE(parts.last().startsWith(QStringLiteral("via ")));
+        parts.removeLast();
+        const bool taken = detectionLogTakeReclassified(&parts, score);
+        return qMakePair(taken, parts);
+    };
+    double score = 0;
+    const auto bare = peel(QStringLiteral(
+        "10 Nov 2026 08:52:24, Human detected, Line crossing, Yard, 10.0.0.17, recorder 10.0.0.2 ch 17, box 0.10/0.20/0.30/0.40, reclassified, via NVR"),
+                           &score);
+    EXPECT_TRUE(bare.first);
+    EXPECT_DOUBLE_EQ(score, -1);
+    EXPECT_EQ(detectionLogPercent(score), -1);
+    EXPECT_TRUE(bare.second.last().startsWith(QStringLiteral("box ")));
+    EXPECT_EQ(bare.second.at(4), QStringLiteral("10.0.0.17"));
+
+    const auto scored = peel(QStringLiteral(
+        "10 Nov 2026 08:52:24, Human detected, Line crossing, Yard, 10.0.0.17, recorder 10.0.0.2 ch 17, box 0.10/0.20/0.30/0.40, reclassified 0.8400, via NVR"),
+                             &score);
+    EXPECT_TRUE(scored.first);
+    EXPECT_NEAR(score, 0.84, 1e-9);
+    EXPECT_EQ(detectionLogPercent(score), 84);
+    EXPECT_TRUE(scored.second.last().startsWith(QStringLiteral("box ")));
+    EXPECT_EQ(scored.second.at(4), QStringLiteral("10.0.0.17"));
+
+    const auto junk = peel(QStringLiteral(
+        "10 Nov 2026 08:52:24, Human detected, Line crossing, Yard, 10.0.0.17, reclassified nope, via camera"),
+                           &score);
+    EXPECT_TRUE(junk.first);
+    EXPECT_DOUBLE_EQ(score, -1);
+    EXPECT_EQ(junk.second.last(), QStringLiteral("10.0.0.17"));
+
+    EXPECT_EQ(detectionLogReclassifiedField(0.84), QStringLiteral("reclassified 0.8400"));
+    EXPECT_EQ(detectionLogReclassifiedField(-1), QStringLiteral("reclassified"));
+    EXPECT_EQ(detectionLogReclassifiedField(1.5), QStringLiteral("reclassified"));
+    QStringList roundTrip;
+    roundTrip << QStringLiteral("10.0.0.17") << detectionLogReclassifiedField(0.845);
+    EXPECT_TRUE(detectionLogTakeReclassified(&roundTrip, &score));
+    EXPECT_EQ(roundTrip, QStringList() << QStringLiteral("10.0.0.17"));
+    EXPECT_EQ(detectionLogPercent(score), 85);
+    EXPECT_EQ(detectionLogPercent(0.20), 20);
+    EXPECT_EQ(detectionLogPercent(1.0), 100);
+    EXPECT_EQ(detectionLogPercent(-1), -1);
+}
+
 TEST(PictureIndex, OldSavedPictureSaysTheLogIsGone)
 {
     EXPECT_EQ(kEventLogKeepDays, 90);

@@ -166,14 +166,15 @@ bool OtherPictureScore::submit(int id, const QString &path, bool hasRect, const 
     return true;
 }
 
-void OtherPictureScore::deliver(int id, const QString &target)
+void OtherPictureScore::deliver(int id, const QString &target, double score, bool failed)
 {
     if (m_stop.load())
         return;
     const QString word = target.isEmpty() ? QStringLiteral("other") : target;
-    QMetaObject::invokeMethod(this, [this, id, word]() {
+    const double kept = (failed || word == QLatin1String("other")) ? -1.0 : score;
+    QMetaObject::invokeMethod(this, [this, id, word, kept, failed]() {
         if (!m_stop.load())
-            emit scoreReady(id, word);
+            emit scoreReady(id, word, kept, failed);
     }, Qt::QueuedConnection);
 }
 
@@ -200,41 +201,50 @@ void OtherPictureScore::run()
             job = m_queue.takeFirst();
         }
         if (m_stop.load()) {
-            deliver(job.id, QStringLiteral("other"));
+            deliver(job.id, QStringLiteral("other"), -1, true);
             break;
         }
         const qint64 now = QDateTime::currentMSecsSinceEpoch();
         if (m_failUntil > now) {
-            deliver(job.id, QStringLiteral("other"));
+            deliver(job.id, QStringLiteral("other"), -1, true);
             continue;
         }
-        const QString target = scoreJob(job, proc);
-        if (target.isEmpty()) {
+        const ScoredWord scored = scoreJob(job, proc);
+        if (m_stop.load()) {
+            deliver(job.id, QStringLiteral("other"), -1, true);
+            break;
+        }
+        if (scored.word.isEmpty()) {
             stopProc();
             m_failUntil = QDateTime::currentMSecsSinceEpoch() + 60000;
-            deliver(job.id, QStringLiteral("other"));
+            deliver(job.id, QStringLiteral("other"), -1, true);
             continue;
         }
-        deliver(job.id, target);
+        deliver(job.id, scored.word, scored.score, false);
     }
     stopProc();
 }
 
-QString OtherPictureScore::scoreJob(const Job &job, QProcess *&proc)
+OtherPictureScore::ScoredWord OtherPictureScore::scoreJob(const Job &job, QProcess *&proc)
 {
+    auto stopped = []() {
+        ScoredWord out;
+        out.word = QStringLiteral("other");
+        return out;
+    };
     if (!job.lockPath.isEmpty()) {
         QLockFile lock(job.lockPath);
         lock.setStaleLockTime(0);
         while (!m_stop.load() && !lock.tryLock(200)) {
         }
         if (m_stop.load())
-            return QStringLiteral("other");
+            return stopped();
     }
     if (!proc) {
         const QString python = otherScorePythonPath();
         const QString script = otherScoreScriptPath();
         if (!otherScoreInstalledAt(python, otherScoreReadyPath(), script))
-            return QString();
+            return {};
         proc = new QProcess;
         proc->setProgram(python);
         proc->setArguments({script});
@@ -248,7 +258,7 @@ QString OtherPictureScore::scoreJob(const Job &job, QProcess *&proc)
         if (!proc->waitForStarted(8000) || proc->state() == QProcess::NotRunning) {
             delete proc;
             proc = nullptr;
-            return QString();
+            return {};
         }
         m_pid.store(static_cast<qint64>(proc->processId()));
     }
@@ -258,20 +268,23 @@ QString OtherPictureScore::scoreJob(const Job &job, QProcess *&proc)
     const bool usedCrop = send != job.path;
     const ScoreRead first = readScore(proc, send, m_stop);
     if (m_stop.load())
-        return QStringLiteral("other");
+        return stopped();
     if (first.failed)
-        return QString();
+        return {};
     const QString cropTag = otherScoreTarget(first.hits);
     const bool retry = otherScoreRetryFull(usedCrop, cropTag);
     const bool humanCheck = usedCrop && cropTag == QLatin1String("human");
-    if (!retry && !humanCheck)
-        return cropTag;
-    const ScoreRead second = readScore(proc, job.path, m_stop);
-    if (m_stop.load())
-        return QStringLiteral("other");
-    if (second.failed)
-        return QString();
-    if (humanCheck)
-        return otherScoreKeepHuman(second.hits);
-    return otherScoreTarget(second.hits);
+    ScoreRead second;
+    if (retry || humanCheck) {
+        second = readScore(proc, job.path, m_stop);
+        if (m_stop.load())
+            return stopped();
+        if (second.failed)
+            return {};
+    }
+    const OtherScoreResult done = otherScoreFinish(usedCrop, first.hits, retry || humanCheck, second.hits);
+    ScoredWord out;
+    out.word = done.target;
+    out.score = done.score;
+    return out;
 }

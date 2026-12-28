@@ -301,6 +301,7 @@ private:
         QString where;
         QString via;
         bool reclassified = false;
+        double score = -1;
         QString pictureAddress;
         int pictureLens = 0;
         qint64 pictureSecs = 0;
@@ -318,7 +319,7 @@ private:
                         bool trackingWindow, qint64 pictureSecs);
     void writeHold(const OtherHold &hold);
     void noteOtherPicture(const QString &address, int lens, const QString &kind, qint64 secs, const QString &path);
-    void finishOtherScore(int id, const QString &target);
+    void finishOtherScore(int id, const QString &target, double score, bool failed);
     void expireOtherHolds();
     void armOtherTimer();
     // What the camera said about where a smart event happened: "box x/y/w/h zone N poly x/y/x/y/..." (all 0..1 of the picture),

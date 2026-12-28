@@ -27,7 +27,7 @@ public:
     bool submit(int id, const QString &path, bool hasRect, const QRectF &rect, const QString &lockPath);
 
 signals:
-    void scoreReady(int id, const QString &target);
+    void scoreReady(int id, const QString &target, double score, bool failed);
 
 private:
     struct Job {
@@ -38,9 +38,14 @@ private:
         QString lockPath;
     };
 
+    struct ScoredWord {
+        QString word;
+        double score = -1;
+    };
+
     void run();
-    void deliver(int id, const QString &target);
-    QString scoreJob(const Job &job, class QProcess *&proc);
+    void deliver(int id, const QString &target, double score, bool failed);
+    ScoredWord scoreJob(const Job &job, class QProcess *&proc);
 
     QThread *m_thread = nullptr;
     QMutex m_mu;

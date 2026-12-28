@@ -176,9 +176,12 @@ inline QString otherScoreKeepHuman(const QVector<OtherScoreHit> &wholeHits)
     return QStringLiteral("other");
 }
 
-// The stored tag. Equal scores keep the earlier detection. Below the floor, Other.
-inline QString otherScoreTarget(const QVector<OtherScoreHit> &hits)
+// The stored tag, and the score that chose it. Equal scores keep the earlier detection.
+// Below the floor, Other, and chosen stays -1.
+inline QString otherScoreTarget(const QVector<OtherScoreHit> &hits, double *chosen = nullptr)
 {
+    if (chosen)
+        *chosen = -1;
     QString best;
     double score = -1;
     for (const OtherScoreHit &hit : hits) {
@@ -190,9 +193,47 @@ inline QString otherScoreTarget(const QVector<OtherScoreHit> &hits)
             best = mapped;
         }
     }
-    if (!best.isEmpty() && score >= otherScoreFloor())
+    if (!best.isEmpty() && score >= otherScoreFloor()) {
+        if (chosen)
+            *chosen = score;
         return best;
+    }
     return QStringLiteral("other");
+}
+
+struct OtherScoreResult {
+    QString target = QStringLiteral("other");
+    double score = -1;
+};
+
+// The tag and the score that named it. A crop that stays Other is replaced by the
+// whole picture. A human crop keeps its own score when the whole picture still
+// contains a person, a vehicle, or an animal. That confirming score is not shown.
+inline OtherScoreResult otherScoreFinish(bool usedCrop, const QVector<OtherScoreHit> &cropHits,
+                                         bool haveWhole, const QVector<OtherScoreHit> &wholeHits)
+{
+    OtherScoreResult out;
+    double cropScore = -1;
+    const QString cropTag = otherScoreTarget(cropHits, &cropScore);
+    const bool retry = otherScoreRetryFull(usedCrop, cropTag);
+    const bool humanCheck = usedCrop && cropTag == QLatin1String("human");
+    if (!retry && !humanCheck) {
+        out.target = cropTag;
+        out.score = cropScore;
+        return out;
+    }
+    if (!haveWhole)
+        return out;
+    if (humanCheck) {
+        out.target = otherScoreKeepHuman(wholeHits);
+        if (out.target != QLatin1String("other"))
+            out.score = cropScore;
+        return out;
+    }
+    double wholeScore = -1;
+    out.target = otherScoreTarget(wholeHits, &wholeScore);
+    out.score = wholeScore;
+    return out;
 }
 
 // Hold the log line only for an Other event that will have a picture, and only when the detector is installed.

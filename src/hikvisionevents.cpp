@@ -1978,7 +1978,8 @@ void HikvisionEvents::writeHold(const OtherHold &hold)
     const QString line = hold.when + QStringLiteral(", ") + what + QStringLiteral(" detected, ") + hold.kind
             + QStringLiteral(", ") + hold.name + QStringLiteral(", ") + hold.address + hold.recorder + hold.late
             + (hold.where.isEmpty() ? QString() : QStringLiteral(", ") + hold.where)
-            + (hold.reclassified ? QStringLiteral(", reclassified") : QString()) + hold.via + QLatin1Char('\n');
+            + (hold.reclassified ? QStringLiteral(", ") + detectionLogReclassifiedField(hold.score) : QString())
+            + hold.via + QLatin1Char('\n');
     const QDateTime now = QDateTime::currentDateTime();
     QMutexLocker lock(&m_logMu);
     QDir().mkpath(dir);
@@ -2114,7 +2115,7 @@ void HikvisionEvents::noteOtherPicture(const QString &address, int lens, const Q
     writeHold(failed);
 }
 
-void HikvisionEvents::finishOtherScore(int id, const QString &target)
+void HikvisionEvents::finishOtherScore(int id, const QString &target, double score, bool failed)
 {
     OtherHold hold;
     bool found = false;
@@ -2133,6 +2134,13 @@ void HikvisionEvents::finishOtherScore(int id, const QString &target)
     }
     if (!found)
         return;
+    if (failed) {
+        hold.target = QStringLiteral("other");
+        hold.reclassified = false;
+        hold.score = -1;
+        writeHold(hold);
+        return;
+    }
     const QString word = otherScoreMapLabel(target);
     hold.target = word.isEmpty() ? QStringLiteral("other") : word;
     if (hold.target != QStringLiteral("other") && hold.target != QStringLiteral("human")
@@ -2140,6 +2148,7 @@ void HikvisionEvents::finishOtherScore(int id, const QString &target)
         hold.target = QStringLiteral("other");
     hold.reclassified = hold.target == QStringLiteral("human") || hold.target == QStringLiteral("vehicle")
             || hold.target == QStringLiteral("animal");
+    hold.score = (hold.reclassified && score >= 0.0 && score <= 1.0) ? score : -1;
     writeHold(hold);
 }
 
@@ -2299,7 +2308,8 @@ QVariantMap HikvisionEvents::readDetections(int skip, int count, const QString &
                 if (source != QLatin1String("camera") && source != QLatin1String("NVR"))
                     source.clear();
             }
-            const bool reclassified = detectionLogTakeReclassified(&parts);
+            double yoloScore = -1;
+            const bool reclassified = detectionLogTakeReclassified(&parts, &yoloScore);
             QString where;
             if (!parts.isEmpty() && (parts.last().startsWith(QStringLiteral("box ")) || parts.last().startsWith(QStringLiteral("zone ")) || parts.last().startsWith(QStringLiteral("poly "))))
                 where = parts.takeLast();
@@ -2333,6 +2343,9 @@ QVariantMap HikvisionEvents::readDetections(int skip, int count, const QString &
             e.insert(QStringLiteral("received"), received);
             e.insert(QStringLiteral("source"), source);
             e.insert(QStringLiteral("reclassified"), reclassified);
+            const int yoloPercent = detectionLogPercent(yoloScore);
+            if (yoloPercent >= 0)
+                e.insert(QStringLiteral("yoloPercent"), yoloPercent);
             {
                 // "box x/y/w/h zone N poly x/y/..." as lists the window can use (all 0..1 of the picture)
                 QVariantList box, poly;

@@ -26,7 +26,7 @@ Window {
     readonly property int firstPage: 10
     readonly property int pageSize: 25
     readonly property int leadInSeconds: 10 // playback starts this long before the logged moment
-    readonly property int yoloColumn: 72
+    readonly property int yoloColumn: 96
 
     property var entries: []
     property bool more: false
@@ -1335,7 +1335,7 @@ Window {
                     color: "#00f5d4"; font.bold: true; font.pixelSize: 12; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight
                     ToolTip.visible: yoloHead.containsMouse
                     ToolTip.delay: 400
-                    ToolTip.text: qsTr("Yes when YOLO26n changed this picture to Human, Vehicle, or Animal")
+                    ToolTip.text: qsTr("Yes when YOLO26n changed this picture to Human, Vehicle, or Animal. The number beside Yes is that score.")
                     MouseArea { id: yoloHead; anchors.fill: parent; hoverEnabled: true }
                 }
                 Text { width: 100; height: parent.height; text: qsTr("Address"); color: "#00f5d4"; font.bold: true; font.pixelSize: 12; verticalAlignment: Text.AlignVCenter }
@@ -1409,7 +1409,9 @@ Window {
                     }
                     Text {
                         width: logWin.yoloColumn; height: parent.height
-                        text: modelData.reclassified ? qsTr("Yes") : ""
+                        text: !modelData.reclassified ? ""
+                              : (modelData.yoloPercent === undefined || modelData.yoloPercent === "") ? qsTr("Yes")
+                              : qsTr("Yes %1%").arg(modelData.yoloPercent)
                         color: "#c9a227"; font.pixelSize: 12; font.bold: true
                         verticalAlignment: Text.AlignVCenter
                     }

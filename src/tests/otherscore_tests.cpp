@@ -33,6 +33,22 @@ TEST(OtherScore, HighestScoreBecomesTheTag)
     EXPECT_EQ(otherScoreTarget({{QStringLiteral("bird"), 0.22}}), QStringLiteral("animal"));
 }
 
+TEST(OtherScore, TheChosenScoreIsTheOneThatNamedTheTag)
+{
+    double score = 0;
+    EXPECT_EQ(otherScoreTarget({}, &score), QStringLiteral("other"));
+    EXPECT_DOUBLE_EQ(score, -1);
+    EXPECT_EQ(otherScoreTarget({{QStringLiteral("car"), 0.73}}, &score), QStringLiteral("vehicle"));
+    EXPECT_DOUBLE_EQ(score, 0.73);
+    EXPECT_EQ(otherScoreTarget({{QStringLiteral("car"), 0.15}}, &score), QStringLiteral("other"));
+    EXPECT_DOUBLE_EQ(score, -1);
+    EXPECT_EQ(otherScoreTarget({{QStringLiteral("person"), 0.40}, {QStringLiteral("car"), 0.40}}, &score),
+              QStringLiteral("human"));
+    EXPECT_DOUBLE_EQ(score, 0.40);
+    EXPECT_EQ(otherScoreTarget({{QStringLiteral("car"), 0.20}}, &score), QStringLiteral("vehicle"));
+    EXPECT_DOUBLE_EQ(score, 0.20);
+}
+
 TEST(OtherScore, ALoneHumanOnTheCropIsDropped)
 {
     EXPECT_EQ(otherScoreKeepHuman({}), QStringLiteral("other"));
@@ -43,6 +59,32 @@ TEST(OtherScore, ALoneHumanOnTheCropIsDropped)
     EXPECT_EQ(otherScoreKeepHuman({{QStringLiteral("dog"), 0.10}}), QStringLiteral("human"));
     EXPECT_EQ(otherScoreKeepHuman({{QStringLiteral("chair"), 0.90}, {QStringLiteral("truck"), 0.06}}),
               QStringLiteral("human"));
+}
+
+TEST(OtherScore, TheScoreBesideTheTagIsTheOneThatDecidedIt)
+{
+    const OtherScoreResult vehicle = otherScoreFinish(true, {{QStringLiteral("car"), 0.73}}, false, {});
+    EXPECT_EQ(vehicle.target, QStringLiteral("vehicle"));
+    EXPECT_DOUBLE_EQ(vehicle.score, 0.73);
+
+    const OtherScoreResult retried = otherScoreFinish(
+        true, {{QStringLiteral("chair"), 0.90}}, true, {{QStringLiteral("car"), 0.42}});
+    EXPECT_EQ(retried.target, QStringLiteral("vehicle"));
+    EXPECT_DOUBLE_EQ(retried.score, 0.42);
+
+    const OtherScoreResult kept = otherScoreFinish(
+        true, {{QStringLiteral("person"), 0.84}}, true, {{QStringLiteral("person"), 0.15}});
+    EXPECT_EQ(kept.target, QStringLiteral("human"));
+    EXPECT_DOUBLE_EQ(kept.score, 0.84);
+
+    const OtherScoreResult dropped = otherScoreFinish(
+        true, {{QStringLiteral("person"), 0.84}}, true, {{QStringLiteral("chair"), 0.90}});
+    EXPECT_EQ(dropped.target, QStringLiteral("other"));
+    EXPECT_DOUBLE_EQ(dropped.score, -1);
+
+    const OtherScoreResult whole = otherScoreFinish(false, {{QStringLiteral("car"), 0.20}}, false, {});
+    EXPECT_EQ(whole.target, QStringLiteral("vehicle"));
+    EXPECT_DOUBLE_EQ(whole.score, 0.20);
 }
 
 TEST(OtherScore, AFailedCropIsScoredAgainOnTheWholePicture)
