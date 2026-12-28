@@ -978,7 +978,9 @@ HealthAnswer healthOne(const HikvisionBackup::Cam &cam, const QMap<QString, QStr
     QStringList shorts;
     QStringList plain;
     QString okShort; // the card's summary when nothing needs a look: says what the firmware was compared with
-    const QString checkedOn = QLocale::c().toString(QDate::currentDate(), QStringLiteral("d MMM yyyy"));
+    // The day this read happened. It is not a day the firmware was checked against Hikvision.
+    const QString readOn = QLocale::c().toString(QDate::currentDate(), QStringLiteral("d MMM yyyy"));
+    const QString readNote = QStringLiteral("Read from the camera on %1. Not checked against Hikvision.").arg(readOn);
     auto add = [&](const QString &state, const QString &label, const QString &detail, const QString &shortText = QString()) {
         items << healthItem(state, label, detail);
         plain << QStringLiteral("%1: %2").arg(label, detail);
@@ -1050,20 +1052,20 @@ HealthAnswer healthOne(const HikvisionBackup::Cam &cam, const QMap<QString, QStr
                 const int cmp = compareVersions(fw, note);
                 if (cmp == -1) {
                     add(QStringLiteral("warning"), label,
-                        QStringLiteral("update may be available: the newest noted for this model is %1 (%2), this camera has %3. Checked %4.").arg(note, how, fw, checkedOn),
+                        QStringLiteral("update may be available: the newest noted for this model is %1 (%2), this camera has %3. %4").arg(note, how, fw, readNote),
                         QStringLiteral("Update may be available"));
                 } else if (cmp == 0) {
                     add(QStringLiteral("ok"), label,
-                        QStringLiteral("matches %1, the newest noted for this model (%2). That is your own note, not a check with Hikvision. Checked %3.").arg(note, how, checkedOn));
+                        QStringLiteral("matches %1, the newest noted for this model (%2). %3").arg(note, how, readNote));
                     okShort = noted.isEmpty() ? QStringLiteral("Clock fine, firmware matches your note")
                                               : QStringLiteral("Clock fine, firmware matches your note of %1").arg(noted);
                 } else if (cmp == 1) {
                     add(QStringLiteral("note"), label,
-                        QStringLiteral("this camera is newer than the newest noted (%1, %2): update the note. Checked %3.").arg(note, how, checkedOn));
+                        QStringLiteral("this camera is newer than the newest noted (%1, %2): update the note. %3").arg(note, how, readNote));
                     okShort = QStringLiteral("Clock fine, firmware newer than your note");
                 } else {
                     add(QStringLiteral("note"), label,
-                        QStringLiteral("the newest noted (%1, %2) could not be compared with %3. Checked %4.").arg(note, how, fw, checkedOn));
+                        QStringLiteral("the newest noted (%1, %2) could not be compared with %3. %4").arg(note, how, fw, readNote));
                     okShort = QStringLiteral("Clock fine, firmware not compared");
                 }
             }
