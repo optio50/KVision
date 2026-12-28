@@ -42,6 +42,12 @@ inline int otherScorePictureWaitMs()
     return 30000;
 }
 
+// A tracking line asks for this many snapshots, one second apart.
+inline int otherScoreTrackingShots()
+{
+    return 4;
+}
+
 // The half-box expansion. Both sides at least 150 use the 8 px crop.
 // A smaller expansion uses a wider piece of the original picture.
 inline bool otherScoreUsesCrop(const QSize &crop)
@@ -241,6 +247,20 @@ inline bool otherScoreHoldsLog(const QString &target, bool pictureExpected, bool
 {
     return detectorInstalled && pictureExpected
             && target.trimmed().compare(QLatin1String("other"), Qt::CaseInsensitive) == 0;
+}
+
+inline bool otherScoreNamedTarget(const QString &target)
+{
+    const QString word = target.trimmed().toLower();
+    return word == QLatin1String("human") || word == QLatin1String("vehicle") || word == QLatin1String("animal");
+}
+
+// A tracking snapshot that was scored and has no target is removed once the visit has a picture
+// that scored. The file is deleted so it does not count toward the picture limit. A snapshot that
+// was not scored, or a visit with no scored picture, is kept.
+inline bool otherScoreDropsEmpty(bool tracking, bool visitScored, bool looked, bool named)
+{
+    return tracking && visitScored && looked && !named;
 }
 
 inline bool otherEventBringsPicture(const QString &body)

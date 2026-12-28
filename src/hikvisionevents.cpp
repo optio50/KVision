@@ -2040,26 +2040,83 @@ void HikvisionEvents::armOtherTimer()
     }, Qt::QueuedConnection);
 }
 
+namespace {
+QString otherHoldWord(const QString &target)
+{
+    const QString mapped = otherScoreMapLabel(target);
+    if (mapped == QLatin1String("human") || mapped == QLatin1String("vehicle") || mapped == QLatin1String("animal"))
+        return mapped;
+    return QStringLiteral("other");
+}
+
+bool trackingPathQueued(const QStringList &finished, const QHash<int, QString> &paths, const QString &path)
+{
+    if (finished.contains(path))
+        return true;
+    for (auto it = paths.cbegin(); it != paths.cend(); ++it) {
+        if (it.value() == path)
+            return true;
+    }
+    return false;
+}
+}
+
 void HikvisionEvents::expireOtherHolds()
 {
-    QVector<OtherHold> due;
+    struct Due {
+        OtherHold hold;
+        bool write = false;
+        QStringList drop;
+    };
+    QVector<Due> due;
     {
         QMutexLocker lock(&m_otherMu);
         const qint64 now = QDateTime::currentMSecsSinceEpoch();
         for (int i = m_otherHolds.size() - 1; i >= 0; --i) {
-            if (m_otherHolds.at(i).scoring)
+            OtherHold &held = m_otherHolds[i];
+            if (held.trackingWindow) {
+                // A score still out can name the visit, or delete an empty snapshot after it is named.
+                if (held.pending > 0)
+                    continue;
+                const bool windowDone = held.shots >= otherScoreTrackingShots();
+                const bool timedOut = now - held.holdSinceMs >= otherScorePictureWaitMs();
+                if (!windowDone && !timedOut)
+                    continue;
+                Due one;
+                one.hold = held;
+                if (!held.written) {
+                    one.hold.target = QStringLiteral("other");
+                    one.hold.reclassified = false;
+                    one.hold.score = -1;
+                    one.write = true;
+                } else {
+                    one.drop = held.emptyPaths;
+                }
+                due.append(one);
+                m_otherHolds.removeAt(i);
                 continue;
-            if (now - m_otherHolds.at(i).holdSinceMs < otherScorePictureWaitMs())
+            }
+            if (held.scoring)
                 continue;
-            due.append(m_otherHolds.at(i));
+            if (now - held.holdSinceMs < otherScorePictureWaitMs())
+                continue;
+            Due one;
+            one.hold = held;
+            one.hold.target = QStringLiteral("other");
+            one.hold.reclassified = false;
+            one.hold.score = -1;
+            one.write = true;
+            due.append(one);
             m_otherHolds.removeAt(i);
         }
         if (m_otherHolds.isEmpty() && m_otherTimer)
             m_otherTimer->stop();
     }
-    for (OtherHold &hold : due) {
-        hold.target = QStringLiteral("other");
-        writeHold(hold);
+    for (const Due &one : due) {
+        if (one.write)
+            writeHold(one.hold);
+        for (const QString &path : one.drop)
+            dropUnscoredPicture(path, one.hold.pictureAddress, one.hold.pictureLens);
     }
 }
 
@@ -2072,15 +2129,18 @@ void HikvisionEvents::noteOtherPicture(const QString &address, int lens, const Q
     int id = 0;
     bool hasRect = false;
     QRectF rect;
+    bool tracking = false;
     {
         QMutexLocker lock(&m_otherMu);
         int pick = -1;
         for (int i = 0; i < m_otherHolds.size(); ++i) {
             const OtherHold &held = m_otherHolds.at(i);
-            if (held.scoring)
+            if (!held.trackingWindow && held.scoring)
                 continue;
             if (!otherScorePictureMatches(held.pictureAddress, held.pictureLens, held.pictureSecs, held.trackingWindow,
                                           held.kind, address, lens, secs, kind))
+                continue;
+            if (held.trackingWindow && trackingPathQueued(held.finishedPaths, held.scorePaths, path))
                 continue;
             if (pick < 0 || held.holdSinceMs < m_otherHolds.at(pick).holdSinceMs)
                 pick = i;
@@ -2088,14 +2148,40 @@ void HikvisionEvents::noteOtherPicture(const QString &address, int lens, const Q
         if (pick < 0)
             return;
         OtherHold &held = m_otherHolds[pick];
-        held.scoring = true;
+        tracking = held.trackingWindow;
+        if (!tracking)
+            held.scoring = true;
         held.scoreId = m_otherNext++;
         id = held.scoreId;
         hasRect = held.hasRect;
         rect = held.rect;
+        if (tracking)
+            held.scorePaths.insert(id, path);
     }
-    if (m_other->submit(id, path, hasRect, rect, lockPath))
+    if (m_other->submit(id, path, hasRect, rect, lockPath)) {
+        if (!tracking)
+            return;
+        QMutexLocker lock(&m_otherMu);
+        for (OtherHold &held : m_otherHolds) {
+            if (!held.scorePaths.contains(id))
+                continue;
+            held.pending++;
+            held.shots++;
+            break;
+        }
         return;
+    }
+    if (tracking) {
+        // The picture was not scored. It stays, and the visit is still waiting on the others.
+        QMutexLocker lock(&m_otherMu);
+        for (OtherHold &held : m_otherHolds) {
+            if (!held.scorePaths.contains(id))
+                continue;
+            held.scorePaths.remove(id);
+            break;
+        }
+        return;
+    }
     OtherHold failed;
     bool found = false;
     {
@@ -2119,37 +2205,111 @@ void HikvisionEvents::finishOtherScore(int id, const QString &target, double sco
 {
     OtherHold hold;
     bool found = false;
+    bool tracking = false;
+    bool write = false;
+    QStringList drop;
     {
         QMutexLocker lock(&m_otherMu);
+        int index = -1;
         for (int i = 0; i < m_otherHolds.size(); ++i) {
-            if (m_otherHolds.at(i).scoreId != id)
-                continue;
-            hold = m_otherHolds.at(i);
-            m_otherHolds.removeAt(i);
+            const OtherHold &held = m_otherHolds.at(i);
+            if (held.trackingWindow) {
+                if (!held.scorePaths.contains(id))
+                    continue;
+                index = i;
+                tracking = true;
+                break;
+            }
+            if (held.scoreId == id) {
+                index = i;
+                break;
+            }
+        }
+        if (index < 0)
+            return;
+        if (!tracking) {
+            hold = m_otherHolds.at(index);
+            m_otherHolds.removeAt(index);
             found = true;
-            break;
+        } else {
+            OtherHold &held = m_otherHolds[index];
+            const QString path = held.scorePaths.take(id);
+            if (!path.isEmpty())
+                held.finishedPaths.append(path);
+            if (held.pending > 0)
+                held.pending--;
+            const bool looked = !failed;
+            const QString word = otherHoldWord(target);
+            const bool named = looked && otherScoreNamedTarget(word);
+            if (named && !held.written) {
+                held.target = word;
+                held.reclassified = true;
+                held.score = (score >= 0.0 && score <= 1.0) ? score : -1.0;
+                held.written = true;
+                write = true;
+                drop = held.emptyPaths;
+                held.emptyPaths.clear();
+            } else if (otherScoreDropsEmpty(true, held.written, looked, named)) {
+                if (!path.isEmpty())
+                    drop.append(path);
+            } else if (looked && !named && !path.isEmpty()) {
+                held.emptyPaths.append(path);
+            }
+            const bool done = held.pending == 0 && held.shots >= otherScoreTrackingShots();
+            if (done && !held.written) {
+                held.target = QStringLiteral("other");
+                held.reclassified = false;
+                held.score = -1;
+                write = true;
+            } else if (done) {
+                drop.append(held.emptyPaths);
+                held.emptyPaths.clear();
+            }
+            hold = held;
+            if (done)
+                m_otherHolds.removeAt(index);
+            found = true;
         }
         if (m_otherHolds.isEmpty() && m_otherTimer)
             m_otherTimer->stop();
     }
     if (!found)
         return;
-    if (failed) {
-        hold.target = QStringLiteral("other");
-        hold.reclassified = false;
-        hold.score = -1;
+    if (!tracking) {
+        if (failed) {
+            hold.target = QStringLiteral("other");
+            hold.reclassified = false;
+            hold.score = -1;
+        } else {
+            hold.target = otherHoldWord(target);
+            hold.reclassified = otherScoreNamedTarget(hold.target);
+            hold.score = (hold.reclassified && score >= 0.0 && score <= 1.0) ? score : -1;
+        }
         writeHold(hold);
         return;
     }
-    const QString word = otherScoreMapLabel(target);
-    hold.target = word.isEmpty() ? QStringLiteral("other") : word;
-    if (hold.target != QStringLiteral("other") && hold.target != QStringLiteral("human")
-            && hold.target != QStringLiteral("vehicle") && hold.target != QStringLiteral("animal"))
-        hold.target = QStringLiteral("other");
-    hold.reclassified = hold.target == QStringLiteral("human") || hold.target == QStringLiteral("vehicle")
-            || hold.target == QStringLiteral("animal");
-    hold.score = (hold.reclassified && score >= 0.0 && score <= 1.0) ? score : -1;
-    writeHold(hold);
+    if (write)
+        writeHold(hold);
+    for (const QString &path : drop)
+        dropUnscoredPicture(path, hold.pictureAddress, hold.pictureLens);
+}
+
+void HikvisionEvents::dropUnscoredPicture(const QString &path, const QString &address, int lens)
+{
+    if (path.isEmpty())
+        return;
+    if (m_worker && QThread::currentThread() != m_worker->thread()) {
+        QMetaObject::invokeMethod(m_worker, [this, path, address, lens]() {
+            dropUnscoredPicture(path, address, lens);
+        }, Qt::QueuedConnection);
+        return;
+    }
+    if (!QFile::remove(path))
+        return;
+    const QString key = pictureKey(address, lens);
+    auto it = m_pictureCount.find(key);
+    if (it != m_pictureCount.end() && it.value() > 0)
+        --it.value();
 }
 
 void HikvisionEvents::logDetection(const Conn *c, const QString &target, const QString &kind, const QString &cameraTime, int eventChannel,
@@ -3372,7 +3532,7 @@ void HikvisionEvents::logTracking(const QString &ip, const QString &target, int 
     lock.unlock();
     if (firstIsParked)
         claimParkedStill(ip, lensChannel, parkedShotSecs, base);
-    for (int n = 0; n < 4; ++n) {
+    for (int n = 0; n < otherScoreTrackingShots(); ++n) {
         if (n == 0) {
             if (!firstIsParked)
                 takeSnapshot(ip, lensChannel, base);

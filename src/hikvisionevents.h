@@ -14,6 +14,7 @@
 #include <QSet>
 #include <QObject>
 #include <QString>
+#include <QStringList>
 #include <QVariantList>
 #include <QVariantMap>
 #include <QTimer>
@@ -309,7 +310,13 @@ private:
         QRectF rect;
         bool trackingWindow = false;
         bool scoring = false;
+        bool written = false;
         int scoreId = 0;
+        int pending = 0;
+        int shots = 0;
+        QStringList emptyPaths;
+        QStringList finishedPaths;
+        QHash<int, QString> scorePaths;
         qint64 holdSinceMs = 0;
     };
     OtherHold makeHold(const Conn *c, const QString &target, const QString &kind, const QString &cameraTime,
@@ -320,6 +327,7 @@ private:
     void writeHold(const OtherHold &hold);
     void noteOtherPicture(const QString &address, int lens, const QString &kind, qint64 secs, const QString &path);
     void finishOtherScore(int id, const QString &target, double score, bool failed);
+    void dropUnscoredPicture(const QString &path, const QString &address, int lens);
     void expireOtherHolds();
     void armOtherTimer();
     // What the camera said about where a smart event happened: "box x/y/w/h zone N poly x/y/x/y/..." (all 0..1 of the picture),

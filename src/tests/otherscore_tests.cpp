@@ -187,6 +187,21 @@ TEST(OtherScore, ThePictureMatchesTheHeldEvent)
                                           QStringLiteral("10.0.0.8"), 2, 50, QStringLiteral("Line crossing")));
 }
 
+TEST(OtherScore, AnEmptyTrackingSnapshotIsDroppedOnceTheVisitScores)
+{
+    EXPECT_TRUE(otherScoreNamedTarget(QStringLiteral("human")));
+    EXPECT_TRUE(otherScoreNamedTarget(QStringLiteral("Vehicle")));
+    EXPECT_TRUE(otherScoreNamedTarget(QStringLiteral(" animal ")));
+    EXPECT_FALSE(otherScoreNamedTarget(QStringLiteral("other")));
+    EXPECT_FALSE(otherScoreNamedTarget(QString()));
+    EXPECT_TRUE(otherScoreDropsEmpty(true, true, true, false));
+    EXPECT_FALSE(otherScoreDropsEmpty(true, true, true, true));
+    EXPECT_FALSE(otherScoreDropsEmpty(true, false, true, false));
+    EXPECT_FALSE(otherScoreDropsEmpty(true, true, false, false));
+    EXPECT_FALSE(otherScoreDropsEmpty(false, true, true, false));
+    EXPECT_EQ(otherScoreTrackingShots(), 4);
+}
+
 TEST(OtherScore, InstalledMeansTheProgramTheMarkerAndTheScript)
 {
     QTemporaryDir dir;
