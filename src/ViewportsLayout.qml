@@ -282,8 +282,12 @@ FocusScope {
         onTriggered: {
             var l = root.fitPending;
             root.fitPending = [];
-            for (var i = 0; i < l.length; i++)
-                root.fitMenu(l[i]);
+            for (var i = 0; i < l.length; i++) {
+                var entry = l[i];
+                root.fitMenu(entry.menu);
+                if (entry.item)
+                    root.snapBeside(entry.menu, entry.item);
+            }
         }
     }
     function popupFitted(m, item, x, y) {
@@ -292,24 +296,65 @@ FocusScope {
         else
             m.popup();
         root.fitMenu(m);
+        if (item)
+            root.snapBeside(m, item);
         var l = root.fitPending;
-        l.push(m);
+        l.push({ menu: m, item: item });
         root.fitPending = l;
         fitTimer.restart(); // and again once the entries have settled
     }
 
-    // Opens a sub-menu beside its menu item: to the right, or to the left when there is no room on the right.
+    // Width known so far. A floor wider than the real menu opens a gap on the left.
+    function menuSpan(sub) {
+        if (sub.width > 1)
+            return sub.width;
+        if (sub.implicitWidth > 1)
+            return sub.implicitWidth;
+        return 160;
+    }
+
+    // Opens a sub-menu against its row: to the right, or to the left when that side leaves the window.
+    // The few pixels of overlap are the path onto the list. A gap there falls through onto the menu
+    // underneath, and that menu closes this one.
     function popupBeside(sub, item) {
         var p = item.mapToItem(null, 0, 0);
-        var w = Math.max(sub.implicitWidth, sub.width, 200);
-        var h = Math.max(sub.implicitHeight, sub.height);
-        var x = (p.x + item.width + w > rootWindow.width - 6) ? -w : item.width;
+        var w = root.menuSpan(sub);
+        var h = sub.height > 1 ? sub.height : sub.implicitHeight;
+        var overlap = 8;
+        var x = (p.x + item.width + w > rootWindow.width - 6) ? -(w - overlap) : (item.width - overlap);
         var y = 0;
-        if (p.y + h > rootWindow.height - 6)
+        if (h > 0 && p.y + h > rootWindow.height - 6)
             y = rootWindow.height - 6 - h - p.y; // no room below: slide up so the last item is still on screen
         if (p.y + y < 6)
             y = 6 - p.y;
         root.popupFitted(sub, item, x, y);
+    }
+
+    // The menu's real width arrives after it opens. Pull it back against the row once that width is known.
+    function snapBeside(sub, item) {
+        if (!sub || !sub.visible || !item || !sub.parent)
+            return;
+        var w = sub.width > 1 ? sub.width : sub.implicitWidth;
+        if (!(w > 0))
+            return;
+        var origin = item.mapToItem(null, 0, 0);
+        var overlap = 8;
+        var openLeft = origin.x + item.width + w > rootWindow.width - 6;
+        var wantX = origin.x + (openLeft ? -(w - overlap) : (item.width - overlap));
+        if (wantX < 6)
+            wantX = 6;
+        if (wantX + w > rootWindow.width - 6)
+            wantX = rootWindow.width - 6 - w;
+        if (openLeft) {
+            if (wantX + w < origin.x + overlap)
+                wantX = origin.x + overlap - w;
+        } else if (wantX > origin.x + item.width - overlap) {
+            wantX = origin.x + item.width - overlap;
+        }
+        var have = sub.parent.mapToItem(null, sub.x, 0);
+        var dx = wantX - have.x;
+        if (dx > 1 || dx < -1)
+            sub.x += dx;
     }
 
     // Quick tools > Noise filter: the camera's own "Environmental Noise Filtering" switch. Read when the menu opens,
