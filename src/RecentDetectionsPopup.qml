@@ -62,6 +62,7 @@ Popup {
         return t === "human" ? "#ff5a36" : (t === "vehicle" ? "#2d8cff" : (t === "face" ? "#b45cff" : "#2ecc71"));
     }
 
+
     function canPlay(entry) {
         return entry.recorderIp !== "" && entry.channel > 0 && entry.epochMs > 0;
     }
@@ -278,8 +279,9 @@ Popup {
                     "kind": e.kind || "",
                     "box": (k === 0 && e.box && e.box.length >= 4) ? e.box : [],
                     "caption": (e.time || "") + "   " + (e.target || "") + "   " + (e.kind || "")
-                               + (e.reclassified ? "   " + qsTr("YOLO26n") : "") + "   " + (e.camera || "")
-                               + (pics.length > 1 ? "   (" + (k + 1) + "/" + pics.length + ")" : "")
+                               + (e.reclassified ? "   " + qsTr("YOLO26n") : ""),
+                    "where": (e.camera || "")
+                             + (pics.length > 1 ? "   (" + (k + 1) + "/" + pics.length + ")" : "")
                 });
             }
         }
@@ -938,16 +940,40 @@ Popup {
         Shortcut { sequence: "Right"; enabled: preview.active && preview.shown < preview.items.length - 1; onActivated: preview.shown++ }
 
         Text {
+            id: cap
+            anchors.top: parent.top
             anchors.left: parent.left
             anchors.right: stepRow.left
-            anchors.verticalCenter: stepRow.verticalCenter
             anchors.leftMargin: 8
             anchors.rightMargin: 8
+            // The event sits with the buttons. The camera line is the full width under them.
+            anchors.topMargin: lineCount > 1 ? 8 : (stepRow.y + Math.max(0, (stepRow.height - implicitHeight) / 2))
             text: (preview.items.length > 0 ? preview.items[preview.shown].caption : "")
-                  + (preview.modelOnScreen !== "" ? "   " + preview.modelLabel(preview.modelOnScreen) : "")
             color: "#eeeeee"
             font.pixelSize: 13
-            elide: Text.ElideRight
+            wrapMode: Text.WordWrap
+        }
+
+        Text {
+            id: capWhere
+            anchors.top: parent.top
+            anchors.topMargin: Math.max(stepRow.y + stepRow.height, cap.y + cap.height) + (text === "" ? 0 : 2)
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.leftMargin: 8
+            anchors.rightMargin: 8
+            height: text === "" ? 0 : contentHeight
+            text: {
+                var it = preview.items.length > 0 ? preview.items[preview.shown] : null;
+                var where = it && it.where ? it.where : "";
+                var model = preview.modelOnScreen !== "" ? preview.modelLabel(preview.modelOnScreen) : "";
+                if (where !== "" && model !== "")
+                    return where + "   " + model;
+                return where !== "" ? where : model;
+            }
+            color: "#eeeeee"
+            font.pixelSize: 13
+            wrapMode: Text.WordWrap
         }
 
         Row {
@@ -1001,7 +1027,8 @@ Popup {
 
         Row {
             id: enhanceRow
-            anchors.top: stepRow.bottom
+            anchors.top: parent.top
+            anchors.topMargin: capWhere.y + capWhere.height + (capWhere.text !== "" ? 4 : 0)
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.leftMargin: 8

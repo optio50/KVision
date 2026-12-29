@@ -131,6 +131,7 @@ Window {
         logWin.more = r.more;
     }
 
+
     // Entries written before the recorder was logged cannot be opened in playback.
     function canPlay(entry) {
         return entry.recorderIp !== "" && entry.channel > 0 && entry.epochMs > 0;
@@ -277,13 +278,16 @@ Window {
             for (var k = 0; k < pics.length; ++k) {
                 var note = (e.pictureNotes && k < e.pictureNotes.length) ? (e.pictureNotes[k] || "") : "";
                 var asked = note !== "";
+                var tail = e.kind + (!asked && e.zone > 0 ? " (" + qsTr("zone %1").arg(e.zone) + ")" : "");
+                if (!asked && e.reclassified)
+                    tail += (tail !== "" ? "   " : "") + qsTr("YOLO26n");
                 items.push({ "path": pics[k], "boxes": asked ? [] : (boxesOf[pics[k]] || []), "epochMs": asked ? e.epochMs : e.epochMs + k * 1000, "camera": e.camera, "channel": e.channel, "kind": e.kind,
                              "entryIndex": i, "ip": e.ip, "recorderIp": e.recorderIp, "source": e.source,
                              "box": asked ? [] : ((pics.length === 1 || k === 0) ? e.box : []),
                              "poly": asked ? [] : ((pics.length === 1 || k === 0) ? e.poly : []),
                              "zone": asked ? 0 : e.zone,
-                             "caption": e.time + "   " + e.target + "   " + e.kind + (!asked && e.zone > 0 ? " (" + qsTr("zone %1").arg(e.zone) + ")" : "")
-                                        + (!asked && e.reclassified ? "   " + qsTr("YOLO26n") : "") + "   " + e.camera
+                             "caption": e.time + "   " + e.target + "   " + tail,
+                             "where": e.camera
                                         + (asked ? "   [" + note + "]" : (e.source === "NVR" ? "   [" + qsTr("picture from the NVR") + "]" : (e.source === "camera" ? "   [" + qsTr("picture from the camera") + "]" : "")))
                                         + (pics.length > 1 ? "   (" + (k + 1) + "/" + pics.length + ")" : "") });
             }
@@ -778,13 +782,14 @@ Window {
                 anchors.top: parent.top
                 anchors.left: parent.left
                 anchors.right: stepRow.left
-                anchors.margins: 8
-                anchors.verticalCenter: stepRow.verticalCenter
+                anchors.leftMargin: 8
+                anchors.rightMargin: 8
+                // The event sits with the buttons. The camera line is the full width under them.
+                anchors.topMargin: lineCount > 1 ? 8 : (stepRow.y + Math.max(0, (stepRow.height - implicitHeight) / 2))
                 text: (pv.items.length > 0 ? pv.items[pv.shown].caption : "")
-                      + (pv.modelOnScreen !== "" ? "   " + pv.modelLabel(pv.modelOnScreen) : "")
                 color: "#eeeeee"
                 font.pixelSize: 13
-                elide: Text.ElideRight
+                wrapMode: Text.WordWrap
             }
             Row {
                 id: stepRow
@@ -857,9 +862,31 @@ Window {
                 Button { visible: pv.items.length > 1; text: "\u203a"; enabled: pv.shown < pv.items.length - 1; onClicked: pv.shown++
                          ToolTip.visible: hovered; ToolTip.delay: 500; ToolTip.text: qsTr("Next newest picture (Right key)") }
             }
+            Text {
+                id: capWhere
+                anchors.top: parent.top
+                anchors.topMargin: Math.max(stepRow.y + stepRow.height, cap.y + cap.height) + (text === "" ? 0 : 2)
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.leftMargin: 8
+                anchors.rightMargin: 8
+                height: text === "" ? 0 : contentHeight
+                text: {
+                    var it = pv.items.length > 0 ? pv.items[pv.shown] : null;
+                    var where = it && it.where ? it.where : "";
+                    var model = pv.modelOnScreen !== "" ? pv.modelLabel(pv.modelOnScreen) : "";
+                    if (where !== "" && model !== "")
+                        return where + "   " + model;
+                    return where !== "" ? where : model;
+                }
+                color: "#eeeeee"
+                font.pixelSize: 13
+                wrapMode: Text.WordWrap
+            }
             Row {
                 id: enhanceRow
-                anchors.top: stepRow.bottom
+                anchors.top: parent.top
+                anchors.topMargin: capWhere.y + capWhere.height + (capWhere.text !== "" ? 4 : 0)
                 anchors.left: parent.left
                 anchors.right: parent.right
                 anchors.leftMargin: 8
@@ -1173,6 +1200,7 @@ Window {
         var t = String(target).toLowerCase();
         return t === "human" ? "#ff5a36" : (t === "vehicle" ? "#2d8cff" : (t === "face" ? "#b45cff" : "#2ecc71"));
     }
+
 
     // The list shows the zone beside the type when the camera named one. The picture caption uses the same words.
     function typeText(entry) {
