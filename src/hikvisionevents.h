@@ -318,6 +318,8 @@ private:
         QStringList finishedPaths;
         QHash<int, QString> scorePaths;
         qint64 holdSinceMs = 0;
+        QString eventKey; // picture-rule source, so the recording grab can find this line
+        qint64 eventSecs = 0;
     };
     OtherHold makeHold(const Conn *c, const QString &target, const QString &kind, const QString &cameraTime,
                        int eventChannel, const QString &where, bool trackingWindow, qint64 pictureSecs);
@@ -428,6 +430,8 @@ private:
     void enqueueSnapshot(const SnapJob &job);
     void beginEarlierPicture(const SnapJob &job);
     void openEarlierPicture(const SnapJob &job);
+    // True when the detecting event was written as Human, Vehicle, or Animal. An unwritten line stays false.
+    bool pictureRuleEventNamed(const QString &sourceKey, qint64 secs, const QString &kind) const;
     // Caller holds m_mu. The login for the device that holds the recording.
     bool recordingLogin(const QString &playIp, QString *user, QString *pass) const;
     void issueSnapshot(const SnapJob &job, const QString &user, const QString &pass, int httpPort,
@@ -467,6 +471,7 @@ private:
     QVector<PictureRule> m_pictureRules;
     QVector<PictureRule> m_wPictureRules; // copied for the worker with the other filters
     QHash<QString, qint64> m_askedAt; // worker only: "from|kind|to" -> when that visit last asked (ms)
+    QHash<QString, bool> m_eventNamed; // under m_logMu: source, second, and kind -> the line was named
     QSet<QString> m_askedMissed; // a target with no open connection, warned once per run
     QHash<QString, QPair<QString, qint64>> m_otherSeen; // "ip|channel|type" -> last state logged and when (ms)
     QHash<QString, qint64> m_lastTrack; // when a lens last logged a track (ms), to ignore a second tile of the same camera

@@ -1930,9 +1930,11 @@ HikvisionEvents::OtherHold HikvisionEvents::makeHold(const Conn *c, const QStrin
         eventTime = now;
     }
     hold.when = QLocale::c().toString(eventTime, QStringLiteral("dd MMM yyyy HH:mm:ss"));
+    hold.eventSecs = eventTime.toSecsSinceEpoch();
     hold.stale = eventLogLineIsStale(hold.when, now);
     if (!c)
         return hold;
+    hold.eventKey = eventPictureKey(c, eventChannel);
     // Where to play this back from. A standalone camera is its own recorder, and its report names the
     // channel; a camera behind a recorder reports channel 1 of itself, so the tile's channel is used.
     if (!c->recIp.isEmpty()) {
@@ -1982,6 +1984,24 @@ void HikvisionEvents::writeHold(const OtherHold &hold)
             + hold.via + QLatin1Char('\n');
     const QDateTime now = QDateTime::currentDateTime();
     QMutexLocker lock(&m_logMu);
+    if (!hold.eventKey.isEmpty() && hold.eventSecs > 0 && !hold.kind.isEmpty()) {
+        const QString key = askedPictureIndexKey(hold.eventKey, hold.eventSecs, hold.kind);
+        if (!m_eventNamed.contains(key))
+            m_eventNamed.insert(key, otherScoreNamedTarget(hold.target));
+        const qint64 cutoff = now.toSecsSinceEpoch() - 600;
+        QStringList drop;
+        for (auto it = m_eventNamed.cbegin(); it != m_eventNamed.cend(); ++it) {
+            const int first = it.key().indexOf(QLatin1Char('\n'));
+            const int second = first < 0 ? -1 : it.key().indexOf(QLatin1Char('\n'), first + 1);
+            if (first < 0 || second < 0)
+                continue;
+            const qint64 secs = it.key().mid(first + 1, second - first - 1).toLongLong();
+            if (secs > 0 && secs < cutoff)
+                drop.append(it.key());
+        }
+        for (const QString &old : drop)
+            m_eventNamed.remove(old);
+    }
     QDir().mkpath(dir);
     const QString path = dir + QStringLiteral("/Detection.log");
     trimEventLogIfStale(path, now);
@@ -2854,7 +2874,7 @@ QByteArray frameJpeg(SwsContext *&sws, AVFrame *frame)
     return jpeg;
 }
 
-QVector<QByteArray> grabPlaybackJpegs(const QString &rtspUrl)
+QVector<QByteArray> grabPlaybackJpegs(const QString &rtspUrl, const QVector<int> &keepAt)
 {
     avformat_network_init();
     AVFormatContext *fmt = nullptr;
@@ -2941,7 +2961,6 @@ QVector<QByteArray> grabPlaybackJpegs(const QString &rtspUrl)
         cleanup();
         return jpegs;
     }
-    const QVector<int> keepAt = pictureRuleKeptFrameMs();
     int nextKeep = 0;
     qint64 originMs = -1;
     int decoded = 0;
@@ -3023,6 +3042,14 @@ bool HikvisionEvents::recordingLogin(const QString &playIp, QString *user, QStri
     return true;
 }
 
+bool HikvisionEvents::pictureRuleEventNamed(const QString &sourceKey, qint64 secs, const QString &kind) const
+{
+    if (sourceKey.isEmpty() || secs <= 0 || kind.isEmpty())
+        return false;
+    QMutexLocker lock(&m_logMu);
+    return m_eventNamed.value(askedPictureIndexKey(sourceKey, secs, kind), false);
+}
+
 void HikvisionEvents::beginEarlierPicture(const SnapJob &job)
 {
     QString playIp;
@@ -3073,8 +3100,10 @@ void HikvisionEvents::openEarlierPicture(const SnapJob &job)
             return;
     }
     const QDateTime eventTime = QDateTime::fromSecsSinceEpoch(job.secs, Qt::UTC);
-    const QString path = pictureRulePlaybackPath(playChannel, eventTime);
-    if (path.isEmpty() || user.isEmpty())
+    const bool named = pictureRuleEventNamed(job.askedSourceKey, job.secs, job.askedKind);
+    const QVector<int> keep = pictureRuleKeptFrameMsFor(named);
+    const QString path = pictureRulePlaybackPath(playChannel, eventTime, pictureRulePlaybackLeadSecondsFor(named));
+    if (path.isEmpty() || user.isEmpty() || keep.isEmpty())
         return;
     const QString host = pictureHost(playIp);
     const QString rtsp = QStringLiteral("rtsp://%1:%2@%3:554%4")
@@ -3082,7 +3111,7 @@ void HikvisionEvents::openEarlierPicture(const SnapJob &job)
                                       QString::fromUtf8(QUrl::toPercentEncoding(pass)),
                                       host, path);
     auto jpegs = QSharedPointer<QVector<QByteArray>>::create();
-    QThread *worker = QThread::create([jpegs, rtsp]() { *jpegs = grabPlaybackJpegs(rtsp); });
+    QThread *worker = QThread::create([jpegs, rtsp, keep]() { *jpegs = grabPlaybackJpegs(rtsp, keep); });
     if (!worker)
         return;
     connect(worker, &QThread::finished, worker, &QThread::deleteLater);

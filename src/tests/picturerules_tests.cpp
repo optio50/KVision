@@ -149,6 +149,23 @@ TEST(PictureRules, PlaybackUsesTheEventSecond)
     EXPECT_TRUE(pictureRulePlaybackPath(1, QDateTime()).isEmpty());
 }
 
+TEST(PictureRules, OtherKeepsTheEventSecond)
+{
+    const QDateTime event = QDateTime::fromString(QStringLiteral("2026-12-26T15:38:10-09:00"), Qt::ISODate);
+    ASSERT_TRUE(event.isValid());
+    EXPECT_EQ(pictureRulePlaybackLeadSecondsFor(false), 0);
+    EXPECT_EQ(pictureRuleKeptFrameMsFor(false), QVector<int>({0}));
+    const QDateTime start = event.toLocalTime();
+    const QDateTime end = start.addSecs(pictureRulePlaybackSpanSeconds());
+    const QString form = QStringLiteral("yyyyMMdd'T'HHmmss'Z'");
+    const QString stamp = QStringLiteral("starttime=%1&endtime=%2").arg(start.toString(form), end.toString(form));
+    EXPECT_EQ(pictureRulePlaybackPath(14, event, 0), QStringLiteral("/Streaming/tracks/1401?") + stamp);
+    EXPECT_EQ(pictureRulePlaybackLeadSecondsFor(true), pictureRulePlaybackLeadSeconds());
+    EXPECT_EQ(pictureRuleKeptFrameMsFor(true), pictureRuleKeptFrameMs());
+    EXPECT_EQ(pictureRulePlaybackPath(14, event, pictureRulePlaybackLeadSecondsFor(true)),
+              pictureRulePlaybackPath(14, event));
+}
+
 TEST(PictureRules, PlaybackWaitsUntilTheFileCanBeRead)
 {
     const qint64 eventSecs = 1700000000;

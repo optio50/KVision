@@ -412,16 +412,22 @@ inline int pictureRulePlaybackRetryMs(qint64 eventSecs, qint64 nowMs, int tries)
     return int(qMin(room, qint64(pictureRulePlaybackRetryGapMs())));
 }
 
-inline QString pictureRulePlaybackPath(int channel, const QDateTime &eventTime)
+// leadSeconds is how far before the event the recording opens. Zero opens on the event second.
+inline QString pictureRulePlaybackPath(int channel, const QDateTime &eventTime, int leadSeconds)
 {
     if (channel <= 0 || !eventTime.isValid())
         return {};
-    const QDateTime start = eventTime.toLocalTime().addSecs(-pictureRulePlaybackLeadSeconds());
+    const QDateTime start = eventTime.toLocalTime().addSecs(-qMax(0, leadSeconds));
     const QDateTime end = start.addSecs(pictureRulePlaybackSpanSeconds());
     const QString form = QStringLiteral("yyyyMMdd'T'HHmmss'Z'");
     return QStringLiteral("/Streaming/tracks/%1?starttime=%2&endtime=%3")
             .arg(channel * 100 + 1)
             .arg(start.toString(form), end.toString(form));
+}
+
+inline QString pictureRulePlaybackPath(int channel, const QDateTime &eventTime)
+{
+    return pictureRulePlaybackPath(channel, eventTime, pictureRulePlaybackLeadSeconds());
 }
 
 // Milliseconds to wait before opening that range. A clock far ahead waits at most the cap.
@@ -442,6 +448,19 @@ inline int pictureRulePlaybackDelayMs(qint64 eventSecs, qint64 nowMs)
 inline QVector<int> pictureRuleKeptFrameMs()
 {
     return {0, 300, 600, 900};
+}
+
+// A named event keeps that spread. An event that stays Other opens on its own second and keeps one frame.
+inline int pictureRulePlaybackLeadSecondsFor(bool namedEvent)
+{
+    return namedEvent ? pictureRulePlaybackLeadSeconds() : 0;
+}
+
+inline QVector<int> pictureRuleKeptFrameMsFor(bool namedEvent)
+{
+    if (namedEvent)
+        return pictureRuleKeptFrameMs();
+    return {0};
 }
 
 // The recording behind a picture-rule snapshot. A key that names a recorder is that recorder's
