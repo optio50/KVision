@@ -51,6 +51,7 @@ inline bool vcaAlarmNamesTarget(quint32 alarmId, quint32 boxId)
 
 // Bodies of an older rule list. `gap` is the run of zero bytes between rules
 // (five on older cameras, four on a panoramic whose next rule may start with 0x00).
+// A four-zero split drops one leftover zero when the next rule is an area (it starts with 0x40).
 QVector<VcaSpan> ruleBodySpans(const unsigned char *p, int len, int gap);
 
 // Byte offsets where a G3 rule starts (00 10 for a line, 40 20/30/38 for a zone).

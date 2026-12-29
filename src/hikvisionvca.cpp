@@ -123,8 +123,10 @@ QVector<HikVcaDecoder::Rule> parseG3RuleList(const unsigned char *p, int len)
 //    rectangle. Linux PlayCtrl leaves those unread, so only the first vehicle
 //    survives. decodeIvs2325Targets reads them the way the Windows player does.
 //  - rules:   IVS_RULE_DATA_sys_parse on one rule at a time. Older cameras end each rule with five
-//      zero bytes. A panoramic (DT387G2P) ends each rule with four, and the next rule may start
-//      with 0x00, which looks like a fifth zero. +4 record: byte 0 id, byte 2 kind (0 = line,
+//      zero bytes. A panoramic (DT387G2P) ends a line with four zero bytes, because the next
+//      line may start with 0x00. An intrusion area starts with 0x40, so five zeros sit in front
+//      of it. A longer area starts with 0x40 0x48 instead of 0x40 0x20. The four-zero split
+//      drops the leftover zero on either marker. +4 record: byte 0 id, byte 2 kind (0 = line,
 //      1 = zone), +0x64 point count, +0x68 x/y floats
 // A packet's PTS minus the first video PTS is the decoder stamp (FRAME_INFO::nStamp) of its frame.
 // ---------------------------------------------------------------------------------------------
@@ -350,8 +352,9 @@ void HikVcaDecoder::handlePacket(const unsigned char *p, int len, qint64 pts)
     }
 
     // Rule list (sent about once a second). Older cameras separate rules with five zero bytes.
-    // These panoramics separate them with four, and the next rule may itself start with 0x00, so a
-    // five-zero split keeps only the first rule. Keep whichever reading produces more rules.
+    // These panoramics separate a line with four, because the next line may start with 0x00.
+    // An area starts with 0x40, and ruleBodySpans drops the leftover zero on that area.
+    // A five-zero split keeps only the first rule. Keep whichever reading produces more rules.
     QVector<Rule> rules = parseRuleList(p, len, 5);
     const QVector<Rule> four = parseRuleList(p, len, 4);
     if (four.size() > rules.size())

@@ -51,6 +51,7 @@ All notable changes to this project will be documented in this file.
 * **Enhance uses Upscayl.** A detection picture has Standard, High fidelity, and Fast. Standard is for everyday photos, High fidelity keeps more detail, and Fast is quicker. Each copy is kept until that window closes. Original and Enhanced switch without running Upscayl again. The camera's file is unchanged. The mouse wheel zooms the picture.
 
 ### Fixed
+* **A panoramic intrusion area on a recorder is drawn on the saved corners.** The area in that rule packet starts one byte later than a line. The extra zero was being drawn as part of the area, so the area ran off the corner. A longer area uses another marker and was still drawn as a wild line. That zero is left off every area. A line that starts with a zero is unchanged. The live stream is opened on the recorder. The shapes in it are the camera's.
 * **The firmware line says when the camera was read.** The date at the end is the day KVision read the camera. The version is compared with the note you typed, not with a Hikvision list.
 * **A G3 target box turns red when that target alarms.** The alarm names the low 15 bits of the tracking id, and the box stores those bits with a high bit set. The box turns red for that target. A G3 alarm still does not name the rule, so the box stays red for about two seconds.
 * **The recorder status button goes green when a later check connects.** That check is the same as Check now. A connection that succeeds turns the red button off.

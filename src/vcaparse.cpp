@@ -31,6 +31,12 @@ QVector<VcaSpan> ruleBodySpans(const unsigned char *p, int len, int gap)
         span.end = end;
         spans.append(span);
         pos = end + gap;
+        // A line starts with 0x00, so four zeros are the separator and the fifth zero
+        // belongs to the line. An intrusion area starts with 0x40 (40 20 for four
+        // corners, 40 48 for a longer area), so the separator in front of it is five
+        // zeros. A four-zero split leaves that extra zero on the area.
+        if (gap == 4 && pos + 1 < len && p[pos] == 0x00 && p[pos + 1] == 0x40)
+            ++pos;
     }
     return spans;
 }
