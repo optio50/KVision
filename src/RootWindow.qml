@@ -401,6 +401,10 @@ ApplicationWindow {
         property real archiveVolume: 0.1
         // Newest detections the top-bar list shows: 10, 20, 25, 50, 100 or 200.
         property int recentDetectionCount: 20
+        // Right-click > VCA > VCA line source. JSON {"ip#channel": "recorder"}.
+        // A missing key means the live camera rules. This stays last: the first time a new
+        // setting is missing, Qt writes every setting, and a list declared later is still empty.
+        property string vcaRuleSourceByCamera: "{}"
     }
 
     Settings {

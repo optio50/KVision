@@ -1,8 +1,14 @@
 #include "hikvisionvcaoverlay.h"
 #include "hikvisionmanager.h"
+#include "loginguard.h"
 
 #include <QSGGeometryNode>
 #include <QSGFlatColorMaterial>
+#include <QNetworkAccessManager>
+#include <QNetworkReply>
+#include <QNetworkRequest>
+#include <QAuthenticator>
+#include <QUrl>
 #include <cmath>
 #include <QPointer>
 #include <QThread>
@@ -17,6 +23,16 @@ namespace {
 constexpr int kLiveHoldMs = 1200;   // a box with no newer report fades out after this (live reports are ~4/s)
 constexpr int kRetryMs = 15000;     // after a failed connection
 constexpr int kStreamSub = 1;       // the sub-stream carries the same smart data at a fraction of the bytes
+constexpr int kPageTimeoutMs = 8000;
+// The same pages the event reader uses. One channel, and one page at a time.
+const char *const kSavedRulePaths[] = {
+    "/ISAPI/Smart/FieldDetection/%1",
+    "/ISAPI/Smart/LineDetection/%1",
+    "/ISAPI/Smart/regionEntrance/%1",
+    "/ISAPI/Smart/regionExit/%1",
+    "/ISAPI/Smart/RegionExiting/%1",
+};
+constexpr int kSavedRulePages = int(sizeof(kSavedRulePaths) / sizeof(kSavedRulePaths[0]));
 }
 
 // One SDK live connection. The SDK's data callback holds a raw pointer to it, so it is kept alive (and
@@ -40,7 +56,21 @@ HikvisionVcaOverlay::HikvisionVcaOverlay(QQuickItem *parent)
     setAcceptedMouseButtons(Qt::NoButton);
     m_retry.setSingleShot(true);
     m_retry.setInterval(kRetryMs);
-    connect(&m_retry, &QTimer::timeout, this, [this]() { if (m_active && !m_link) start(); });
+    connect(&m_retry, &QTimer::timeout, this, [this]() { if (m_active && !m_link && needLive()) start(); });
+    m_refresh.setInterval(30000);
+    connect(&m_refresh, &QTimer::timeout, this, [this]() { fetchSaved(); });
+    m_net = new QNetworkAccessManager(this);
+    connect(m_net, &QNetworkAccessManager::authenticationRequired, this,
+            [](QNetworkReply *reply, QAuthenticator *auth) {
+        if (reply->property("authTried").toBool()) {
+            reply->setProperty("vcaRefused", true);
+            reply->abort();
+            return;
+        }
+        reply->setProperty("authTried", true);
+        auth->setUser(reply->property("vcaUser").toString());
+        auth->setPassword(reply->property("vcaPass").toString());
+    });
     m_frame.setInterval(40);
     m_follow.setInterval(250);
     connect(&m_follow, &QTimer::timeout, this, [this]() {
@@ -104,7 +134,65 @@ void HikvisionVcaOverlay::setActive(bool v)
     update();
 }
 
-void HikvisionVcaOverlay::setShowRules(bool v) { if (m_showRules != v) { m_showRules = v; emit drawChanged(); update(); } }
+void HikvisionVcaOverlay::setShowRules(bool v)
+{
+    if (m_showRules == v)
+        return;
+    m_showRules = v;
+    emit drawChanged();
+    syncLive();
+    update();
+}
+
+bool HikvisionVcaOverlay::needLive() const
+{
+    return m_showTargets || (m_showRules && !m_rulesFromRecorder);
+}
+
+void HikvisionVcaOverlay::syncLive()
+{
+    if (!m_active)
+        return;
+    if (m_link && !needLive())
+        stop();
+    else if (!m_link && needLive())
+        start();
+}
+
+void HikvisionVcaOverlay::setRulesFromRecorder(bool v)
+{
+    if (m_rulesFromRecorder == v)
+        return;
+    m_rulesFromRecorder = v;
+    if (!v) {
+        ++m_fetchGen;
+        m_fetchLeft = 0;
+        m_fetchBodies.clear();
+        m_saved.clear();
+        m_refresh.stop();
+    }
+    syncLive();
+    if (m_rulesFromRecorder && m_active)
+        fetchSaved();
+    emit drawChanged();
+    update();
+}
+
+void HikvisionVcaOverlay::setHttpPort(int v)
+{
+    const int port = v > 0 ? v : 80;
+    if (m_httpPort == port)
+        return;
+    m_httpPort = port;
+    emit settingsChanged();
+    if (!(m_rulesFromRecorder && m_active))
+        return;
+    // Drop a read that already left, so the new port is the one that is drawn.
+    ++m_fetchGen;
+    m_fetchLeft = 0;
+    m_fetchBodies.clear();
+    fetchSaved();
+}
 void HikvisionVcaOverlay::setShowTargets(bool v)
 {
     if (m_showTargets == v)
@@ -115,6 +203,7 @@ void HikvisionVcaOverlay::setShowTargets(bool v)
         m_follow.start();
     else if (!v)
         m_follow.stop();
+    syncLive();
     update();
 }
 void HikvisionVcaOverlay::setVideoRect(const QRectF &r) { if (m_videoRect != r) { m_videoRect = r; emit drawChanged(); update(); } }
@@ -131,8 +220,18 @@ void HikvisionVcaOverlay::restart()
 {
     stop();
     m_retry.stop();
-    if (m_active)
+    ++m_fetchGen;
+    m_fetchLeft = 0;
+    m_fetchBodies.clear();
+    m_saved.clear();
+    if (!m_active) {
+        m_refresh.stop();
+        return;
+    }
+    if (needLive())
         start();
+    if (m_rulesFromRecorder)
+        fetchSaved();
 }
 
 void HikvisionVcaOverlay::closeLink(const std::shared_ptr<Link> &link)
@@ -151,6 +250,9 @@ void HikvisionVcaOverlay::closeLink(const std::shared_ptr<Link> &link)
 
 void HikvisionVcaOverlay::start()
 {
+    // Saved recorder lines are read over HTTP. They do not open the SDK connection.
+    if (!needLive())
+        return;
     // A blank password counts as a failed login and can lock a camera, so it is never sent.
     if (m_link || m_ip.isEmpty())
         return;
@@ -384,12 +486,14 @@ QSGNode *HikvisionVcaOverlay::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeD
 {
     // The node tree is small (a few outlines), so it is rebuilt on every update.
     delete oldNode;
-    if (!m_active || !m_link || (!m_showRules && !m_showTargets))
+    if (!m_active || (!m_showRules && !m_showTargets && !m_rulesFromRecorder))
+        return nullptr;
+    if (!m_link && !m_rulesFromRecorder)
         return nullptr;
     const QRectF video = m_videoRect.isValid() ? m_videoRect : boundingRect();
     QVector<HikVcaDecoder::Target> targets;
     QVector<quint32> alarmRules;
-    if (m_showTargets && m_lastReportMs >= 0 && m_sinceReport.isValid()) {
+    if (m_link && m_showTargets && m_lastReportMs >= 0 && m_sinceReport.isValid()) {
         // Stream time now: the newest report's time plus the wall time since it arrived.
         const qint64 now = m_lastReportMs + m_sinceReport.elapsed();
         const auto list = m_link->decoder.tracks(now, kLiveHoldMs, &alarmRules);
@@ -412,7 +516,16 @@ QSGNode *HikvisionVcaOverlay::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeD
     };
     const qreal lineWidth = std::max<qreal>(1.5, video.height() / 540.0);
     auto *root = new QSGNode;
-    if (m_showRules) {
+    if (m_rulesFromRecorder) {
+        for (const SavedVcaShape &shape : m_saved) {
+            QVector<QPointF> pts;
+            for (const QPointF &pt : shape.points)
+                pts << toView(pt);
+            const bool closed = shape.polygon && pts.size() >= 3;
+            if (QSGGeometryNode *n = frameNode(pts, closed, lineWidth, QColor(0, 0, 255)))
+                root->appendChildNode(n);
+        }
+    } else if (m_showRules && m_link) {
         for (const HikVcaDecoder::Rule &rule : m_link->decoder.rules()) {
             QVector<QPointF> pts;
             for (const QPointF &pt : rule.points)
@@ -436,4 +549,83 @@ QSGNode *HikvisionVcaOverlay::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeD
         return nullptr;
     }
     return root;
+}
+
+void HikvisionVcaOverlay::fetchSaved()
+{
+    if (!m_rulesFromRecorder || !m_active)
+        return;
+    if (m_ip.isEmpty() || m_user.isEmpty() || m_pass.isEmpty())
+        return;
+    // A password this recorder already refused is not sent again.
+    if (LoginGuard::instance().isRefused(m_ip, m_user, m_pass))
+        return;
+    if (m_fetchLeft > 0)
+        return;
+    ++m_fetchGen;
+    m_fetchBodies.clear();
+    m_fetchLeft = kSavedRulePages;
+    // Start the refresh once. Starting it again would push the next read another 30 seconds out.
+    if (!m_refresh.isActive())
+        m_refresh.start();
+    sendSavedPage(m_fetchGen, 0);
+}
+
+void HikvisionVcaOverlay::sendSavedPage(int generation, int index)
+{
+    if (generation != m_fetchGen || index < 0 || index >= kSavedRulePages)
+        return;
+    QUrl url;
+    url.setScheme(QStringLiteral("http"));
+    url.setHost(m_ip);
+    url.setPort(m_httpPort > 0 ? m_httpPort : 80);
+    url.setPath(QString::fromLatin1(kSavedRulePaths[index]).arg(m_channel));
+    QNetworkRequest req(url);
+    req.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("KVision"));
+    QNetworkReply *reply = m_net->get(req);
+    reply->setProperty("vcaUser", m_user);
+    reply->setProperty("vcaPass", m_pass);
+    QTimer::singleShot(kPageTimeoutMs, reply, [reply]() {
+        if (reply->isRunning())
+            reply->abort();
+    });
+    connect(reply, &QNetworkReply::finished, this, [this, reply, generation, index]() {
+        const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        const bool refused = reply->property("vcaRefused").toBool()
+            || reply->error() == QNetworkReply::AuthenticationRequiredError
+            || status == 401;
+        const QString body = (!refused && status == 200) ? QString::fromUtf8(reply->readAll()) : QString();
+        reply->deleteLater();
+        savedPageDone(generation, index, refused ? 401 : status, body);
+    });
+}
+
+void HikvisionVcaOverlay::savedPageDone(int generation, int index, int status, const QString &body)
+{
+    if (generation != m_fetchGen)
+        return;
+    if (status == 401) {
+        LoginGuard::instance().refuse(m_ip, m_user, m_pass);
+        m_saved.clear();
+        m_fetchBodies.clear();
+        m_fetchLeft = 0;
+        m_refresh.stop();
+        ++m_fetchGen; // a page that is still out is ignored, and it does not send the password again
+        update();
+        qInfo() << "[VcaLive]" << m_ip << "channel" << m_channel << "recorder rules refused";
+        return;
+    }
+    // 403 and 404 mean this recorder has no such page. They are not a bad password.
+    if (status == 200 && !body.isEmpty())
+        m_fetchBodies.append(body);
+    if (index + 1 < kSavedRulePages) {
+        sendSavedPage(generation, index + 1);
+        return;
+    }
+    m_fetchLeft = 0;
+    const int before = m_saved.size();
+    m_saved = savedVcaShapes(m_fetchBodies);
+    if (m_saved.size() != before)
+        qInfo() << "[VcaLive]" << m_ip << "channel" << m_channel << "recorder rules" << m_saved.size();
+    update();
 }

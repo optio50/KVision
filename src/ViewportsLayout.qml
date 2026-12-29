@@ -2026,6 +2026,7 @@ FocusScope {
                                 watchTvSubMenu.close();
                                 warnSoundSubMenu.close(); quickToolsSubMenu.close();
                                 vcaSubMenu.close();
+                                vcaSourceSubMenu.close();
                             }
                             keepSubMenuOpen = false;
                         }
@@ -2995,10 +2996,21 @@ FocusScope {
                         // The ticks are local. This menu does not ask the camera anything.
                         property bool targetsOn: false
                         property bool rulesOn: false
+                        property bool recorderChannel: false
+                        property bool sourceRecorder: false
+                        // A click on VCA line source closes this menu. The source list should stay.
+                        property bool keepSourceOpen: false
                         onAboutToShow: {
                             var p = playerPool.activePlayersMap[model.index];
                             targetsOn = !!p && p.vcaTargetsHere;
                             rulesOn = !!p && p.vcaRulesHere;
+                            recorderChannel = !!p && !p.isStandaloneCamera;
+                            sourceRecorder = !!p && p.vcaRuleSourceHere() === "recorder";
+                        }
+                        onClosed: {
+                            if (!keepSourceOpen)
+                                vcaSourceSubMenu.close();
+                            keepSourceOpen = false;
                         }
                         margins: 6 // keeps the menu inside the window, even for a small cell near an edge
 
@@ -3041,8 +3053,12 @@ FocusScope {
 
                             ToolTip.visible: hovered
                             ToolTip.delay: 600
-                            ToolTip.text: qsTr("Draw this camera's rule lines and zones on the picture, as iVMS-4200 does, in blue (red while that rule is in alarm). KVision reads them from the camera's smart data over its own light connection, so they show on the main stream and the sub-stream, including a panoramic camera that cannot draw them into the video. The camera is not changed. The tick is remembered for this camera.")
+                            ToolTip.text: qsTr("Draw this camera's rule lines and zones on the picture, as iVMS-4200 does, in blue (red while that rule is in alarm). KVision reads them from the camera's smart data over its own light connection, so they show on the main stream and the sub-stream, including a panoramic camera that cannot draw them into the video. On a channel of a recorder, VCA line source can draw the rules saved on the recorder instead. The camera is not changed. The tick is remembered for this camera.")
 
+                            onHoveredChanged: {
+                                if (hovered)
+                                    vcaSourceSubMenu.close();
+                            }
                             onTriggered: {
                                 vcaSubMenu.close();
                                 contextMenu.close();
@@ -3083,6 +3099,10 @@ FocusScope {
                             ToolTip.delay: 600
                             ToolTip.text: qsTr("Draw a box on every person or vehicle the camera tracks, as iVMS-4200 does: green, red while it sets off a rule. A small green dot stays tight in the top-left corner while this is on. KVision reads the camera's smart data over its own light connection (works on the main stream and the sub-stream); the camera is not changed.")
 
+                            onHoveredChanged: {
+                                if (hovered)
+                                    vcaSourceSubMenu.close();
+                            }
                             onTriggered: {
                                 vcaSubMenu.close();
                                 contextMenu.close();
@@ -3096,6 +3116,137 @@ FocusScope {
                             }
                         }
 
+                        MenuItem {
+                            id: vcaSourceMenuItem
+                            visible: vcaSubMenu.recorderChannel
+                            height: visible ? 22 : 0
+                            enabled: ruleLinesMenuItem.enabled
+                            text: qsTr("VCA line source")
+                            leftPadding: 12
+
+                            contentItem: RowLayout {
+                                spacing: 8
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: vcaSourceMenuItem.text
+                                    font { pixelSize: 11; bold: false }
+                                    color: vcaSourceMenuItem.enabled ? (vcaSourceMenuItem.hovered ? "#38BDF8" : "#F4F4F5") : "#71717A"
+                                    horizontalAlignment: Text.AlignLeft
+                                    verticalAlignment: Text.AlignVCenter
+                                }
+                                Text {
+                                    text: "\u25B6"
+                                    font { pixelSize: 9; bold: false }
+                                    color: vcaSourceMenuItem.enabled ? (vcaSourceMenuItem.hovered ? "#38BDF8" : "#F4F4F5") : "#71717A"
+                                    horizontalAlignment: Text.AlignRight
+                                    verticalAlignment: Text.AlignVCenter
+                                    rightPadding: 8
+                                }
+                            }
+                            background: Rectangle {
+                                implicitWidth: 150
+                                implicitHeight: 22
+                                color: vcaSourceMenuItem.hovered && vcaSourceMenuItem.enabled ? "#3F3F46" : "transparent"
+                                border.color: "transparent"
+                                border.width: 0
+                                radius: 4
+                            }
+
+                            ToolTip.visible: hovered
+                            ToolTip.delay: 600
+                            ToolTip.text: qsTr("Where the blue VCA lines come from on this recorder channel. Camera is the live rules. Recorder is the smart detection saved on the recorder. One at a time. The choice is remembered. A camera on its own address has no choice.")
+
+                            onHoveredChanged: {
+                                if (hovered && enabled)
+                                    root.popupBeside(vcaSourceSubMenu, vcaSourceMenuItem);
+                            }
+                            onTriggered: {
+                                vcaSubMenu.keepSourceOpen = true;
+                                root.popupBeside(vcaSourceSubMenu, vcaSourceMenuItem);
+                            }
+                        }
+
+                    }
+
+                    Menu {
+                        id: vcaSourceSubMenu
+                        margins: 6
+                        topPadding: 5
+                        bottomPadding: 5
+
+                        background: Rectangle {
+                            implicitWidth: 160
+                            color: "#111114"
+                            border.color: "#16FFFFFF"
+                            border.width: 1
+                            radius: 6
+                        }
+
+                        MenuItem {
+                            id: vcaSourceCameraItem
+                            text: (vcaSubMenu.sourceRecorder ? "    " : "\u2713 ") + qsTr("Camera")
+                            leftPadding: 12
+                            contentItem: Text {
+                                text: vcaSourceCameraItem.text
+                                font { pixelSize: 11; bold: false }
+                                color: vcaSourceCameraItem.hovered ? "#38BDF8" : "#F4F4F5"
+                                horizontalAlignment: Text.AlignLeft
+                                verticalAlignment: Text.AlignVCenter
+                            }
+                            background: Rectangle {
+                                implicitWidth: 140
+                                implicitHeight: 22
+                                color: vcaSourceCameraItem.hovered ? "#3F3F46" : "transparent"
+                                border.color: "transparent"
+                                border.width: 0
+                                radius: 4
+                            }
+                            onTriggered: {
+                                vcaSourceSubMenu.close();
+                                vcaSubMenu.close();
+                                contextMenu.close();
+                                var player = playerPool.activePlayersMap[model.index];
+                                if (player) {
+                                    player.setVcaRuleSource("camera");
+                                    rootWindow.showNotice(qsTr("VCA line source") + "\n" + (player.cameraNameInfo || player.recorderIp) + "\n"
+                                                          + qsTr("Camera"),
+                                                          "#00f5d4", 2500);
+                                }
+                            }
+                        }
+
+                        MenuItem {
+                            id: vcaSourceRecorderItem
+                            text: (vcaSubMenu.sourceRecorder ? "\u2713 " : "    ") + qsTr("Recorder")
+                            leftPadding: 12
+                            contentItem: Text {
+                                text: vcaSourceRecorderItem.text
+                                font { pixelSize: 11; bold: false }
+                                color: vcaSourceRecorderItem.hovered ? "#38BDF8" : "#F4F4F5"
+                                horizontalAlignment: Text.AlignLeft
+                                verticalAlignment: Text.AlignVCenter
+                            }
+                            background: Rectangle {
+                                implicitWidth: 140
+                                implicitHeight: 22
+                                color: vcaSourceRecorderItem.hovered ? "#3F3F46" : "transparent"
+                                border.color: "transparent"
+                                border.width: 0
+                                radius: 4
+                            }
+                            onTriggered: {
+                                vcaSourceSubMenu.close();
+                                vcaSubMenu.close();
+                                contextMenu.close();
+                                var player = playerPool.activePlayersMap[model.index];
+                                if (player) {
+                                    player.setVcaRuleSource("recorder");
+                                    rootWindow.showNotice(qsTr("VCA line source") + "\n" + (player.cameraNameInfo || player.recorderIp) + "\n"
+                                                          + qsTr("Recorder"),
+                                                          "#00f5d4", 2500);
+                                }
+                            }
+                        }
                     }
 
                     Menu {

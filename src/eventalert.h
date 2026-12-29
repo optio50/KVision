@@ -3,6 +3,7 @@
 
 #include <QByteArray>
 #include <QDateTime>
+#include <QPointF>
 #include <QSet>
 #include <QString>
 #include <QVector>
@@ -52,6 +53,15 @@ struct ZonePolygon {
 
 // The corners of every zone in a region, intrusion or line document. A zone with no corners is left out.
 QVector<ZonePolygon> zonePolygonsFromRule(const QString &xml);
+
+// One saved smart rule, ready to draw. A line has two corners. An area has three or more.
+struct SavedVcaShape {
+    bool polygon = false;
+    QVector<QPointF> points;
+};
+
+// The shapes in one or more saved rule documents. The same shape listed twice is kept once.
+QVector<SavedVcaShape> savedVcaShapes(const QStringList &documents);
 
 // Some cameras name only the first four corners in the alert. Closing those draws a small shape that is
 // not the region on the camera's rule page. When the alert's corners are the start of the saved rule,

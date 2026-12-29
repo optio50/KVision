@@ -197,6 +197,32 @@ QVector<ZonePolygon> zonePolygonsFromRule(const QString &xml)
     return out;
 }
 
+QVector<SavedVcaShape> savedVcaShapes(const QStringList &documents)
+{
+    QVector<SavedVcaShape> out;
+    for (const QString &xml : documents) {
+        const QVector<ZonePolygon> zones = zonePolygonsFromRule(xml);
+        for (const ZonePolygon &zone : zones) {
+            if (zone.points.size() < 4 || (zone.points.size() % 2) != 0)
+                continue;
+            SavedVcaShape shape;
+            shape.polygon = zone.points.size() >= 6;
+            for (int i = 0; i + 1 < zone.points.size(); i += 2)
+                shape.points.append(QPointF(zone.points.at(i), zone.points.at(i + 1)));
+            bool same = false;
+            for (const SavedVcaShape &old : out) {
+                if (old.polygon == shape.polygon && old.points == shape.points) {
+                    same = true;
+                    break;
+                }
+            }
+            if (!same)
+                out.append(shape);
+        }
+    }
+    return out;
+}
+
 QVector<double> completedZone(const QVector<double> &alertPoly, const QVector<double> &rulePoly)
 {
     if (rulePoly.size() <= alertPoly.size() || alertPoly.size() < 4 || (alertPoly.size() % 2) != 0 || (rulePoly.size() % 2) != 0)

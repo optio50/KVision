@@ -1625,6 +1625,53 @@ FocusScope {
         generalSettings.vcaRuleLinesOnCameras = JSON.stringify(l);
     }
 
+    // Right-click > VCA > VCA line source. Camera is the live rules. Recorder is the smart
+    // detection saved on the recorder. A camera on its own address stays on the live rules.
+    // The setting is read here, in the property, so a change redraws the tile.
+    readonly property bool vcaRulesFromRecorder: {
+        var ip = root.recorderIp;
+        var ch = root.channelId;
+        if (!root.vcaRulesHere || root.isStandaloneCamera || ip === "" || typeof generalSettings === "undefined")
+            return false;
+        var raw = generalSettings.vcaRuleSourceByCamera || "{}";
+        try {
+            var o = JSON.parse(raw);
+            return !!o && o[ip + "#" + ch] === "recorder";
+        } catch (e) {
+            return false;
+        }
+    }
+    function vcaRuleSourceHere() {
+        if (root.isStandaloneCamera || root.recorderIp === "" || typeof generalSettings === "undefined")
+            return "camera";
+        try {
+            var o = JSON.parse(generalSettings.vcaRuleSourceByCamera || "{}");
+            if (o && o[root.nvrKey()] === "recorder")
+                return "recorder";
+        } catch (e) {}
+        return "camera";
+    }
+    function setVcaRuleSource(which) {
+        if (root.recorderIp === "" || typeof generalSettings === "undefined")
+            return;
+        var source = (which === "recorder" && !root.isStandaloneCamera) ? "recorder" : "camera";
+        var o = {};
+        try {
+            o = JSON.parse(generalSettings.vcaRuleSourceByCamera || "{}");
+            if (!o || Array.isArray(o))
+                o = {};
+        } catch (e) {
+            o = {};
+        }
+        if (source === "camera")
+            delete o[root.nvrKey()];
+        else
+            o[root.nvrKey()] = "recorder";
+        generalSettings.vcaRuleSourceByCamera = JSON.stringify(o);
+        if (!root.vcaRulesHere)
+            root.toggleVcaRulesHere();
+    }
+
     // The login for a camera, read from the saved recorder list. A tile's own username and
     // password properties are not always filled in when this runs, and a blank password sent to a
     // camera counts as a failed login and can lock the camera.
@@ -2739,13 +2786,17 @@ FocusScope {
         // Live smart overlay (right-click > VCA): rule lines and target boxes, read from the camera's smart
         // data over a light SDK sub-stream connection and drawn over the live picture, as iVMS-4200 does.
         // It connects only while one of the two is switched on and the tile shows live video. The camera is not changed.
+        // VCA line source > Recorder draws the rules saved on the recorder instead, and does not open that
+        // connection for the lines. Target boxes still use it.
         HikvisionVcaOverlay {
             id: liveVcaOverlay
             z: 8
             anchors.fill: parent
             readonly property var login: root.savedLoginFor(root.recorderIp)
-            showRules: root.vcaRulesHere
+            showRules: root.vcaRulesHere && !root.vcaRulesFromRecorder
             showTargets: root.vcaTargetsHere
+            rulesFromRecorder: root.vcaRulesFromRecorder
+            httpPort: login ? login.http : 80
             active: (root.vcaTargetsHere || root.vcaRulesHere) && root.isHikvision && !root.isQuickPlayback
                     && root.visible && !root.liveSuspended && root.source !== "" && login !== null
                     && !root.isOneToOne && !root.isZoomed

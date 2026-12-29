@@ -806,6 +806,50 @@ TEST(ZoneRule, ShortAlertKeepsTheConfiguredRegion)
     EXPECT_EQ(completedZone(redrawn, zones.at(0).points).size(), alert.size());
 }
 
+TEST(ZoneRule, SavedShapesKeepAreasAndLinesOnce)
+{
+    // A saved intrusion area and a saved line. Y in the document is up from the bottom.
+    // An all-zero area is empty. The same line listed twice is drawn once, and it is not closed.
+    const QString area = QStringLiteral(
+        "<FieldDetection><normalizedScreenWidth>1000</normalizedScreenWidth>"
+        "<normalizedScreenHeight>1000</normalizedScreenHeight>"
+        "<FieldDetectionRegion><id>1</id><RegionCoordinatesList>"
+        "<RegionCoordinates><positionX>100</positionX><positionY>1000</positionY></RegionCoordinates>"
+        "<RegionCoordinates><positionX>900</positionX><positionY>1000</positionY></RegionCoordinates>"
+        "<RegionCoordinates><positionX>900</positionX><positionY>0</positionY></RegionCoordinates>"
+        "<RegionCoordinates><positionX>100</positionX><positionY>0</positionY></RegionCoordinates>"
+        "</RegionCoordinatesList></FieldDetectionRegion>"
+        "<FieldDetectionRegion><id>2</id><RegionCoordinatesList>"
+        "<RegionCoordinates><positionX>0</positionX><positionY>0</positionY></RegionCoordinates>"
+        "<RegionCoordinates><positionX>0</positionX><positionY>0</positionY></RegionCoordinates>"
+        "<RegionCoordinates><positionX>0</positionX><positionY>0</positionY></RegionCoordinates>"
+        "<RegionCoordinates><positionX>0</positionX><positionY>0</positionY></RegionCoordinates>"
+        "</RegionCoordinatesList></FieldDetectionRegion>"
+        "</FieldDetection>");
+    const QString line = QStringLiteral(
+        "<LineDetection><normalizedScreenWidth>1000</normalizedScreenWidth>"
+        "<normalizedScreenHeight>1000</normalizedScreenHeight>"
+        "<LineItem><id>1</id><CoordinatesList>"
+        "<Coordinates><positionX>200</positionX><positionY>800</positionY></Coordinates>"
+        "<Coordinates><positionX>800</positionX><positionY>200</positionY></Coordinates>"
+        "</CoordinatesList></LineItem>"
+        "</LineDetection>");
+    const QVector<SavedVcaShape> shapes = savedVcaShapes(QStringList{area, line, line});
+    ASSERT_EQ(shapes.size(), 2);
+    EXPECT_TRUE(shapes.at(0).polygon);
+    ASSERT_EQ(shapes.at(0).points.size(), 4);
+    EXPECT_NEAR(shapes.at(0).points.at(0).x(), 0.1, 1e-9);
+    EXPECT_NEAR(shapes.at(0).points.at(0).y(), 0.0, 1e-9);
+    EXPECT_NEAR(shapes.at(0).points.at(3).x(), 0.1, 1e-9);
+    EXPECT_NEAR(shapes.at(0).points.at(3).y(), 1.0, 1e-9);
+    EXPECT_FALSE(shapes.at(1).polygon);
+    ASSERT_EQ(shapes.at(1).points.size(), 2);
+    EXPECT_NEAR(shapes.at(1).points.at(0).x(), 0.2, 1e-9);
+    EXPECT_NEAR(shapes.at(1).points.at(0).y(), 0.2, 1e-9);
+    EXPECT_NEAR(shapes.at(1).points.at(1).x(), 0.8, 1e-9);
+    EXPECT_NEAR(shapes.at(1).points.at(1).y(), 0.8, 1e-9);
+}
+
 TEST(EventAlert, SmartEventsFlashOnlyWhenActiveAndOnTime)
 {
     struct Sample {

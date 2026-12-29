@@ -7,6 +7,7 @@
 #include <QSizeF>
 #include <atomic>
 #include <memory>
+#include "eventalert.h"
 #include "hcnetsdk_compat.h"
 #include "hikvisionvca.h"
 
@@ -29,6 +30,9 @@ class HikvisionVcaOverlay : public QQuickItem
     Q_PROPERTY(bool active READ active WRITE setActive NOTIFY activeChanged)
     Q_PROPERTY(bool showRules READ showRules WRITE setShowRules NOTIFY drawChanged)
     Q_PROPERTY(bool showTargets READ showTargets WRITE setShowTargets NOTIFY drawChanged)
+    // Draw the recorder's saved smart rules instead of the live ones. One or the other, not both.
+    Q_PROPERTY(bool rulesFromRecorder READ rulesFromRecorder WRITE setRulesFromRecorder NOTIFY drawChanged)
+    Q_PROPERTY(int httpPort READ httpPort WRITE setHttpPort NOTIFY settingsChanged)
     // Where the picture is drawn inside this item (the tile's fitted video rectangle).
     Q_PROPERTY(QRectF videoRect READ videoRect WRITE setVideoRect NOTIFY drawChanged)
     // "", "connecting", "on" or "error"; for a tooltip or a status line.
@@ -56,6 +60,10 @@ public:
     void setShowRules(bool v);
     bool showTargets() const { return m_showTargets; }
     void setShowTargets(bool v);
+    bool rulesFromRecorder() const { return m_rulesFromRecorder; }
+    void setRulesFromRecorder(bool v);
+    int httpPort() const { return m_httpPort; }
+    void setHttpPort(int v);
     QRectF videoRect() const { return m_videoRect; }
     void setVideoRect(const QRectF &r);
     QString status() const { return m_status; }
@@ -78,6 +86,11 @@ private:
     void syncReportClock(); // follow the newest target report, including after the clock jumped ahead of it
     bool targetIsMoving() const; // a box whose newest report is not in the same place as the one before
     void scheduleFade();         // one repaint when a box that has stopped being reported should disappear
+    void fetchSaved();           // the recorder's saved intrusion, line, entrance and exit rules
+    void sendSavedPage(int generation, int index); // one page; the next waits so a wrong password is sent once
+    void savedPageDone(int generation, int index, int status, const QString &body);
+    bool needLive() const;
+    void syncLive();             // open or close the SDK connection to match what is being drawn
 
     QString m_ip;
     int m_port = 8000;
@@ -87,6 +100,8 @@ private:
     bool m_active = false;
     bool m_showRules = true;
     bool m_showTargets = true;
+    bool m_rulesFromRecorder = false;
+    int m_httpPort = 80;
     QRectF m_videoRect;
     QString m_status;
 
@@ -98,6 +113,12 @@ private:
     qint64 m_lastReportMs = -1;   // stream time of the newest report seen
     qint64 m_reportGapMs = 250;   // time between the last two reports
     QElapsedTimer m_sinceReport;  // wall time since the newest report arrived
+    class QNetworkAccessManager *m_net = nullptr;
+    QTimer m_refresh;             // reads the recorder's saved rules again while those lines are showing
+    int m_fetchGen = 0;
+    int m_fetchLeft = 0;
+    QStringList m_fetchBodies;
+    QVector<SavedVcaShape> m_saved;
 };
 
 #endif // HIKVISIONVCAOVERLAY_H
