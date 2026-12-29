@@ -62,6 +62,24 @@ Popup {
         return t === "human" ? "#ff5a36" : (t === "vehicle" ? "#2d8cff" : (t === "face" ? "#b45cff" : "#2ecc71"));
     }
 
+    // The event picture's first line. Only the target word takes the list colour.
+    function richEscape(text) {
+        return String(text).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    }
+    function richCaption(time, target, rest) {
+        var gap = "&nbsp;&nbsp;&nbsp;";
+        var parts = [];
+        var when = String(time || "");
+        if (when !== "")
+            parts.push(richEscape(when));
+        var name = String(target || "");
+        if (name !== "")
+            parts.push("<font color=\"" + targetColor(name) + "\">" + richEscape(name) + "</font>");
+        var tail = String(rest || "");
+        if (tail !== "")
+            parts.push(richEscape(tail));
+        return parts.join(gap);
+    }
 
     function canPlay(entry) {
         return entry.recorderIp !== "" && entry.channel > 0 && entry.epochMs > 0;
@@ -269,6 +287,9 @@ Popup {
                 continue;
             var pics = (e.pictures && e.pictures.length > 0) ? e.pictures : [e.picture];
             for (var k = 0; k < pics.length; ++k) {
+                var tail = e.kind || "";
+                if (e.reclassified)
+                    tail += (tail !== "" ? "\u00a0\u00a0\u00a0" : "") + qsTr("YOLO26n");
                 items.push({
                     "path": pics[k],
                     "entryIndex": i,
@@ -278,8 +299,7 @@ Popup {
                     "channel": e.channel || 0,
                     "kind": e.kind || "",
                     "box": (k === 0 && e.box && e.box.length >= 4) ? e.box : [],
-                    "caption": (e.time || "") + "   " + (e.target || "") + "   " + (e.kind || "")
-                               + (e.reclassified ? "   " + qsTr("YOLO26n") : ""),
+                    "caption": panel.richCaption(e.time || "", e.target || "", tail),
                     "where": (e.camera || "")
                              + (pics.length > 1 ? "   (" + (k + 1) + "/" + pics.length + ")" : "")
                 });
@@ -949,6 +969,7 @@ Popup {
             // The event sits with the buttons. The camera line is the full width under them.
             anchors.topMargin: lineCount > 1 ? 8 : (stepRow.y + Math.max(0, (stepRow.height - implicitHeight) / 2))
             text: (preview.items.length > 0 ? preview.items[preview.shown].caption : "")
+            textFormat: Text.StyledText
             color: "#eeeeee"
             font.pixelSize: 13
             wrapMode: Text.WordWrap

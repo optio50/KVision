@@ -52,6 +52,7 @@ All notable changes to this project will be documented in this file.
 * **Enhance uses Upscayl.** A detection picture has Standard, High fidelity, and Fast. Standard is for everyday photos, High fidelity keeps more detail, and Fast is quicker. Each copy is kept until that window closes. Original and Enhanced switch without running Upscayl again. The camera's file is unchanged. The mouse wheel zooms the picture.
 
 ### Fixed
+* **The event picture names the target in its list color.** Human is orange, Vehicle is blue, Face is purple, and Other and Animal are green. The time, the event, and YOLO26n stay white. Detection events and Recent detections both do this.
 * **Detection events shows how many pictures an event kept.** A Pictures column sits between Source and the picture button. The number includes a picture asked from another camera. An event with no picture shows 0.
 * **A picture rule keeps one frame when the event stays Other.** The recording opens at that event's own second and one frame is kept. An event named Human, Vehicle, or Animal, including one YOLO26n names, still opens one second before the event and keeps four frames. A camera with no recording still gets a live picture.
 * **The event picture uses two lines.** The time, the target, and the event stay on the first line, beside the buttons. The camera, where the picture came from, and the count when there are several pictures stay on the next line, across the window. Detection events and Recent detections both do this.

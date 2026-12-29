@@ -289,13 +289,13 @@ Window {
                 var asked = note !== "";
                 var tail = e.kind + (!asked && e.zone > 0 ? " (" + qsTr("zone %1").arg(e.zone) + ")" : "");
                 if (!asked && e.reclassified)
-                    tail += (tail !== "" ? "   " : "") + qsTr("YOLO26n");
+                    tail += (tail !== "" ? "\u00a0\u00a0\u00a0" : "") + qsTr("YOLO26n");
                 items.push({ "path": pics[k], "boxes": asked ? [] : (boxesOf[pics[k]] || []), "epochMs": asked ? e.epochMs : e.epochMs + k * 1000, "camera": e.camera, "channel": e.channel, "kind": e.kind,
                              "entryIndex": i, "ip": e.ip, "recorderIp": e.recorderIp, "source": e.source,
                              "box": asked ? [] : ((pics.length === 1 || k === 0) ? e.box : []),
                              "poly": asked ? [] : ((pics.length === 1 || k === 0) ? e.poly : []),
                              "zone": asked ? 0 : e.zone,
-                             "caption": e.time + "   " + e.target + "   " + tail,
+                             "caption": richCaption(e.time, e.target, tail),
                              "where": e.camera
                                         + (asked ? "   [" + note + "]" : (e.source === "NVR" ? "   [" + qsTr("picture from the NVR") + "]" : (e.source === "camera" ? "   [" + qsTr("picture from the camera") + "]" : "")))
                                         + (pics.length > 1 ? "   (" + (k + 1) + "/" + pics.length + ")" : "") });
@@ -796,6 +796,7 @@ Window {
                 // The event sits with the buttons. The camera line is the full width under them.
                 anchors.topMargin: lineCount > 1 ? 8 : (stepRow.y + Math.max(0, (stepRow.height - implicitHeight) / 2))
                 text: (pv.items.length > 0 ? pv.items[pv.shown].caption : "")
+                textFormat: Text.StyledText
                 color: "#eeeeee"
                 font.pixelSize: 13
                 wrapMode: Text.WordWrap
@@ -1210,6 +1211,24 @@ Window {
         return t === "human" ? "#ff5a36" : (t === "vehicle" ? "#2d8cff" : (t === "face" ? "#b45cff" : "#2ecc71"));
     }
 
+    // The event picture's first line. Only the target word takes the list colour.
+    function richEscape(text) {
+        return String(text).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    }
+    function richCaption(time, target, rest) {
+        var gap = "&nbsp;&nbsp;&nbsp;";
+        var parts = [];
+        var when = String(time || "");
+        if (when !== "")
+            parts.push(richEscape(when));
+        var name = String(target || "");
+        if (name !== "")
+            parts.push("<font color=\"" + targetColor(name) + "\">" + richEscape(name) + "</font>");
+        var tail = String(rest || "");
+        if (tail !== "")
+            parts.push(richEscape(tail));
+        return parts.join(gap);
+    }
 
     // The list shows the zone beside the type when the camera named one. The picture caption uses the same words.
     function typeText(entry) {
