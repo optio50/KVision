@@ -27,6 +27,7 @@ Window {
     readonly property int pageSize: 25
     readonly property int leadInSeconds: 10 // playback starts this long before the logged moment
     readonly property int yoloColumn: 96
+    readonly property int picturesColumn: 72
 
     property var entries: []
     property bool more: false
@@ -131,6 +132,14 @@ Window {
         logWin.more = r.more;
     }
 
+    // How many pictures this one event kept, including pictures asked from another camera.
+    function pictureCount(entry) {
+        if (!entry)
+            return 0;
+        if (entry.pictures && entry.pictures.length > 0)
+            return entry.pictures.length;
+        return (entry.picture && entry.picture !== "") ? 1 : 0;
+    }
 
     // Entries written before the recorder was logged cannot be opened in playback.
     function canPlay(entry) {
@@ -1356,7 +1365,7 @@ Window {
                 Text { width: 150; height: parent.height; text: qsTr("Time"); color: "#00f5d4"; font.bold: true; font.pixelSize: 12; verticalAlignment: Text.AlignVCenter }
                 Text { width: 80; height: parent.height; text: qsTr("Target"); color: "#00f5d4"; font.bold: true; font.pixelSize: 12; verticalAlignment: Text.AlignVCenter }
                 Text { width: 248; height: parent.height; text: qsTr("Type"); color: "#00f5d4"; font.bold: true; font.pixelSize: 12; verticalAlignment: Text.AlignVCenter }
-                Text { width: parent.width - 478 - logWin.yoloColumn - 100 - 80 - 90; height: parent.height; text: qsTr("Camera"); color: "#00f5d4"; font.bold: true; font.pixelSize: 12; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight }
+                Text { width: parent.width - 478 - logWin.yoloColumn - logWin.picturesColumn - 100 - 80 - 90; height: parent.height; text: qsTr("Camera"); color: "#00f5d4"; font.bold: true; font.pixelSize: 12; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight }
                 Text {
                     width: logWin.yoloColumn; height: parent.height
                     text: qsTr("YOLO26n")
@@ -1368,6 +1377,16 @@ Window {
                 }
                 Text { width: 100; height: parent.height; text: qsTr("Address"); color: "#00f5d4"; font.bold: true; font.pixelSize: 12; verticalAlignment: Text.AlignVCenter }
                 Text { width: 90; height: parent.height; text: qsTr("Source"); color: "#00f5d4"; font.bold: true; font.pixelSize: 12; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight }
+                Text {
+                    width: logWin.picturesColumn; height: parent.height
+                    text: qsTr("Pictures")
+                    color: "#00f5d4"; font.bold: true; font.pixelSize: 12
+                    verticalAlignment: Text.AlignVCenter; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight
+                    ToolTip.visible: picsHead.containsMouse
+                    ToolTip.delay: 400
+                    ToolTip.text: qsTr("How many pictures this event kept, including a picture asked from another camera.")
+                    MouseArea { id: picsHead; anchors.fill: parent; hoverEnabled: true }
+                }
                 Text { width: 40; height: parent.height; text: qsTr("Picture"); color: "#00f5d4"; font.bold: true; font.pixelSize: 11; verticalAlignment: Text.AlignVCenter; horizontalAlignment: Text.AlignHCenter }
                 Text { width: 40; height: parent.height; text: qsTr("Play"); color: "#00f5d4"; font.bold: true; font.pixelSize: 12; verticalAlignment: Text.AlignVCenter; horizontalAlignment: Text.AlignHCenter }
             }
@@ -1430,7 +1449,7 @@ Window {
                         color: modelData.kind !== "" ? "#eeeeee" : "#667788"; font.pixelSize: 12; verticalAlignment: Text.AlignVCenter
                     }
                     Text {
-                        width: parent.width - 478 - logWin.yoloColumn - 100 - 80 - 90; height: parent.height
+                        width: parent.width - 478 - logWin.yoloColumn - logWin.picturesColumn - 100 - 80 - 90; height: parent.height
                         text: modelData.camera + (modelData.received !== "" ? "   (late)" : "")
                         color: modelData.received !== "" ? "#aa9966" : "#eeeeee"; font.pixelSize: 12
                         verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight
@@ -1458,6 +1477,20 @@ Window {
                         MouseArea { id: srcArea; anchors.fill: parent; hoverEnabled: true }
                         color: modelData.source === "NVR" ? "#e0a040" : (modelData.source === "camera" ? "#00f5d4" : "#445566")
                         font.pixelSize: 12; verticalAlignment: Text.AlignVCenter
+                    }
+                    Text {
+                        width: logWin.picturesColumn; height: parent.height
+                        readonly property int n: logWin.pictureCount(modelData)
+                        text: n
+                        color: n > 0 ? "#eeeeee" : "#445566"
+                        font.pixelSize: 12
+                        verticalAlignment: Text.AlignVCenter
+                        horizontalAlignment: Text.AlignHCenter
+                        ToolTip.visible: picsArea.containsMouse
+                        ToolTip.delay: 400
+                        ToolTip.text: n === 1 ? qsTr("One picture kept with this event")
+                                              : qsTr("%1 pictures kept with this event").arg(n)
+                        MouseArea { id: picsArea; anchors.fill: parent; hoverEnabled: true }
                     }
                     Item {
                         width: 40; height: parent.height
