@@ -1,3 +1,4 @@
+#include "hikvisioncamerainfo.h"
 #include "backupkey.h"
 #include "backuplogin.h"
 #include "backupnotice.h"
@@ -2484,4 +2485,64 @@ TEST(PhoneLayouts, IntelEncodeWritesAMovieHeaderWhenTheChipIsThere)
         EXPECT_EQ(probe, 0);
     else
         EXPECT_EQ(probe, 1);
+}
+
+TEST(DetectionZones, EnabledOrDrawnZonesAreNamed)
+{
+    const QByteArray intrusion =
+        "<FieldDetection><enabled>true</enabled>"
+        "<FieldDetectionRegion><id>3</id><enabled>false</enabled>"
+        "<RegionCoordinatesList>"
+        "<RegionCoordinates><positionX>10</positionX><positionY>20</positionY></RegionCoordinates>"
+        "</RegionCoordinatesList></FieldDetectionRegion>"
+        "<FieldDetectionRegion><id>1</id><enabled>true</enabled>"
+        "<RegionCoordinatesList>"
+        "<RegionCoordinates><positionX>0</positionX><positionY>0</positionY></RegionCoordinates>"
+        "</RegionCoordinatesList></FieldDetectionRegion>"
+        "<FieldDetectionRegion><id>2</id><enabled>false</enabled>"
+        "<RegionCoordinatesList>"
+        "<RegionCoordinates><positionX>0</positionX><positionY>0</positionY></RegionCoordinates>"
+        "</RegionCoordinatesList></FieldDetectionRegion>"
+        "</FieldDetection>";
+    EXPECT_EQ(detectionZoneText(intrusion), QStringLiteral("zones: 1, 3"));
+
+    const QByteArray line =
+        "<LineDetection><enabled>true</enabled>"
+        "<LineItem><id>4</id><enabled>true</enabled>"
+        "<CoordinatesList>"
+        "<Coordinates><positionX>0</positionX><positionY>0</positionY></Coordinates>"
+        "</CoordinatesList></LineItem>"
+        "<LineItem><id>2</id><enabled>false</enabled>"
+        "<CoordinatesList>"
+        "<Coordinates><positionX>5</positionX><positionY>0</positionY></Coordinates>"
+        "</CoordinatesList></LineItem>"
+        "</LineDetection>";
+    EXPECT_EQ(detectionZoneText(line), QStringLiteral("zones: 2, 4"));
+
+    const QByteArray entrance =
+        "<RegionEntrance><enabled>true</enabled>"
+        "<RegionEntranceRegion><id>1</id><enabled>false</enabled>"
+        "<RegionCoordinatesList>"
+        "<RegionCoordinates><positionX>0</positionX><positionY>0</positionY></RegionCoordinates>"
+        "</RegionCoordinatesList></RegionEntranceRegion>"
+        "</RegionEntrance>";
+    EXPECT_EQ(detectionZoneText(entrance), QStringLiteral("zones: none"));
+
+    const QByteArray motionGrid =
+        "<MotionDetection><enabled>true</enabled><gridMap>0000f000</gridMap></MotionDetection>";
+    EXPECT_EQ(detectionZoneText(motionGrid), QStringLiteral("zones: drawn"));
+    const QByteArray motionEmpty =
+        "<MotionDetection><enabled>false</enabled><gridMap>0000</gridMap></MotionDetection>";
+    EXPECT_EQ(detectionZoneText(motionEmpty), QStringLiteral("zones: none"));
+
+    const QByteArray motionRegions =
+        "<MotionDetection><enabled>true</enabled>"
+        "<MotionDetectionRegion><id>2</id><enabled>true</enabled><gridMap>0000</gridMap></MotionDetectionRegion>"
+        "<MotionDetectionRegion><id>1</id><enabled>false</enabled><gridMap>0000</gridMap></MotionDetectionRegion>"
+        "</MotionDetection>";
+    EXPECT_EQ(detectionZoneText(motionRegions), QStringLiteral("zones: 2"));
+    const QList<int> intrusionIds = detectionZoneIds(intrusion);
+    ASSERT_EQ(intrusionIds.size(), 2);
+    EXPECT_EQ(intrusionIds.at(0), 1);
+    EXPECT_EQ(intrusionIds.at(1), 3);
 }

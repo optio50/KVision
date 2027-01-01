@@ -1,14 +1,96 @@
 #ifndef HIKVISIONCAMERAINFO_H
 #define HIKVISIONCAMERAINFO_H
 
+#include <QByteArray>
 #include <QList>
 #include <QMap>
 #include <QObject>
+#include <QRegularExpression>
 #include <QString>
+#include <QStringList>
 #include <QVariantList>
 #include <QVariantMap>
 
 class QThread;
+
+// Zone numbers in one detection document. A zone counts when its switch is on, or when a shape is drawn.
+// A panoramic camera can report every switch as off while the shape is still drawn.
+inline QList<int> detectionZoneIds(const QByteArray &xml)
+{
+    const QString x = QString::fromUtf8(xml);
+    auto tag = [](const QString &block, const QString &name) {
+        const QRegularExpression rx(QStringLiteral("<%1>([^<]*)</%1>").arg(name));
+        return rx.match(block).captured(1).trimmed();
+    };
+    auto gridDrawn = [](const QString &grid) {
+        for (const QChar ch : grid) {
+            if (ch != QLatin1Char('0') && ch.isLetterOrNumber())
+                return true;
+        }
+        return false;
+    };
+    auto shapeDrawn = [&](const QString &block) {
+        if (gridDrawn(tag(block, QStringLiteral("gridMap"))))
+            return true;
+        static const QRegularExpression posRx(QStringLiteral("<position[XY]>\\s*(-?\\d+)\\s*</position[XY]>"));
+        auto pos = posRx.globalMatch(block);
+        while (pos.hasNext()) {
+            if (pos.next().captured(1).toInt() != 0)
+                return true;
+        }
+        return false;
+    };
+
+    QList<int> ids;
+    auto addId = [&](int id) {
+        for (int i = 0; i < ids.size(); ++i) {
+            if (ids.at(i) == id)
+                return;
+            if (ids.at(i) > id) {
+                ids.insert(i, id);
+                return;
+            }
+        }
+        ids.append(id);
+    };
+    static const QRegularExpression slotRx(
+        QStringLiteral("<(FieldDetectionRegion|LineItem|RegionEntranceRegion|RegionExitingRegion|MotionDetectionRegion)[ >].*?</\\1>"),
+        QRegularExpression::DotMatchesEverythingOption);
+    auto slot = slotRx.globalMatch(x);
+    while (slot.hasNext()) {
+        const QString block = slot.next().captured(0);
+        const bool enabled = tag(block, QStringLiteral("enabled")).compare(QStringLiteral("true"), Qt::CaseInsensitive) == 0;
+        if (!enabled && !shapeDrawn(block))
+            continue;
+        bool ok = false;
+        const int id = tag(block, QStringLiteral("id")).toInt(&ok);
+        if (ok && id > 0)
+            addId(id);
+    }
+    return ids;
+}
+
+// The words Camera settings shows. Motion with only a square grid has no numbers.
+inline QString detectionZoneText(const QByteArray &xml)
+{
+    const QList<int> ids = detectionZoneIds(xml);
+    if (!ids.isEmpty()) {
+        QStringList numbers;
+        for (int id : ids)
+            numbers << QString::number(id);
+        return QStringLiteral("zones: %1").arg(numbers.join(QStringLiteral(", ")));
+    }
+    const QRegularExpression rx(QStringLiteral("<gridMap>([^<]*)</gridMap>"));
+    const QString grid = rx.match(QString::fromUtf8(xml)).captured(1).trimmed();
+    if (grid.isEmpty())
+        return QStringLiteral("zones: none");
+    for (const QChar ch : grid) {
+        if (ch != QLatin1Char('0') && ch.isLetterOrNumber())
+            return QStringLiteral("zones: drawn");
+    }
+    return QStringLiteral("zones: none");
+}
+
 
 // Reads a camera's settings, read only, for the "Camera settings" window. Each camera is reached on its own address
 // (a camera behind a recorder is found through the recorder's channel list; the recorder is not read). Nothing here

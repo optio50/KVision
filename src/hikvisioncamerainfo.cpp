@@ -793,17 +793,24 @@ void detectionSection(const Cam &cam, QVariantList &out)
         auto rule = [&](const QString &label, const QString &path, const QString &trig, bool hasEnabled) {
             QString state = QStringLiteral("-");
             QString types;
+            QString zones;
             if (hasEnabled) {
                 if (!fetchDoc(cam, path, &b, nullptr))
                     return;
                 state = onOff(tag(QString::fromUtf8(b), QStringLiteral("enabled")));
                 types = targetTypes(b);
+                zones = detectionZoneText(b);
             }
+            QStringList parts;
+            parts << state;
+            if (!zones.isEmpty())
+                parts << zones;
             const QString act = triggerActions(cam, trig);
-            QString value = act.isEmpty() ? state : QStringLiteral("%1 | actions: %2").arg(state, act);
+            if (!act.isEmpty())
+                parts << QStringLiteral("actions: %1").arg(act);
             if (!types.isEmpty())
-                value += QStringLiteral(" | targets: %1").arg(types);
-            rows << row(label, value);
+                parts << QStringLiteral("targets: %1").arg(types);
+            rows << row(label, parts.join(QStringLiteral(" | ")));
         };
         rule(QStringLiteral("Motion detection"), QStringLiteral("/ISAPI/System/Video/inputs/channels/%1/motionDetection").arg(n),
              QStringLiteral("VMD-%1").arg(n), true);
