@@ -2,14 +2,21 @@
 #define HIKVISIONCAMERAINFO_H
 
 #include <QByteArray>
+#include <QHash>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QList>
 #include <QMap>
 #include <QObject>
+#include <QPointer>
 #include <QRegularExpression>
 #include <QString>
 #include <QStringList>
 #include <QVariantList>
 #include <QVariantMap>
+
+#include <atomic>
 
 class QThread;
 
@@ -91,6 +98,94 @@ inline QString detectionZoneText(const QByteArray &xml)
     return QStringLiteral("zones: none");
 }
 
+// Where an Action-from-another-camera row should read its zones. The picture-rule key is
+// recorder-or-camera address, a hash, and a channel. A camera on its own is read on that camera.
+// A recorder channel is read on the recorder when that channel's events come from the recorder,
+// and on the camera behind it when they come from the camera. needsProxy means the camera's own
+// address still has to be looked up.
+struct RuleZoneTarget {
+    QString ip;
+    int port = 80;
+    int channel = 0;
+    QString place;
+    bool needsProxy = false;
+    QString recorderIp;
+    int recorderPort = 80;
+    int recorderChannel = 0;
+};
+
+inline RuleZoneTarget ruleZoneTarget(const QString &recordersJson, const QString &key,
+                                     const QString &targetSource, const QString &overridesJson)
+{
+    RuleZoneTarget out;
+    const int hash = key.lastIndexOf(QLatin1Char('#'));
+    if (hash <= 0)
+        return out;
+    bool chOk = false;
+    const int channel = key.mid(hash + 1).toInt(&chOk);
+    const QString host = key.left(hash).section(QLatin1Char(':'), 0, 0).trimmed();
+    if (!chOk || host.isEmpty() || channel <= 0)
+        return out;
+
+    QString source = targetSource == QLatin1String("recorder") ? QStringLiteral("recorder") : QStringLiteral("camera");
+    const QString chosen = QJsonDocument::fromJson(overridesJson.toUtf8()).object()
+                               .value(host + QLatin1Char('#') + QString::number(channel)).toString();
+    if (chosen == QLatin1String("camera") || chosen == QLatin1String("recorder"))
+        source = chosen;
+
+    const QJsonArray list = QJsonDocument::fromJson(recordersJson.toUtf8()).array();
+    for (const QJsonValue &rv : list) {
+        const QJsonObject rec = rv.toObject();
+        if (rec.value(QStringLiteral("kind")).toString() == QLatin1String("rtsp"))
+            continue;
+        const QString recIp = rec.value(QStringLiteral("ip")).toString().section(QLatin1Char(':'), 0, 0).trimmed();
+        if (recIp != host)
+            continue;
+        int http = rec.value(QStringLiteral("httpPort")).toVariant().toInt();
+        if (http <= 0)
+            http = 80;
+        const QJsonArray cams = rec.value(QStringLiteral("cameras")).toArray();
+        out.recorderIp = recIp;
+        out.recorderPort = http;
+        out.recorderChannel = channel;
+        if (cams.size() <= 2) {
+            out.ip = recIp;
+            out.port = http;
+            out.channel = channel;
+            out.place = QStringLiteral("camera");
+            return out;
+        }
+        if (source == QLatin1String("recorder")) {
+            out.ip = recIp;
+            out.port = http;
+            out.channel = channel;
+            out.place = QStringLiteral("recorder");
+            return out;
+        }
+        out.needsProxy = true;
+        return out;
+    }
+    return RuleZoneTarget();
+}
+
+// The camera behind a recorder channel, once its own address is known. An empty address cannot be read.
+inline RuleZoneTarget ruleZoneTargetFromProxy(const RuleZoneTarget &need, const QString &cameraIp, int localChannel)
+{
+    RuleZoneTarget out = need;
+    out.needsProxy = false;
+    const QString ip = cameraIp.section(QLatin1Char(':'), 0, 0).trimmed();
+    if (ip.isEmpty()) {
+        out.place.clear();
+        out.ip.clear();
+        out.channel = 0;
+        return out;
+    }
+    out.ip = ip;
+    out.port = 80;
+    out.channel = localChannel > 0 ? localChannel : 1;
+    out.place = QStringLiteral("camera");
+    return out;
+}
 
 // Reads a camera's settings, read only, for the "Camera settings" window. Each camera is reached on its own address
 // (a camera behind a recorder is found through the recorder's channel list; the recorder is not read). Nothing here
@@ -125,6 +220,12 @@ public:
     // The all-cameras table as text: a header line, then one line per camera, columns separated by tabs so it pastes
     // straight into a spreadsheet.
     Q_INVOKABLE QString overviewToText(const QVariantList &rows) const;
+    // Zones that are on for the When camera of an Action from another camera row. key is that row's
+    // address and channel. Emits ruleZonesReady. A later read for another camera replaces one still running.
+    // zones maps each event name to its zone numbers. place is "camera" or "recorder". ok is false when
+    // the device could not be read, and the numbers are then left as they were.
+    Q_INVOKABLE void readRuleZones(const QString &key, const QString &recordersJson, const QString &configPath,
+                                   const QString &targetSource, const QString &sourceOverrides);
 
 signals:
     void camerasLoaded(const QVariantList &cameras);
@@ -133,6 +234,7 @@ signals:
     void overviewProgress(int done, int total);
     void overviewRowReady(const QVariantMap &row);
     void overviewRead(const QVariantList &rows);
+    void ruleZonesReady(const QString &key, const QVariantMap &zones, const QString &place, bool ok);
     void busyChanged();
 
 public:
@@ -167,6 +269,8 @@ private:
     bool m_busy = false;
     QThread *m_worker = nullptr;
     QThread *m_loader = nullptr;
+    QList<QPointer<QThread>> m_zoneThreads;
+    std::atomic<int> m_zoneGen{0};
     bool m_hasPending = false;
     QByteArray m_pendingJson;
     QString m_pendingPath;

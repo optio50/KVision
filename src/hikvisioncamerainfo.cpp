@@ -326,6 +326,13 @@ HikvisionCameraInfo::HikvisionCameraInfo(QObject *parent) : QObject(parent) {}
 HikvisionCameraInfo::~HikvisionCameraInfo()
 {
     g_readGen.fetch_add(1);
+    m_zoneGen.fetch_add(1);
+    const QList<QPointer<QThread>> zoneThreads = m_zoneThreads;
+    m_zoneThreads.clear();
+    for (const QPointer<QThread> &t : zoneThreads) {
+        if (t)
+            t->wait();
+    }
     for (QThread *t : {m_worker, m_loader}) {
         if (t) {
             t->disconnect(this);
@@ -1131,6 +1138,95 @@ QVariantMap overviewRow(const Cam &cam, const QVariantList &sections, const QStr
     }
     return r;
 }
+}
+
+void HikvisionCameraInfo::readRuleZones(const QString &key, const QString &recordersJson, const QString &configPath,
+                                         const QString &targetSource, const QString &sourceOverrides)
+{
+    const int generation = m_zoneGen.fetch_add(1) + 1;
+    const QPointer<HikvisionCameraInfo> self(this);
+    QThread *thread = QThread::create([self, generation, key, recordersJson, configPath, targetSource, sourceOverrides]() {
+        auto finish = [&](const QVariantMap &zones, const QString &place, bool ok) {
+            if (!self)
+                return;
+            QMetaObject::invokeMethod(self.data(), [self, generation, key, zones, place, ok]() {
+                if (!self || generation != self->m_zoneGen.load())
+                    return;
+                emit self->ruleZonesReady(key, zones, place, ok);
+            }, Qt::QueuedConnection);
+        };
+        auto stopped = [&]() {
+            return !self || generation != self->m_zoneGen.load();
+        };
+        if (stopped())
+            return;
+
+        RuleZoneTarget target = ruleZoneTarget(recordersJson, key, targetSource, sourceOverrides);
+        QString recUser;
+        QString jsonPass;
+        const QJsonArray list = QJsonDocument::fromJson(recordersJson.toUtf8()).array();
+        for (const QJsonValue &rv : list) {
+            const QJsonObject rec = rv.toObject();
+            const QString recIp = rec.value(QStringLiteral("ip")).toString().section(QLatin1Char(':'), 0, 0).trimmed();
+            if (recIp != target.recorderIp)
+                continue;
+            recUser = rec.value(QStringLiteral("username")).toString();
+            jsonPass = rec.value(QStringLiteral("password")).toString();
+            break;
+        }
+        const QString recPass = savedRecorderPassword(configPath, target.recorderIp, recUser, jsonPass);
+        if (target.needsProxy) {
+            if (stopped())
+                return;
+            const QHash<int, QVariantMap> proxy = HikvisionManager::fetchProxyChannels(
+                target.recorderIp, target.recorderPort, recUser, recPass);
+            const QVariantMap cam = proxy.value(target.recorderChannel);
+            target = ruleZoneTargetFromProxy(target, cam.value(QStringLiteral("ip")).toString(),
+                                              cam.value(QStringLiteral("channel")).toInt());
+        }
+        if (target.place.isEmpty() || target.ip.isEmpty() || target.channel <= 0) {
+            finish(QVariantMap(), QString(), false);
+            return;
+        }
+        const BackupLogin login = loginForSavedDevice(configPath, target.recorderIp, recUser, jsonPass, target.ip);
+        if (login.user.isEmpty() || login.pass.isEmpty()) {
+            finish(QVariantMap(), QString(), false);
+            return;
+        }
+
+        const QList<QPair<QString, QString>> kinds = {
+            {QStringLiteral("Line crossing"), QStringLiteral("/ISAPI/Smart/LineDetection/%1")},
+            {QStringLiteral("Intrusion"), QStringLiteral("/ISAPI/Smart/FieldDetection/%1")},
+            {QStringLiteral("Region entrance"), QStringLiteral("/ISAPI/Smart/regionEntrance/%1")},
+            {QStringLiteral("Region exit"), QStringLiteral("/ISAPI/Smart/regionExit/%1")}};
+        QVariantMap zones;
+        for (const auto &kind : kinds) {
+            if (stopped())
+                return;
+            QByteArray body;
+            const QString url = QStringLiteral("http://%1:%2%3").arg(target.ip).arg(target.port)
+                                    .arg(kind.second.arg(target.channel));
+            const CurlConfigRequest request = planCurlConfig(login.user, login.pass, url, QString(), 7, QString(),
+                                                             QByteArray(), QString(), QString(), QString());
+            const CurlConfigResult got = curlAuthExchange(target.ip, login.user, login.pass, request, 12000, stopped);
+            if (stopped())
+                return;
+            if (got.status == 401 || got.status == 0) {
+                finish(QVariantMap(), QString(), false);
+                return;
+            }
+            QVariantList ids;
+            if (got.status == 200 && usable(got.status, got.body)) {
+                for (int id : detectionZoneIds(got.body))
+                    ids << id;
+            }
+            zones.insert(kind.first, ids);
+        }
+        finish(zones, target.place, true);
+    });
+    connect(thread, &QThread::finished, thread, &QObject::deleteLater);
+    m_zoneThreads.append(thread);
+    thread->start();
 }
 
 void HikvisionCameraInfo::cancelReads()

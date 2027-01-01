@@ -3634,6 +3634,7 @@ FocusScope {
                                 property bool writing: false
                                 property var rules: []
                                 property int kindStamp: 0
+                                property var zoneMarks: ({})
                                 // key is the word the detection log uses. label is what the row shows.
                                 readonly property var kindChoices: [
                                     { label: qsTr("Line crossing"), key: "Line crossing" },
@@ -3735,6 +3736,82 @@ FocusScope {
 
                                 function zoneKey(kind, zone) {
                                     return kind + " zone " + zone;
+                                }
+
+                                function askZones(key) {
+                                    if (!key)
+                                        return
+                                    HikvisionCameraInfo.readRuleZones(String(key),
+                                                                       rootWindow.hikvisionRecordersJson || "[]",
+                                                                       Context.config.fileName,
+                                                                       generalSettings.targetSource || "camera",
+                                                                       generalSettings.targetSourceOverrides || "{}")
+                                }
+
+                                function rememberZones(key, zones, place, ok) {
+                                    var copy = {}
+                                    var all = pictureRulesCol.zoneMarks || {}
+                                    for (var name in all)
+                                        copy[name] = all[name]
+                                    copy[String(key)] = { zones: zones || {}, place: place || "", ok: !!ok }
+                                    pictureRulesCol.zoneMarks = copy
+                                }
+
+                                function zoneMark(key) {
+                                    var all = pictureRulesCol.zoneMarks
+                                    if (!all || !key)
+                                        return null
+                                    return all[String(key)] || null
+                                }
+
+                                function zoneNumbers(key, kind) {
+                                    var mark = pictureRulesCol.zoneMark(key)
+                                    if (!mark || !mark.ok || !mark.zones)
+                                        return []
+                                    var list = mark.zones[kind]
+                                    if (!list)
+                                        return []
+                                    var out = []
+                                    for (var i = 0; i < list.length; ++i) {
+                                        var n = parseInt(list[i])
+                                        if (n > 0)
+                                            out.push(n)
+                                    }
+                                    return out
+                                }
+
+                                function zoneKnown(key) {
+                                    var mark = pictureRulesCol.zoneMark(key)
+                                    return !!(mark && mark.ok)
+                                }
+
+                                function zoneActive(key, kind, zone) {
+                                    if (!pictureRulesCol.zoneKnown(key))
+                                        return true
+                                    return pictureRulesCol.zoneNumbers(key, kind).indexOf(zone) >= 0
+                                }
+
+                                function zoneLine(key, kind) {
+                                    var mark = pictureRulesCol.zoneMark(key)
+                                    if (!mark)
+                                        return ""
+                                    if (!mark.ok)
+                                        return qsTr("Zones could not be read")
+                                    var who = mark.place === "recorder" ? qsTr("On the recorder") : qsTr("On this camera")
+                                    var nums = pictureRulesCol.zoneNumbers(key, kind)
+                                    return who + ": " + (nums.length ? nums.join(", ") : qsTr("none"))
+                                }
+
+                                function zoneInk(key, kind, zone) {
+                                    if (!pictureRulesCol.zoneKnown(key) || !pictureRulesCol.zoneActive(key, kind, zone))
+                                        return pictureRulesCol.zoneKnown(key) ? "#5c6b78" : "#d5dde4"
+                                    if (kind === "Line crossing")
+                                        return "#ff3344"
+                                    if (kind === "Intrusion")
+                                        return "#ff8a00"
+                                    if (kind === "Region entrance")
+                                        return "#2bd67a"
+                                    return "#8338ec"
                                 }
 
                                 function zonesOf(kinds, kind) {
@@ -4007,8 +4084,15 @@ FocusScope {
                                     onPictureRulesChanged: pictureRulesCol.load()
                                 }
 
+                                Connections {
+                                    target: HikvisionCameraInfo
+                                    function onRuleZonesReady(key, zones, place, ok) {
+                                        pictureRulesCol.rememberZones(key, zones, place, ok)
+                                    }
+                                }
+
                                 SelectableLabel {
-                                    text: qsTr("When a camera reports an event you tick, each camera you choose takes one picture, plays its warning sound, or flashes its light. Open a picture from that event's line in Detection events. The caption names the camera that took it. One picture per visit. No rows means nothing is asked. The background logger uses these same rows while KVision is closed. Smart motion names a person, vehicle, or animal. Plain motion does not, and it asks the other camera even when plain motion is not written to the detection log. Line crossing, intrusion, region entrance, and region exit have four boxes beside the name, for zones 1 to 4. A ticked box asks only for that zone. No box ticked still means every zone.")
+                                    text: qsTr("When a camera reports an event you tick, each camera you choose takes one picture, plays its warning sound, or flashes its light. Open a picture from that event's line in Detection events. The caption names the camera that took it. One picture per visit. No rows means nothing is asked. The background logger uses these same rows while KVision is closed. Smart motion names a person, vehicle, or animal. Plain motion does not, and it asks the other camera even when plain motion is not written to the detection log. Line crossing, intrusion, region entrance, and region exit have four boxes beside the name, for zones 1 to 4. A ticked box asks only for that zone. No box ticked still means every zone. A zone that is on is drawn in that event's color, and the line under the name lists those zones. A zone that is off is dim, and it can still be ticked. The list is read from the camera or the recorder, the same place that row's events come from.")
                                     textColor: "#6f7f8c"
                                     font.pixelSize: 10
                                     wrapMode: TextEdit.Wrap
@@ -4021,6 +4105,7 @@ FocusScope {
                                         Layout.fillWidth: true
                                         spacing: 4
                                         property int ruleIndex: index
+                                        property string fromKey: modelData.from ? String(modelData.from) : ""
                                         property var fromChoice: pictureRulesCol.choicesFor(modelData.from)
 
                                         Rectangle {
@@ -4045,7 +4130,11 @@ FocusScope {
                                                 Layout.fillWidth: true
                                                 model: fromChoice.labels
                                                 currentIndex: Math.max(0, fromChoice.keys.indexOf(modelData.from))
-                                                onActivated: pictureRulesCol.setEnd(ruleIndex, "from", fromChoice.keys[index])
+                                                onActivated: {
+                                                    var chosen = fromChoice.keys[index]
+                                                    pictureRulesCol.setEnd(ruleIndex, "from", chosen)
+                                                    pictureRulesCol.askZones(chosen)
+                                                }
                                             }
                                             Button {
                                                 id: kindsButton
@@ -4088,7 +4177,10 @@ FocusScope {
                                                         if (y + height > overlay.height - 8)
                                                             y = Math.max(8, overlay.height - height - 8)
                                                     }
-                                                    onAboutToShow: place()
+                                                    onAboutToShow: {
+                                                        place()
+                                                        pictureRulesCol.askZones(fromKey)
+                                                    }
                                                     contentItem: Flickable {
                                                         id: kindFlick
                                                         clip: true
@@ -4102,10 +4194,13 @@ FocusScope {
                                                             spacing: 2
                                                             Repeater {
                                                                 model: pictureRulesCol.kindChoices
-                                                                Row {
+                                                                Column {
                                                                     width: kindColumn.width
-                                                                    spacing: 2
+                                                                    spacing: 0
                                                                     property string eventKey: modelData.key
+                                                                    Row {
+                                                                        width: parent.width
+                                                                        spacing: 2
                                                                     CheckBox {
                                                                         // One name width, so zone 1 through 4 start on the same line down the list.
                                                                         width: pictureRulesCol.zoneKinds.indexOf(eventKey) >= 0 ? 176 : implicitWidth
@@ -4129,6 +4224,7 @@ FocusScope {
                                                                         Repeater {
                                                                             model: 4
                                                                             CheckBox {
+                                                                                id: zoneBox
                                                                                 readonly property int zone: index + 1
                                                                                 width: 40
                                                                                 text: String(zone)
@@ -4143,8 +4239,28 @@ FocusScope {
                                                                                     return kinds.indexOf(pictureRulesCol.zoneKey(eventKey, zone)) >= 0
                                                                                 }
                                                                                 onClicked: pictureRulesCol.setZone(ruleIndex, eventKey, zone, checked)
+                                                                                contentItem: Text {
+                                                                                    text: zoneBox.text
+                                                                                    font: zoneBox.font
+                                                                                    color: pictureRulesCol.zoneKnown(fromKey)
+                                                                                           ? pictureRulesCol.zoneInk(fromKey, eventKey, zoneBox.zone)
+                                                                                           : zoneBox.palette.windowText
+                                                                                    verticalAlignment: Text.AlignVCenter
+                                                                                    leftPadding: zoneBox.indicator.width + zoneBox.spacing
+                                                                                }
                                                                             }
                                                                         }
+                                                                    }
+                                                                    }
+                                                                    Text {
+                                                                        visible: pictureRulesCol.zoneKinds.indexOf(eventKey) >= 0
+                                                                                 && pictureRulesCol.zoneLine(fromKey, eventKey) !== ""
+                                                                        text: pictureRulesCol.zoneLine(fromKey, eventKey)
+                                                                        color: "#8ea0ae"
+                                                                        font.pixelSize: 11
+                                                                        leftPadding: 28
+                                                                        wrapMode: Text.Wrap
+                                                                        width: parent.width
                                                                     }
                                                                 }
                                                             }

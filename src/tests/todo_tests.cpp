@@ -2546,3 +2546,62 @@ TEST(DetectionZones, EnabledOrDrawnZonesAreNamed)
     EXPECT_EQ(intrusionIds.at(0), 1);
     EXPECT_EQ(intrusionIds.at(1), 3);
 }
+
+TEST(RuleZoneTarget, FollowsThePlaceTheEventsComeFrom)
+{
+    const QString recorders = QStringLiteral(
+        "[{\"ip\":\"192.0.0.50\",\"httpPort\":80,\"cameras\":[{\"channelId\":1}]},"
+        "{\"ip\":\"192.0.0.115\",\"cameras\":[{\"channelId\":1},{\"channelId\":2}]},"
+        "{\"ip\":\"192.0.0.99:80\",\"httpPort\":81,\"cameras\":["
+        "{\"channelId\":12},{\"channelId\":14},{\"channelId\":15}]}]");
+    const RuleZoneTarget own = ruleZoneTarget(recorders, QStringLiteral("192.0.0.50#1"),
+                                              QStringLiteral("recorder"), QStringLiteral("{}"));
+    EXPECT_EQ(own.place, QStringLiteral("camera"));
+    EXPECT_EQ(own.ip, QStringLiteral("192.0.0.50"));
+    EXPECT_EQ(own.channel, 1);
+    EXPECT_FALSE(own.needsProxy);
+
+    const RuleZoneTarget lens = ruleZoneTarget(recorders, QStringLiteral("192.0.0.115#2"),
+                                               QStringLiteral("camera"), QString());
+    EXPECT_EQ(lens.place, QStringLiteral("camera"));
+    EXPECT_EQ(lens.channel, 2);
+    EXPECT_FALSE(lens.needsProxy);
+
+    const RuleZoneTarget nvr = ruleZoneTarget(recorders, QStringLiteral("192.0.0.99#14"),
+                                              QStringLiteral("recorder"), QString());
+    EXPECT_EQ(nvr.place, QStringLiteral("recorder"));
+    EXPECT_EQ(nvr.ip, QStringLiteral("192.0.0.99"));
+    EXPECT_EQ(nvr.port, 81);
+    EXPECT_EQ(nvr.channel, 14);
+    EXPECT_FALSE(nvr.needsProxy);
+
+    const RuleZoneTarget behind = ruleZoneTarget(recorders, QStringLiteral("192.0.0.99#14"),
+                                                 QStringLiteral("camera"), QString());
+    EXPECT_TRUE(behind.needsProxy);
+    EXPECT_EQ(behind.recorderChannel, 14);
+    EXPECT_TRUE(behind.place.isEmpty());
+
+    const RuleZoneTarget mixed = ruleZoneTarget(
+        recorders, QStringLiteral("192.0.0.99#12"), QStringLiteral("camera"),
+        QStringLiteral("{\"192.0.0.99#12\":\"recorder\"}"));
+    EXPECT_EQ(mixed.place, QStringLiteral("recorder"));
+    EXPECT_EQ(mixed.channel, 12);
+
+    const RuleZoneTarget other = ruleZoneTarget(
+        recorders, QStringLiteral("192.0.0.99#15"), QStringLiteral("camera"),
+        QStringLiteral("{\"192.0.0.99#12\":\"recorder\"}"));
+    EXPECT_TRUE(other.needsProxy);
+
+    const RuleZoneTarget found = ruleZoneTargetFromProxy(behind, QStringLiteral("192.0.0.150"), 2);
+    EXPECT_EQ(found.place, QStringLiteral("camera"));
+    EXPECT_EQ(found.ip, QStringLiteral("192.0.0.150"));
+    EXPECT_EQ(found.port, 80);
+    EXPECT_EQ(found.channel, 2);
+    EXPECT_FALSE(found.needsProxy);
+
+    const RuleZoneTarget missing = ruleZoneTargetFromProxy(behind, QString(), 0);
+    EXPECT_TRUE(missing.place.isEmpty());
+    EXPECT_FALSE(missing.needsProxy);
+
+    EXPECT_TRUE(ruleZoneTarget(recorders, QStringLiteral("10.0.0.9#1"), QStringLiteral("camera"), QString()).place.isEmpty());
+}
