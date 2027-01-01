@@ -3052,6 +3052,7 @@ bool HikvisionEvents::pictureRuleEventNamed(const QString &sourceKey, qint64 sec
 
 void HikvisionEvents::beginEarlierPicture(const SnapJob &job)
 {
+    SnapJob later = job;
     QString playIp;
     int playChannel = 0;
     {
@@ -3065,6 +3066,14 @@ void HikvisionEvents::beginEarlierPicture(const SnapJob &job)
         }
         playIp = job.playbackIp.isEmpty() ? job.ip : job.playbackIp;
         playChannel = job.playbackChannel > 0 ? job.playbackChannel : job.cameraChannel;
+        QString user;
+        QString pass;
+        if (recordingLogin(playIp, &user, &pass)) {
+            later.playbackUser = user;
+            later.playbackPass = pass;
+        }
+        later.pictureAddress = cameraAddress(c, job.cameraChannel);
+        later.pictureLens = pictureLens(c, job.cameraChannel);
     }
     const QDateTime eventTime = QDateTime::fromSecsSinceEpoch(job.secs, Qt::UTC);
     enqueueSnapshot(job);
@@ -3072,10 +3081,10 @@ void HikvisionEvents::beginEarlierPicture(const SnapJob &job)
         return;
     const int waitMs = pictureRulePlaybackDelayMs(job.secs, QDateTime::currentMSecsSinceEpoch());
     QPointer<HikvisionEvents> self(this);
-    QTimer::singleShot(waitMs, this, [self, job]() {
+    QTimer::singleShot(waitMs, this, [self, later]() {
         if (!self || self->m_stopping.load())
             return;
-        self->openEarlierPicture(job);
+        self->openEarlierPicture(later);
     });
 }
 
@@ -3085,18 +3094,32 @@ void HikvisionEvents::openEarlierPicture(const SnapJob &job)
     QString pass;
     QString playIp;
     int playChannel = 0;
+    QString address = job.pictureAddress;
+    int lens = job.pictureLens;
     {
         QMutexLocker lock(&m_mu);
-        Conn *c = m_conns.value(job.ip, nullptr);
-        if (!c || c->pictureRefused || m_logDir.isEmpty() || m_stopping.load() || job.cameraChannel <= 0 || job.secs <= 0)
+        if (m_logDir.isEmpty() || m_stopping.load() || job.cameraChannel <= 0 || job.secs <= 0)
             return;
-        if (LoginGuard::instance().isRefused(job.ip, c->user, c->pass)) {
+        Conn *c = m_conns.value(job.ip, nullptr);
+        const bool open = c && !c->pictureRefused;
+        if (open && LoginGuard::instance().isRefused(job.ip, c->user, c->pass)) {
             c->pictureRefused = true;
             return;
         }
+        if (!pictureRulePlaybackMayOpen(open, !job.playbackUser.isEmpty(), !job.pictureAddress.isEmpty()))
+            return;
         playIp = job.playbackIp.isEmpty() ? job.ip : job.playbackIp;
         playChannel = job.playbackChannel > 0 ? job.playbackChannel : job.cameraChannel;
-        if (!recordingLogin(playIp, &user, &pass) || LoginGuard::instance().isRefused(pictureHost(playIp), user, pass))
+        if (open) {
+            if (!recordingLogin(playIp, &user, &pass))
+                return;
+            address = cameraAddress(c, job.cameraChannel);
+            lens = pictureLens(c, job.cameraChannel);
+        } else {
+            user = job.playbackUser;
+            pass = job.playbackPass;
+        }
+        if (LoginGuard::instance().isRefused(pictureHost(playIp), user, pass))
             return;
     }
     const QDateTime eventTime = QDateTime::fromSecsSinceEpoch(job.secs, Qt::UTC);
@@ -3116,48 +3139,47 @@ void HikvisionEvents::openEarlierPicture(const SnapJob &job)
         return;
     connect(worker, &QThread::finished, worker, &QThread::deleteLater);
     QPointer<HikvisionEvents> self(this);
-    connect(worker, &QThread::finished, this, [self, jpegs, job]() {
+    SnapJob again = job;
+    again.pictureAddress = address;
+    again.pictureLens = lens;
+    if (again.playbackUser.isEmpty()) {
+        again.playbackUser = user;
+        again.playbackPass = pass;
+    }
+    connect(worker, &QThread::finished, this, [self, jpegs, again]() {
         if (!self || self->m_stopping.load())
             return;
-        QString address;
-        int lens = 0;
-        {
-            QMutexLocker lock(&self->m_mu);
-            Conn *c = self->m_conns.value(job.ip, nullptr);
-            if (c) {
-                address = self->cameraAddress(c, job.cameraChannel);
-                lens = self->pictureLens(c, job.cameraChannel);
-            }
-        }
+        const QString address = again.pictureAddress;
+        const int lens = again.pictureLens;
         if (!address.isEmpty() && !jpegs->isEmpty()) {
             const QString dir = self->logDirectory();
             if (!dir.isEmpty()) {
-                const QString live = self->picturePath(QFileInfo(dir).absolutePath(), address, job.secs, lens, job.kind);
+                const QString live = self->picturePath(QFileInfo(dir).absolutePath(), address, again.secs, lens, again.kind);
                 self->dropUnscoredPicture(live, address, lens);
             }
             for (int i = 0; i < jpegs->size(); ++i) {
                 const int shot = i + 1;
-                self->savePicture(address, lens, job.kind, job.secs, jpegs->at(i), shot);
-                if (shot > 1 && job.kind == pictureAskedKind() && !job.askedSourceKey.isEmpty()) {
-                    self->rememberAskedPicture(address, lens, job.secs, job.kind, job.askedSourceKey, job.askedKind,
-                                               job.askedName, shot);
+                self->savePicture(address, lens, again.kind, again.secs, jpegs->at(i), shot);
+                if (shot > 1 && again.kind == pictureAskedKind() && !again.askedSourceKey.isEmpty()) {
+                    self->rememberAskedPicture(address, lens, again.secs, again.kind, again.askedSourceKey, again.askedKind,
+                                               again.askedName, shot);
                 }
             }
-            self->logPictureRule(QStringLiteral("earlier picture"), job.askedSourceKey, job.askedKind, job.ip + QLatin1Char('#') + QString::number(job.cameraChannel));
+            self->logPictureRule(QStringLiteral("earlier picture"), again.askedSourceKey, again.askedKind, again.ip + QLatin1Char('#') + QString::number(again.cameraChannel));
             return;
         }
-        const int againIn = pictureRulePlaybackRetryMs(job.secs, QDateTime::currentMSecsSinceEpoch(), job.playbackTries);
+        const int againIn = pictureRulePlaybackRetryMs(again.secs, QDateTime::currentMSecsSinceEpoch(), again.playbackTries);
         if (againIn > 0) {
-            SnapJob again = job;
-            again.playbackTries = job.playbackTries + 1;
-            QTimer::singleShot(againIn, self.data(), [self, again]() {
+            SnapJob retry = again;
+            retry.playbackTries = again.playbackTries + 1;
+            QTimer::singleShot(againIn, self.data(), [self, retry]() {
                 if (!self || self->m_stopping.load())
                     return;
-                self->openEarlierPicture(again);
+                self->openEarlierPicture(retry);
             });
             return;
         }
-        qWarning() << "[Events]" << job.ip << "had no recording frame for the event second. The live picture stays.";
+        qWarning() << "[Events]" << again.ip << "had no recording frame for the event second. The live picture stays.";
     });
     worker->start();
 }

@@ -403,6 +403,10 @@ private:
         QString askedSourceKey; // the detecting camera, when this still was asked for by a rule
         QString askedKind;      // the log word of that event, so the line can find the file
         QString askedName;      // the camera that took the picture, for the caption
+        QString playbackUser;   // login for the recording, kept so the read can finish after the stream closes
+        QString playbackPass;
+        QString pictureAddress; // file name for that still, captured with the login
+        int pictureLens = 0;
     };
     // A picture the recorder named with a link. Kept until the snapshot KVision asks for has been sent.
     struct StoredPicture {

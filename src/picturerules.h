@@ -430,6 +430,15 @@ inline QString pictureRulePlaybackPath(int channel, const QDateTime &eventTime)
     return pictureRulePlaybackPath(channel, eventTime, pictureRulePlaybackLeadSeconds());
 }
 
+// The recording read was already asked. Opening the wall closes the event stream, and the read still
+// finishes from the login and the picture name it already has. A read that never got those stays put.
+inline bool pictureRulePlaybackMayOpen(bool connectionOpen, bool havePlaybackLogin, bool havePictureAddress)
+{
+    if (connectionOpen)
+        return true;
+    return havePlaybackLogin && havePictureAddress;
+}
+
 // Milliseconds to wait before opening that range. A clock far ahead waits at most the cap.
 inline int pictureRulePlaybackDelayMs(qint64 eventSecs, qint64 nowMs)
 {

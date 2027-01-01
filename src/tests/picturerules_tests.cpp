@@ -178,6 +178,15 @@ TEST(PictureRules, PlaybackWaitsUntilTheFileCanBeRead)
     EXPECT_EQ(pictureRulePlaybackDelayMs(0, eventMs), 0);
 }
 
+TEST(PictureRules, PlaybackContinuesAfterTheWindowOpens)
+{
+    EXPECT_TRUE(pictureRulePlaybackMayOpen(true, false, false));
+    EXPECT_TRUE(pictureRulePlaybackMayOpen(false, true, true));
+    EXPECT_FALSE(pictureRulePlaybackMayOpen(false, false, true));
+    EXPECT_FALSE(pictureRulePlaybackMayOpen(false, true, false));
+    EXPECT_FALSE(pictureRulePlaybackMayOpen(false, false, false));
+}
+
 TEST(PictureRules, PlaybackKeepsAskingUntilTheFileOpens)
 {
     const qint64 eventSecs = 1700000000;
