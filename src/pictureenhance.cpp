@@ -3,6 +3,7 @@
 #include <QMutexLocker>
 
 #include <QCoreApplication>
+#include <QDateTime>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -13,6 +14,8 @@
 #include <QRunnable>
 #include <QStandardPaths>
 #include <QThreadPool>
+
+#include <functional>
 
 namespace {
 
@@ -26,8 +29,76 @@ struct EnhanceOutcome {
     QString reason;
 };
 
+struct UpscaylRun {
+    bool started = false;
+    bool timedOut = false;
+    int exitCode = -1;
+    QProcess::ExitStatus status = QProcess::CrashExit;
+};
+
+void noteUpscaylLine(const QByteArray &raw, int *last, const std::function<void(int)> &onProgress)
+{
+    if (!last)
+        return;
+    QByteArray line = raw;
+    if (line.endsWith('\r'))
+        line.chop(1);
+    const int percent = upscaylProgressPercent(QString::fromUtf8(line));
+    if (percent < 0 || percent == *last)
+        return;
+    *last = percent;
+    if (onProgress)
+        onProgress(percent);
+}
+
+void drainUpscayl(QProcess *proc, QByteArray *pending, int *last, const std::function<void(int)> &onProgress, bool flush)
+{
+    if (!proc || !pending)
+        return;
+    proc->readAllStandardOutput();
+    *pending += proc->readAllStandardError();
+    while (true) {
+        const int nl = pending->indexOf('\n');
+        if (nl < 0)
+            break;
+        const QByteArray line = pending->left(nl);
+        pending->remove(0, nl + 1);
+        noteUpscaylLine(line, last, onProgress);
+    }
+    if (flush && !pending->isEmpty()) {
+        noteUpscaylLine(*pending, last, onProgress);
+        pending->clear();
+    }
+}
+
+UpscaylRun runUpscayl(const UpscaylCommand &cmd, const std::function<void(int)> &onProgress)
+{
+    UpscaylRun run;
+    QProcess proc;
+    proc.start(cmd.binary, cmd.arguments);
+    if (!proc.waitForStarted(15000))
+        return run;
+    run.started = true;
+    QByteArray pending;
+    int last = -1;
+    const qint64 deadline = QDateTime::currentMSecsSinceEpoch() + 5 * 60 * 1000;
+    while (!proc.waitForFinished(200)) {
+        drainUpscayl(&proc, &pending, &last, onProgress, false);
+        if (QDateTime::currentMSecsSinceEpoch() >= deadline) {
+            proc.kill();
+            proc.waitForFinished(5000);
+            run.timedOut = true;
+            return run;
+        }
+    }
+    drainUpscayl(&proc, &pending, &last, onProgress, true);
+    run.exitCode = proc.exitCode();
+    run.status = proc.exitStatus();
+    return run;
+}
+
 EnhanceOutcome writeEnhanced(const QString &srcPath, double x, double y, double w, double h, const QString &destPath,
-                             const QString &modelName)
+                             const QString &modelName, const std::function<void(int)> &onProgress)
 {
     EnhanceOutcome out;
     auto fail = [&out](const QString &reason) {
@@ -57,19 +128,14 @@ EnhanceOutcome writeEnhanced(const QString &srcPath, double x, double y, double 
     if (!QDir().mkpath(destInfo.absolutePath()))
         return fail(QStringLiteral("The picture could not be enhanced."));
 
-    QProcess proc;
-    proc.setStandardOutputFile(QProcess::nullDevice());
-    proc.setStandardErrorFile(QProcess::nullDevice());
-    proc.start(cmd.binary, cmd.arguments);
-    if (!proc.waitForStarted(15000))
+    const UpscaylRun run = runUpscayl(cmd, onProgress);
+    if (!run.started)
         return fail(upscaylMissingToolReason());
-    if (!proc.waitForFinished(5 * 60 * 1000)) {
-        proc.kill();
-        proc.waitForFinished(5000);
+    if (run.timedOut) {
         QFile::remove(destInfo.absoluteFilePath());
         return fail(QStringLiteral("The picture could not be enhanced."));
     }
-    if (proc.exitStatus() != QProcess::NormalExit || proc.exitCode() != 0) {
+    if (run.status != QProcess::NormalExit || run.exitCode != 0) {
         QFile::remove(destInfo.absoluteFilePath());
         return fail(QStringLiteral("The picture could not be enhanced."));
     }
@@ -81,7 +147,8 @@ EnhanceOutcome writeEnhanced(const QString &srcPath, double x, double y, double 
 }
 
 EnhanceOutcome writeViewEnhanced(const QString &srcPath, double x, double y, double w, double h,
-                                 int askedW, int askedH, const QString &destPath, const QString &modelName)
+                                 int askedW, int askedH, const QString &destPath, const QString &modelName,
+                                 const std::function<void(int)> &onProgress)
 {
     EnhanceOutcome out;
     auto fail = [&out](const QString &reason) {
@@ -123,23 +190,15 @@ EnhanceOutcome writeViewEnhanced(const QString &srcPath, double x, double y, dou
         return fail(QStringLiteral("The picture could not be enhanced."));
     }
 
-    QProcess proc;
-    proc.setStandardOutputFile(QProcess::nullDevice());
-    proc.setStandardErrorFile(QProcess::nullDevice());
-    proc.start(cmd.binary, cmd.arguments);
-    if (!proc.waitForStarted(15000)) {
-        QFile::remove(cropPath);
+    const UpscaylRun run = runUpscayl(cmd, onProgress);
+    QFile::remove(cropPath);
+    if (!run.started)
         return fail(upscaylMissingToolReason());
-    }
-    if (!proc.waitForFinished(5 * 60 * 1000)) {
-        proc.kill();
-        proc.waitForFinished(5000);
-        QFile::remove(cropPath);
+    if (run.timedOut) {
         QFile::remove(destInfo.absoluteFilePath());
         return fail(QStringLiteral("The picture could not be enhanced."));
     }
-    QFile::remove(cropPath);
-    if (proc.exitStatus() != QProcess::NormalExit || proc.exitCode() != 0) {
+    if (run.status != QProcess::NormalExit || run.exitCode != 0) {
         QFile::remove(destInfo.absoluteFilePath());
         return fail(QStringLiteral("The picture could not be enhanced."));
     }
@@ -182,16 +241,25 @@ public:
 
     void run() override
     {
+        const QPointer<PictureEnhance> self = owner;
+        const int tok = token;
+        const QString destPath = dest;
+        const std::function<void(int)> onProgress = [self, tok, destPath](int percent) {
+            if (!self)
+                return;
+            QMetaObject::invokeMethod(self.data(), [self, tok, destPath, percent]() {
+                if (self)
+                    emit self->progress(tok, destPath, percent);
+            }, Qt::QueuedConnection);
+        };
         const EnhanceOutcome outcome = view
-                ? writeViewEnhanced(src, x, y, w, h, outW, outH, dest, model)
-                : writeEnhanced(src, x, y, w, h, dest, model);
+                ? writeViewEnhanced(src, x, y, w, h, outW, outH, dest, model, onProgress)
+                : writeEnhanced(src, x, y, w, h, dest, model, onProgress);
         if (!owner)
             return;
         const QString path = dest;
-        const int tok = token;
         const bool ok = outcome.ok;
         const QString reason = outcome.reason;
-        const QPointer<PictureEnhance> self = owner;
         QMetaObject::invokeMethod(owner.data(), [self, ok, path, tok, reason]() {
             if (!self)
                 return;

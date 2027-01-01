@@ -135,6 +135,19 @@ inline QStringList upscaylArguments(const QString &src, const QString &dest, con
         << QStringLiteral("-f") << QStringLiteral("jpg");
 }
 
+// A tile line from Upscayl is "12.50%". Anything else is -1.
+inline int upscaylProgressPercent(const QString &line)
+{
+    const QString text = line.trimmed();
+    if (text.size() < 2 || !text.endsWith(QLatin1Char('%')))
+        return -1;
+    bool ok = false;
+    const double value = text.left(text.size() - 1).trimmed().toDouble(&ok);
+    if (!ok || value < 0.0 || value > 100.0)
+        return -1;
+    return qRound(value);
+}
+
 // Only an enhanced copy may be deleted. The camera file does not use this name.
 inline bool upscaylEnhancedName(const QString &path)
 {
@@ -537,6 +550,8 @@ public:
 signals:
     void finished(int token, const QString &path);
     void failed(int token, const QString &reason);
+    // percent is 0 to 100, from the percentage Upscayl prints for each tile.
+    void progress(int token, const QString &path, int percent);
 
 private:
     QMutex m_cancelLock;

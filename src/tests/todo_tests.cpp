@@ -298,6 +298,18 @@ TEST(PictureEnhance, ClippedWhiteStaysWhite)
     EXPECT_EQ(pix[static_cast<size_t>(mid + 2)], 255);
 }
 
+TEST(PictureEnhance, UpscaylPercentIsAWholeNumber)
+{
+    EXPECT_EQ(upscaylProgressPercent(QStringLiteral("0.00%")), 0);
+    EXPECT_EQ(upscaylProgressPercent(QStringLiteral("  8.33%\r")), 8);
+    EXPECT_EQ(upscaylProgressPercent(QStringLiteral("12.50%")), 13);
+    EXPECT_EQ(upscaylProgressPercent(QStringLiteral("100.00%")), 100);
+    EXPECT_EQ(upscaylProgressPercent(QStringLiteral("Upscayled Successfully!")), -1);
+    EXPECT_EQ(upscaylProgressPercent(QStringLiteral("12.50")), -1);
+    EXPECT_EQ(upscaylProgressPercent(QStringLiteral("150%")), -1);
+    EXPECT_EQ(upscaylProgressPercent(QString()), -1);
+}
+
 TEST(PictureEnhance, UpscaylUsesTheStandardPhotoModelAtFour)
 {
     QTemporaryDir dir;

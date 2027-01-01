@@ -230,6 +230,7 @@ Window {
                 w.enhancedPath = "";
                 w.modelOnScreen = "";
                 w.enhancing = false;
+                w.enhancePercent = 0;
             }
         }
         var files = logWin.enhancedFiles;
@@ -406,6 +407,7 @@ Window {
             property bool showMarks: true
             property string enhancedPath: ""
             property bool enhancing: false
+            property int enhancePercent: 0
             property int enhanceToken: 0
             property string enhanceNote: ""
             property string pendingSrc: ""
@@ -572,6 +574,7 @@ Window {
                     base = "picture";
                 pv.enhanceNote = "";
                 pv.enhancing = true;
+                pv.enhancePercent = 0;
                 pv.pendingView = false;
                 pv.enhanceToken = pv.enhanceToken + 1;
                 pv.pendingSrc = it.path;
@@ -610,6 +613,7 @@ Window {
                     base = "picture";
                 pv.enhanceNote = "";
                 pv.enhancing = true;
+                pv.enhancePercent = 0;
                 pv.pendingView = true;
                 pv.enhanceToken = pv.enhanceToken + 1;
                 pv.pendingSrc = src;
@@ -625,6 +629,7 @@ Window {
                 if (token !== pv.enhanceToken || path !== pv.pendingDest)
                     return;
                 pv.enhancing = false;
+                pv.enhancePercent = 0;
                 if (logWin)
                     logWin.forgetEnhanceJob(path);
                 if (!logWin || pv.jobEpoch !== logWin.enhanceEpoch) {
@@ -659,6 +664,7 @@ Window {
                 if (!pv.enhancing || token !== pv.enhanceToken)
                     return;
                 pv.enhancing = false;
+                pv.enhancePercent = 0;
                 pv.pendingView = false;
                 if (logWin)
                     logWin.forgetEnhanceJob(pv.pendingDest);
@@ -959,6 +965,46 @@ Window {
                     ToolTip.delay: 400
                     ToolTip.text: qsTr("Show the enhanced picture")
                 }
+                Item {
+                    visible: pv.enhancing
+                    width: 148
+                    height: 32
+                    ProgressBar {
+                        id: enhanceBar
+                        anchors.left: parent.left
+                        anchors.right: enhancePercentText.left
+                        anchors.rightMargin: 6
+                        anchors.verticalCenter: parent.verticalCenter
+                        height: 8
+                        from: 0
+                        to: 100
+                        value: pv.enhancePercent
+                        background: Rectangle {
+                            implicitHeight: 8
+                            color: "#282c34"
+                            radius: 3
+                        }
+                        contentItem: Item {
+                            implicitHeight: 8
+                            Rectangle {
+                                width: enhanceBar.visualPosition * parent.width
+                                height: parent.height
+                                radius: 3
+                                color: "#00f5d4"
+                            }
+                        }
+                    }
+                    Text {
+                        id: enhancePercentText
+                        anchors.right: parent.right
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 36
+                        horizontalAlignment: Text.AlignRight
+                        text: pv.enhancePercent + "%"
+                        color: "#00f5d4"
+                        font.pixelSize: 12
+                    }
+                }
             }
             Text {
                 id: enhanceHint
@@ -1202,6 +1248,11 @@ Window {
                 target: PictureEnhance
                 onFinished: pv.enhanceFinished(token, path)
                 onFailed: pv.enhanceFailed(token, reason)
+                onProgress: {
+                    if (!pv.enhancing || token !== pv.enhanceToken || path !== pv.pendingDest)
+                        return;
+                    pv.enhancePercent = Math.max(0, Math.min(100, percent));
+                }
             }
         }
     }

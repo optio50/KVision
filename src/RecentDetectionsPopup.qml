@@ -357,6 +357,7 @@ Popup {
         preview.enhancedPath = "";
         preview.modelOnScreen = "";
         preview.enhancing = false;
+        preview.enhancePercent = 0;
         var files = panel.enhancedFiles;
         panel.enhancedFiles = ({});
         if (files) {
@@ -594,6 +595,7 @@ Popup {
         property int shown: 0
         property string enhancedPath: ""
         property bool enhancing: false
+        property int enhancePercent: 0
         property int enhanceToken: 0
         property string enhanceNote: ""
         property string pendingSrc: ""
@@ -804,6 +806,7 @@ Popup {
                 base = "picture";
             preview.enhanceNote = "";
             preview.enhancing = true;
+            preview.enhancePercent = 0;
             preview.pendingView = false;
             preview.enhanceToken = preview.enhanceToken + 1;
             preview.pendingSrc = it.path;
@@ -844,6 +847,7 @@ Popup {
                 base = "picture";
             preview.enhanceNote = "";
             preview.enhancing = true;
+            preview.enhancePercent = 0;
             preview.pendingView = true;
             preview.enhanceToken = preview.enhanceToken + 1;
             preview.pendingSrc = src;
@@ -860,6 +864,7 @@ Popup {
             if (token !== preview.enhanceToken || path !== preview.pendingDest)
                 return;
             preview.enhancing = false;
+            preview.enhancePercent = 0;
             panel.forgetEnhanceJob(path);
             if (preview.jobEpoch !== panel.enhanceEpoch) {
                 PictureEnhance.discard(path);
@@ -894,6 +899,7 @@ Popup {
             if (!preview.enhancing || token !== preview.enhanceToken)
                 return;
             preview.enhancing = false;
+            preview.enhancePercent = 0;
             preview.pendingView = false;
             panel.forgetEnhanceJob(preview.pendingDest);
             var text = qsTr("The picture could not be enhanced");
@@ -1112,6 +1118,46 @@ Popup {
                 ToolTip.delay: 400
                 ToolTip.text: qsTr("Show the enhanced picture")
             }
+            Item {
+                visible: preview.enhancing
+                width: 148
+                height: 32
+                ProgressBar {
+                    id: enhanceBar
+                    anchors.left: parent.left
+                    anchors.right: enhancePercentText.left
+                    anchors.rightMargin: 6
+                    anchors.verticalCenter: parent.verticalCenter
+                    height: 8
+                    from: 0
+                    to: 100
+                    value: preview.enhancePercent
+                    background: Rectangle {
+                        implicitHeight: 8
+                        color: "#282c34"
+                        radius: 3
+                    }
+                    contentItem: Item {
+                        implicitHeight: 8
+                        Rectangle {
+                            width: enhanceBar.visualPosition * parent.width
+                            height: parent.height
+                            radius: 3
+                            color: "#00f5d4"
+                        }
+                    }
+                }
+                Text {
+                    id: enhancePercentText
+                    anchors.right: parent.right
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 36
+                    horizontalAlignment: Text.AlignRight
+                    text: preview.enhancePercent + "%"
+                    color: "#00f5d4"
+                    font.pixelSize: 12
+                }
+            }
         }
 
         Text {
@@ -1265,6 +1311,11 @@ Popup {
             target: PictureEnhance
             onFinished: preview.enhanceFinished(token, path)
             onFailed: preview.enhanceFailed(token, reason)
+            onProgress: {
+                if (!preview.enhancing || token !== preview.enhanceToken || path !== preview.pendingDest)
+                    return;
+                preview.enhancePercent = Math.max(0, Math.min(100, percent));
+            }
         }
     }
 
