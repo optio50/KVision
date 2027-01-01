@@ -319,22 +319,33 @@ void ViewportsLayoutModel::fromJSValue(const QVariantMap &model)
         setStreamExcludes(model.value("streamExcludes").toString());
     }
 
+    // A direct copy keeps a QSize. A saved layout keeps width and height.
     if (model.contains("size")) {
-        val = model.value("size");
-        if (val.canConvert(QMetaType::QVariantMap)) {
-            int width = val.toMap().value("width").toInt();
-            int height = val.toMap().value("height").toInt();
-            setSize(QSize(width, height));
+        const QVariant sizeVal = model.value("size");
+        QSize grid;
+        if (sizeVal.userType() == QMetaType::QSize)
+            grid = sizeVal.toSize();
+        else if (sizeVal.canConvert(QMetaType::QVariantMap)) {
+            const QVariantMap map = sizeVal.toMap();
+            grid = QSize(map.value(QStringLiteral("width")).toInt(),
+                         map.value(QStringLiteral("height")).toInt());
         }
+        if (grid.width() > 0 && grid.height() > 0)
+            setSize(grid);
     }
 
     if (model.contains("aspectRatio")) {
-        val = model.value("aspectRatio");
-        if (val.canConvert(QMetaType::QVariantMap)) {
-            int width = val.toMap().value("width").toInt();
-            int height = val.toMap().value("height").toInt();
-            setAspectRatio(QSize(width, height));
+        const QVariant ratioVal = model.value("aspectRatio");
+        QSize ratio;
+        if (ratioVal.userType() == QMetaType::QSize)
+            ratio = ratioVal.toSize();
+        else if (ratioVal.canConvert(QMetaType::QVariantMap)) {
+            const QVariantMap map = ratioVal.toMap();
+            ratio = QSize(map.value(QStringLiteral("width")).toInt(),
+                          map.value(QStringLiteral("height")).toInt());
         }
+        if (ratio.width() > 0 && ratio.height() > 0)
+            setAspectRatio(ratio);
     }
 
     if (model.contains("items")) {

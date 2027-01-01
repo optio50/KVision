@@ -1318,8 +1318,10 @@ FocusScope {
     property string targetType: ""
     property string targetSource: "" // MOTION, LINE, INTRUSION, ENTER, EXIT or FACE: the kind of report behind the frame
     property bool targetWatching: false
+    // A phone picture of a layout that is not on the wall. No sound, no move, and no detection of its own.
+    property bool pictureOnly: false
     // The watch runs for the frame, for the sound, or for both. The frame is drawn only when the frame is wanted.
-    readonly property bool targetWatchBase: (typeof generalSettings !== "undefined") && root.isHikvision && !root.isQuickPlayback
+    readonly property bool targetWatchBase: !root.pictureOnly && (typeof generalSettings !== "undefined") && root.isHikvision && !root.isQuickPlayback
                                              && root.recorderIp !== "" && root.visible && !root.liveSuspended
                                              && root.source !== "" && !root.recorderOffline
                                              && root.savedLoginFor(root.recorderIp) !== null
@@ -2797,7 +2799,7 @@ FocusScope {
             showTargets: root.vcaTargetsHere
             rulesFromRecorder: root.vcaRulesFromRecorder
             httpPort: login ? login.http : 80
-            active: (root.vcaTargetsHere || root.vcaRulesHere) && root.isHikvision && !root.isQuickPlayback
+            active: !root.pictureOnly && (root.vcaTargetsHere || root.vcaRulesHere) && root.isHikvision && !root.isQuickPlayback
                     && root.visible && !root.liveSuspended && root.source !== "" && login !== null
                     && !root.isOneToOne && !root.isZoomed
             recorderIp: root.recorderIp

@@ -18,6 +18,7 @@
 #include "pictureenhance.h"
 #include "cliprank.h"
 #include "cliprank.h"
+#include "phonelayout.h"
 #include "pictureindex.h"
 #include "picturepath.h"
 #include "picturerules.h"
@@ -2306,4 +2307,181 @@ TEST(PtzSnapshot, SnapshotDoesNotWaitForAStoredPicture)
     EXPECT_FALSE(kvisionSnapshotWaits(1, kMaxPictureDownloads, false));
     EXPECT_TRUE(kvisionSnapshotWaits(kMaxPictureDownloads, kMaxPictureDownloads, false));
     EXPECT_FALSE(kvisionSnapshotWaits(kMaxPictureDownloads, kMaxPictureDownloads, true));
+}
+
+TEST(PhoneLayouts, OnlyThePhoneGroupIsOffered)
+{
+    PhoneLayoutRow yard;
+    yard.uid = QStringLiteral("yardlayout01");
+    yard.name = QStringLiteral("Yard");
+    yard.group = QStringLiteral("  Phone / Tablet  ");
+    yard.columns = 2;
+    yard.rows = 2;
+    yard.onScreen = true;
+
+    PhoneLayoutRow other = yard;
+    other.uid = QStringLiteral("otherlayout1");
+    other.name = QStringLiteral("All cameras");
+    other.group = QStringLiteral("Night");
+    other.onScreen = false;
+
+    PhoneLayoutRow bar = yard;
+    bar.uid = QStringLiteral("toolbarlayout");
+    bar.name = QStringLiteral("On the bar");
+    bar.group = QString();
+    bar.onScreen = false;
+
+    PhoneLayoutRow tight = yard;
+    tight.uid = QStringLiteral("tightlayout1");
+    tight.group = QStringLiteral("Phone/Tablet");
+
+    PhoneLayoutRow hidden = yard;
+    hidden.uid = QStringLiteral("hiddenlayout");
+    hidden.visible = false;
+
+    PhoneLayoutRow scratch = yard;
+    scratch.uid = QStringLiteral("scratchlayout");
+    scratch.scratch = true;
+
+    EXPECT_TRUE(phoneLayoutOffered(yard));
+    EXPECT_FALSE(phoneLayoutOffered(other));
+    EXPECT_FALSE(phoneLayoutOffered(bar));
+    EXPECT_FALSE(phoneLayoutOffered(tight));
+    EXPECT_FALSE(phoneLayoutOffered(hidden));
+    EXPECT_FALSE(phoneLayoutOffered(scratch));
+    EXPECT_EQ(phoneLayoutGroupName(), QStringLiteral("Phone / Tablet"));
+}
+
+TEST(PhoneLayouts, TheListLeavesOutCameraAddresses)
+{
+    const QString secret = QStringLiteral("rtsp://user:cam-secret@192.0.2.10/stream");
+    QVariantMap map;
+    map.insert(QStringLiteral("uid"), QStringLiteral("yardlayout01"));
+    map.insert(QStringLiteral("name"), QStringLiteral("Yard"));
+    map.insert(QStringLiteral("group"), QStringLiteral("Phone / Tablet"));
+    map.insert(QStringLiteral("columns"), 2);
+    map.insert(QStringLiteral("rows"), 2);
+    map.insert(QStringLiteral("visible"), true);
+    map.insert(QStringLiteral("url"), secret);
+    map.insert(QStringLiteral("onScreen"), false);
+
+    const PhoneLayoutRow row = phoneLayoutRowFromMap(map, QStringLiteral("yardlayout01"));
+    EXPECT_TRUE(row.onScreen);
+    const QVector<PhoneLayoutRow> rows{row};
+    const QByteArray json = phoneLayoutJson(rows);
+    EXPECT_FALSE(json.contains("url"));
+    EXPECT_FALSE(json.contains("cam-secret"));
+    EXPECT_FALSE(json.contains("rtsp"));
+    EXPECT_TRUE(json.contains("\"name\":\"Yard\""));
+    EXPECT_TRUE(json.contains("\"onScreen\":true"));
+
+    const QString page = phonePage(rows);
+    EXPECT_TRUE(page.contains(QStringLiteral("Yard")));
+    EXPECT_TRUE(page.contains(QStringLiteral("play('yardlayout01')")));
+    EXPECT_FALSE(page.contains(QStringLiteral("cam-secret")));
+    EXPECT_FALSE(page.contains(QStringLiteral("rtsp")));
+
+    const PhoneHttpReply listed = phoneHttpReply(QStringLiteral("GET"),
+                                                  QStringLiteral("/layouts?password=cam-secret"),
+                                                  true, rows);
+    EXPECT_EQ(listed.status, 200);
+    EXPECT_FALSE(listed.body.contains("cam-secret"));
+    EXPECT_FALSE(phoneHttpMessage(listed).contains("cam-secret"));
+}
+
+TEST(PhoneLayouts, APhoneCanPlayALayoutThatIsNotOnTheScreen)
+{
+    PhoneLayoutRow row;
+    row.uid = QStringLiteral("yardlayout01");
+    row.name = QStringLiteral("Yard");
+    row.group = phoneLayoutGroupName();
+    row.columns = 3;
+    row.rows = 3;
+    row.onScreen = false;
+    PhoneLayoutRow gate = row;
+    gate.uid = QStringLiteral("gatelayout01");
+    gate.name = QStringLiteral("Gate");
+    gate.onScreen = true;
+    const QVector<PhoneLayoutRow> rows{row, gate};
+
+    const PhoneHttpReply waiting = phoneHttpReply(QStringLiteral("GET"),
+                                                   QStringLiteral("/watch/yardlayout01"),
+                                                   true, rows);
+    EXPECT_EQ(waiting.status, 200);
+    EXPECT_TRUE(waiting.stream);
+    EXPECT_EQ(waiting.streamUid, QStringLiteral("yardlayout01"));
+
+    const QString page = phonePage(rows);
+    EXPECT_TRUE(page.contains(QStringLiteral("play('yardlayout01')")));
+    EXPECT_TRUE(page.contains(QStringLiteral("play('gatelayout01')")));
+    EXPECT_TRUE(page.contains(QStringLiteral("Not on the screen")));
+    EXPECT_TRUE(page.contains(QStringLiteral("On the screen")));
+    EXPECT_TRUE(page.contains(QStringLiteral("controls autoplay muted playsinline")));
+    EXPECT_TRUE(page.contains(QStringLiteral("width:100%;background:#000;")));
+    EXPECT_TRUE(page.contains(QStringLiteral("phonePinch")));
+    EXPECT_FALSE(page.contains(QStringLiteral("touch-action:none")));
+    EXPECT_FALSE(page.contains(QStringLiteral("already watching")));
+
+    const PhoneHttpReply open = phoneHttpReply(QStringLiteral("GET"),
+                                                QStringLiteral("/watch/yardlayout01?x=cam-secret"),
+                                                true, rows);
+    EXPECT_TRUE(open.stream);
+    EXPECT_EQ(open.streamUid, QStringLiteral("yardlayout01"));
+    EXPECT_FALSE(phoneHttpMessage(open).contains("cam-secret"));
+
+    const PhoneHttpReply again = phoneHttpReply(QStringLiteral("GET"),
+                                                 QStringLiteral("/watch/gatelayout01"),
+                                                 true, rows);
+    EXPECT_TRUE(again.stream);
+    EXPECT_EQ(again.streamUid, QStringLiteral("gatelayout01"));
+}
+
+TEST(PhoneLayouts, APublicAddressIsRefused)
+{
+    EXPECT_TRUE(phonePeerIsLan(QHostAddress(QStringLiteral("192.168.20.40"))));
+    EXPECT_TRUE(phonePeerIsLan(QHostAddress(QStringLiteral("10.1.2.3"))));
+    EXPECT_TRUE(phonePeerIsLan(QHostAddress(QStringLiteral("172.16.5.5"))));
+    EXPECT_TRUE(phonePeerIsLan(QHostAddress(QStringLiteral("127.0.0.1"))));
+    EXPECT_FALSE(phonePeerIsLan(QHostAddress(QStringLiteral("172.15.5.5"))));
+    EXPECT_FALSE(phonePeerIsLan(QHostAddress(QStringLiteral("172.32.0.1"))));
+    EXPECT_FALSE(phonePeerIsLan(QHostAddress(QStringLiteral("8.8.8.8"))));
+    EXPECT_FALSE(phonePeerIsLan(QHostAddress(QStringLiteral("192.0.2.10"))));
+
+    PhoneLayoutRow row;
+    row.uid = QStringLiteral("yardlayout01");
+    row.name = QStringLiteral("Yard");
+    row.group = phoneLayoutGroupName();
+    row.onScreen = true;
+    const PhoneHttpReply refused = phoneHttpReply(QStringLiteral("GET"), QStringLiteral("/layouts"),
+                                                   false, QVector<PhoneLayoutRow>{row});
+    EXPECT_EQ(refused.status, 403);
+    EXPECT_TRUE(refused.body.isEmpty());
+}
+
+TEST(PhoneLayouts, TheIntelNodeIsNotTheDisplayCard)
+{
+    const QVector<PhoneDriCard> cards{
+        {QStringLiteral("/dev/dri/renderD129"), QStringLiteral("0x1002\n")},
+        {QStringLiteral("/dev/dri/card0"), QStringLiteral("0x8086\n")},
+        {QStringLiteral("/dev/dri/renderD128"), QStringLiteral("0x8086\n")}
+    };
+    EXPECT_EQ(phoneIntelRenderNode(cards), QStringLiteral("/dev/dri/renderD128"));
+    EXPECT_TRUE(phoneIntelRenderNode(QVector<PhoneDriCard>{
+                    {QStringLiteral("/dev/dri/renderD129"), QStringLiteral("0x1002")}}).isEmpty());
+}
+
+TEST(PhoneLayouts, IntelEncodeWritesAMovieHeaderWhenTheChipIsThere)
+{
+    if (!QCoreApplication::instance()) {
+        static int argc = 1;
+        static char arg0[] = "kvision_tests";
+        static char *argv[] = {arg0, nullptr};
+        new QCoreApplication(argc, argv);
+    }
+    const QString node = phoneIntelRenderNodeOnThisMachine();
+    const int probe = phoneEncodeProbe();
+    if (node.isEmpty())
+        EXPECT_EQ(probe, 0);
+    else
+        EXPECT_EQ(probe, 1);
 }

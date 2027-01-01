@@ -14,6 +14,8 @@ FocusScope {
     property var size: model.size
     property var model: ViewportsLayoutModel {}
     property string color: "black"
+    // The phone picture of a layout that is not on the wall. Players stay silent and do not watch detection.
+    property bool pictureOnly: false
     property int pendingSwapSourceIndex: -1
     // One tile can show the TV guide. The play address stays here and is not written
     // onto the layout, because it only lasts for the current show.
@@ -704,7 +706,12 @@ FocusScope {
                 console.error("Failed to create Player: " + sharedPlayerComponent.errorString());
                 return null;
             }
-            var player = sharedPlayerComponent.createObject(root);
+            var init = { pictureOnly: root.pictureOnly };
+            if (root.pictureOnly) {
+                init.volume = 0;
+                init.muted = true;
+            }
+            var player = sharedPlayerComponent.createObject(root, init);
             if (!player)
                 return null;
 
@@ -717,6 +724,8 @@ FocusScope {
             player.index = index;
             player.color = Qt.binding(function() { return root.color; });
             player.volume = Qt.binding(function() {
+                if (root.pictureOnly)
+                    return 0;
                 if (root.tileOnTv(index))
                     return root.tvVolume;
                 var vItem = root.model.get(index);
@@ -726,6 +735,8 @@ FocusScope {
                 return root.tileOnTv(index);
             });
             player.muted = Qt.binding(function() {
+                if (root.pictureOnly)
+                    return true;
                 if (typeof generalSettings !== "undefined" && generalSettings.disableAudio) {
                     return true;
                 }
@@ -1980,7 +1991,8 @@ FocusScope {
                                 if (stepDelta !== 0 && rootWindow.wheelStepAllowed())
                                     root.stepMaximizedCamera(stepDelta > 0 ? 1 : -1);
                                 wheel.accepted = true;
-                            } else if (!(wheel.modifiers & (Qt.AltModifier | Qt.MetaModifier)) &&
+                            } else if (!root.pictureOnly &&
+                                       !(wheel.modifiers & (Qt.AltModifier | Qt.MetaModifier)) &&
                                        !viewport.fullScreen &&
                                        !(root.size.width === 1 && root.size.height === 1)) {
                                 var host = rootWindow.activeLayoutWindow ? rootWindow.activeLayoutWindow : rootWindow;

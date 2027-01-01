@@ -86,6 +86,7 @@ int qmlRegisterSingletonInstance(const char *uri, int versionMajor, int versionM
 #include "hikvisionevents.h"
 #include "pictureenhance.h"
 #include "cliprank.h"
+#include "phonestream.h"
 #include "pictureindex.h"
 #include "scrollinput.h"
 #include "detectionsoundplayer.h"
@@ -249,6 +250,11 @@ void registerQmlTypes()
 
     qmlRegisterType<EventFilter>("CCTV_Viewer.Utils", 1, 0, "EventFilter");
 
+    qmlRegisterSingletonType<PhoneLayouts>("CCTV_Viewer.Core", 1, 0, "PhoneLayouts",
+                                          []([[maybe_unused]] QQmlEngine *engine,
+                                             [[maybe_unused]] QJSEngine *scriptEngine) -> QObject * {
+        return new PhoneLayouts();
+    });
     qmlRegisterSingletonType<SystemStats>("CCTV_Viewer.Core", 1, 0, "SystemStats",
                                           []([[maybe_unused]] QQmlEngine *engine,
                                              [[maybe_unused]] QJSEngine *scriptEngine) -> QObject * {

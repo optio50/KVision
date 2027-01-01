@@ -2470,7 +2470,7 @@ FocusScope {
                                         ToolTip.delay: Compact.toolTipDelay
                                         ToolTip.timeout: Compact.toolTipTimeout
                                         ToolTip.visible: groupField.hovered
-                                        ToolTip.text: qsTr("Layouts with the same group share one button. Click that button to choose one. Leave this empty and the layout stays on the toolbar.")
+                                        ToolTip.text: qsTr("Layouts with the same group share one button. Click that button to choose one. Leave this empty and the layout stays on the toolbar. A phone lists the group named Phone / Tablet. Playing one there leaves this wall as it is.")
                                     }
 
                                     // Toolbar checkbox

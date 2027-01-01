@@ -209,6 +209,7 @@ set(PROJ_FILES
     src/otherscoreworker.cpp src/otherscoreworker.h src/otherscore.h
     src/pictureenhance.cpp src/pictureenhance.h
     src/cliprank.cpp src/cliprank.h
+    src/phonestream.cpp src/phonestream.h src/phonelayout.h
     src/pictureindex.cpp src/pictureindex.h src/picturepath.h
     src/detectionsound.cpp src/detectionsoundplayer.h src/detectionsound.h
     src/hikvisioneventlogger.cpp src/hikvisioneventlogger.h
@@ -345,6 +346,7 @@ if(NOT ANDROID)
             src/stallwatch.cpp
             src/tests/todo_tests.cpp
             src/cliprank.cpp
+            src/phonestream.cpp
             src/pictureindex.cpp
             src/eventalert.cpp
             src/eventlog.cpp

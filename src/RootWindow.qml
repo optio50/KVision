@@ -651,12 +651,135 @@ ApplicationWindow {
     function refreshToolbarLayouts() {
         layoutOrderRevision = layoutOrderRevision + 1;
         layoutGroupModel = collectLayoutGroups(layoutsCollectionModel);
-        toolbarLayoutModel = toolbarLayoutIndices(layoutsCollectionModel)
+        toolbarLayoutModel = toolbarLayoutIndices(layoutsCollectionModel);
+        rootWindow.publishPhoneLayouts();
     }
 
     function noteLayoutEdited() {
         refreshToolbarLayouts();
         saveTimer.restart();
+    }
+
+    function publishPhoneLayouts() {
+        if (Context.isAuxiliary || layoutReorderHold || !layoutIndexReady)
+            return;
+        var rows = [];
+        var current = layoutsCollectionModel.get(stackLayout.currentIndex);
+        var currentUid = (current && current.uid) ? String(current.uid) : "";
+        for (var i = 0; i < layoutsCollectionModel.count; ++i) {
+            var layout = layoutsCollectionModel.get(i);
+            if (!layout)
+                continue;
+            rows.push({
+                uid: layout.uid ? String(layout.uid) : "",
+                name: layout.name ? String(layout.name) : "",
+                group: layout.group ? String(layout.group) : "",
+                columns: layout.size ? layout.size.width : 0,
+                rows: layout.size ? layout.size.height : 0,
+                visible: layout.visible !== false,
+                scratch: layout === scratchLayout
+            });
+        }
+        PhoneLayouts.setLayouts(rows, currentUid);
+        rootWindow.syncPhoneWall();
+    }
+
+    // The wall's layout is left as it is. A different layout is opened only for the phone.
+    function syncPhoneWall() {
+        if (Context.isAuxiliary || !PhoneLayouts.watching) {
+            phoneWall.visible = false;
+            return;
+        }
+        var watchUid = PhoneLayouts.watchUid ? String(PhoneLayouts.watchUid) : "";
+        if (watchUid === "") {
+            phoneWall.visible = false;
+            return;
+        }
+        var current = layoutsCollectionModel.get(stackLayout.currentIndex);
+        var currentUid = (current && current.uid) ? String(current.uid) : "";
+        if (watchUid === currentUid) {
+            phoneWall.visible = false;
+            return;
+        }
+        var source = null;
+        for (var i = 0; i < layoutsCollectionModel.count; ++i) {
+            var layout = layoutsCollectionModel.get(i);
+            if (!layout || String(layout.uid || "") !== watchUid)
+                continue;
+            var group = layout.group ? String(layout.group).trim() : "";
+            if (group !== "Phone / Tablet" || layout.visible === false || layout === scratchLayout)
+                continue;
+            source = layout;
+            break;
+        }
+        if (!source) {
+            phoneWall.visible = false;
+            return;
+        }
+        if (phoneWall.visible && phoneLayoutModel.uid === watchUid)
+            return;
+        phoneWall.visible = false;
+        // The grid has to exist before the cells are copied. A size change
+        // after that copy rebuilds the cells empty.
+        phoneLayoutModel.size = source.size;
+        phoneLayoutModel.aspectRatio = source.aspectRatio;
+        phoneLayoutModel.fromJSValue(source.toJSValue());
+        phoneWall.visible = true;
+    }
+
+    property bool phoneGrabBusy: false
+    Timer {
+        id: phoneGrabTimer
+        interval: 125
+        repeat: true
+        running: !Context.isAuxiliary && PhoneLayouts.watching
+        onTriggered: {
+            if (rootWindow.phoneGrabBusy || !PhoneLayouts.watching)
+                return;
+            var watchUid = PhoneLayouts.watchUid ? String(PhoneLayouts.watchUid) : "";
+            var current = layoutsCollectionModel.get(stackLayout.currentIndex);
+            var currentUid = (current && current.uid) ? String(current.uid) : "";
+            var layout = null;
+            if (watchUid !== "" && watchUid !== currentUid) {
+                if (!phoneWall.visible)
+                    return;
+                layout = phoneWall;
+            } else {
+                layout = layoutRepeater.itemAt(stackLayout.currentIndex);
+            }
+            if (!layout)
+                return;
+            rootWindow.phoneGrabBusy = true;
+            phoneGrabGiveUp.restart();
+            var grabbed = layout.grabToImage(function(result) {
+                phoneGrabGiveUp.stop();
+                rootWindow.phoneGrabBusy = false;
+                if (!PhoneLayouts.watching || !result)
+                    return;
+                var now = PhoneLayouts.watchUid ? String(PhoneLayouts.watchUid) : "";
+                if (now !== watchUid)
+                    return;
+                PhoneLayouts.submitFrame(result.image);
+            }, Qt.size(1280, 720));
+            if (!grabbed) {
+                phoneGrabGiveUp.stop();
+                rootWindow.phoneGrabBusy = false;
+            }
+        }
+    }
+
+    Connections {
+        target: PhoneLayouts
+        function onWatchUidChanged() { rootWindow.syncPhoneWall(); }
+        function onWatchingChanged() { rootWindow.syncPhoneWall(); }
+    }
+
+    // A grab that never calls back must not block the next picture.
+    Timer {
+        id: phoneGrabGiveUp
+        interval: 400
+        repeat: false
+        onTriggered: rootWindow.phoneGrabBusy = false
     }
 
     // An empty layout, shown at once, so the grid tools can set its shape and name.
@@ -2225,6 +2348,25 @@ ApplicationWindow {
         return JSON.stringify(models);
     }
 
+    // Under the wall, inside the window. Cameras outside the window never paint, so the phone
+    // would get an empty picture. The wall covers this one. Created before the layouts load.
+    ViewportsLayoutModel {
+        id: phoneLayoutModel
+    }
+
+    ViewportsLayout {
+        id: phoneWall
+        pictureOnly: true
+        z: -1
+        x: 0
+        y: rootWindow.topBarAutoCollapse ? 0 : (rootWindow.toolbarPx(56) - rootWindow.toolbarPx(12))
+        width: 1280
+        height: 720
+        visible: false
+        focus: false
+        model: phoneLayoutModel
+    }
+
     ViewportsLayoutsCollectionModel {
         id: layoutsCollectionModel
 
@@ -2312,6 +2454,10 @@ ApplicationWindow {
                     ? Context.config.currentIndex
                     : windowLayoutSettings.currentIndex;
             stackLayout.currentIndex = currentIndex.clamp(0, layoutsCollectionModel.count - 1);
+            if (!Context.isAuxiliary) {
+                PhoneLayouts.start();
+                rootWindow.publishPhoneLayouts();
+            }
             rootWindow.stackLayoutGroups();
             rootWindow.unifyGroupRotate();
             rootWindow.armLayoutRotate();
@@ -3447,6 +3593,8 @@ ApplicationWindow {
             onCurrentIndexChanged: {
                 if (!(rootWindow.layoutReorderHold || !rootWindow.layoutIndexReady || currentIndex < 0))
                     rootWindow.armLayoutRotate();
+                if (!rootWindow.layoutReorderHold && rootWindow.layoutIndexReady && currentIndex >= 0)
+                    rootWindow.publishPhoneLayouts();
                 if (rootWindow.layoutReorderHold || !rootWindow.layoutIndexReady || currentIndex < 0)
                     return;
                 windowLayoutSettings.currentIndex = currentIndex;
