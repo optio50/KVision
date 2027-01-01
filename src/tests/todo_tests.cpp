@@ -2003,6 +2003,100 @@ TEST(ClipRank, SavedSearchScoresOnlyTheChosenDays)
     EXPECT_EQ(rankSavedPictures(&index, QVector<float>{1.f, 0.f, 0.f}, 0, 0).status, SavedRankStatus::NoneScored);
 }
 
+TEST(ClipRank, APictureRanksTheCloserPictureFirst)
+{
+    EXPECT_FALSE(savedLikeProbe(nullptr, QStringLiteral("file:a"), false, nullptr));
+
+    QTemporaryDir dir;
+    ASSERT_TRUE(dir.isValid());
+    const QString config = dir.filePath(QStringLiteral("KVision.conf"));
+    ASSERT_TRUE(QDir().mkpath(dir.filePath(QStringLiteral("logs/pictures"))));
+    QDateTime when = QLocale::c().toDateTime(QStringLiteral("10 Nov 2026 08:52:24"), QStringLiteral("dd MMM yyyy HH:mm:ss"));
+    when.setTimeSpec(Qt::LocalTime);
+    ASSERT_TRUE(when.isValid());
+    const qint64 nearSecs = when.toSecsSinceEpoch();
+    const QString nearName = QFileInfo(savedPicturePath(dir.path(), QStringLiteral("10.0.0.17"), nearSecs, 0,
+                                                        QStringLiteral("Motion"))).fileName();
+    const QString farName = QFileInfo(savedPicturePath(dir.path(), QStringLiteral("10.0.0.18"), nearSecs + 60, 0,
+                                                       QStringLiteral("Motion"))).fileName();
+    QFile nearPic(dir.filePath(QStringLiteral("logs/pictures/") + nearName));
+    ASSERT_TRUE(nearPic.open(QIODevice::WriteOnly));
+    nearPic.write("jpeg");
+    nearPic.close();
+    QFile farPic(dir.filePath(QStringLiteral("logs/pictures/") + farName));
+    ASSERT_TRUE(farPic.open(QIODevice::WriteOnly));
+    farPic.write("jpeg");
+    farPic.close();
+    QFile log(dir.filePath(QStringLiteral("logs/Detection.log")));
+    ASSERT_TRUE(log.open(QIODevice::WriteOnly));
+    log.write("10 Nov 2026 08:52:24, Human detected, Motion, Gate, 10.0.0.17, recorder 10.0.0.2 ch 17, via NVR\n");
+    log.write("10 Nov 2026 08:53:24, Human detected, Motion, Yard, 10.0.0.18, recorder 10.0.0.2 ch 18, via NVR\n");
+    log.close();
+
+    PictureIndex index;
+    index.setConfigFile(config);
+    const QString nearKey = QStringLiteral("file:") + nearName;
+    const QString farKey = QStringLiteral("file:") + farName;
+    ASSERT_TRUE(index.remember(nearKey, QVector<float>{1.f, 0.f}));
+    ASSERT_TRUE(index.remember(nearKey + QStringLiteral("#crop"), QVector<float>{0.f, 1.f}));
+    ASSERT_TRUE(index.remember(farKey, QVector<float>{0.2f, 0.8f}));
+
+    QVector<float> probe;
+    ASSERT_TRUE(savedLikeProbe(&index, nearKey, false, &probe));
+    EXPECT_EQ(probe, (QVector<float>{1.f, 0.f}));
+    EXPECT_TRUE(savedLikeProbe(&index, nearKey, false, nullptr));
+    ASSERT_TRUE(savedLikeProbe(&index, nearKey, true, &probe));
+    EXPECT_EQ(probe, (QVector<float>{0.f, 1.f}));
+    ASSERT_TRUE(savedLikeProbe(&index, farKey, true, &probe));
+    EXPECT_EQ(probe, (QVector<float>{0.2f, 0.8f}));
+    EXPECT_FALSE(savedLikeProbe(&index, QStringLiteral("file:missing"), false, &probe));
+    EXPECT_FALSE(savedLikeProbe(&index, QString(), true, &probe));
+
+    const SavedRankResult whole = rankSavedPictures(&index, QVector<float>{1.f, 0.f}, 0, 0);
+    EXPECT_EQ(whole.status, SavedRankStatus::Ready);
+    ASSERT_GE(whole.hits.size(), 2);
+    EXPECT_EQ(whole.hits.at(0).toMap().value(QStringLiteral("indexKey")).toString(), nearKey);
+    EXPECT_FALSE(whole.hits.at(0).toMap().value(QStringLiteral("showRectangle")).toBool());
+    EXPECT_EQ(whole.hits.at(1).toMap().value(QStringLiteral("indexKey")).toString(), farKey);
+
+    const SavedRankResult crop = rankSavedPictures(&index, QVector<float>{0.f, 1.f}, 0, 0);
+    EXPECT_EQ(crop.status, SavedRankStatus::Ready);
+    QVariantList cropHits = crop.hits;
+    pinSavedLikeChoice(&cropHits, nearKey, true);
+    ASSERT_GE(cropHits.size(), 3);
+    EXPECT_EQ(cropHits.at(0).toMap().value(QStringLiteral("indexKey")).toString(), nearKey);
+    EXPECT_TRUE(cropHits.at(0).toMap().value(QStringLiteral("showRectangle")).toBool());
+    EXPECT_EQ(cropHits.at(1).toMap().value(QStringLiteral("indexKey")).toString(), farKey);
+    EXPECT_EQ(cropHits.at(2).toMap().value(QStringLiteral("indexKey")).toString(), nearKey);
+    EXPECT_FALSE(cropHits.at(2).toMap().value(QStringLiteral("showRectangle")).toBool());
+
+    QVariantList ties;
+    QVariantMap otherRect;
+    otherRect.insert(QStringLiteral("indexKey"), farKey);
+    otherRect.insert(QStringLiteral("showRectangle"), true);
+    QVariantMap chosenRect;
+    chosenRect.insert(QStringLiteral("indexKey"), nearKey);
+    chosenRect.insert(QStringLiteral("showRectangle"), true);
+    ties.append(otherRect);
+    ties.append(chosenRect);
+    pinSavedLikeChoice(&ties, nearKey, true);
+    EXPECT_EQ(ties.at(0).toMap().value(QStringLiteral("indexKey")).toString(), nearKey);
+    EXPECT_TRUE(ties.at(0).toMap().value(QStringLiteral("showRectangle")).toBool());
+    EXPECT_EQ(ties.at(1).toMap().value(QStringLiteral("indexKey")).toString(), farKey);
+
+    QVariantList sameFile;
+    sameFile.append(chosenRect);
+    QVariantMap chosenWhole;
+    chosenWhole.insert(QStringLiteral("indexKey"), nearKey);
+    chosenWhole.insert(QStringLiteral("showRectangle"), false);
+    sameFile.append(chosenWhole);
+    pinSavedLikeChoice(&sameFile, nearKey, false);
+    EXPECT_FALSE(sameFile.at(0).toMap().value(QStringLiteral("showRectangle")).toBool());
+    EXPECT_TRUE(sameFile.at(1).toMap().value(QStringLiteral("showRectangle")).toBool());
+    pinSavedLikeChoice(&sameFile, nearKey + QStringLiteral("#crop"), true);
+    EXPECT_TRUE(sameFile.at(0).toMap().value(QStringLiteral("showRectangle")).toBool());
+}
+
 TEST(ClipRank, PastDaysDoNotIndexNewPictures)
 {
     const qint64 day = 86400000LL;

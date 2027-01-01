@@ -113,6 +113,13 @@ struct SavedRankResult {
 SavedRankResult rankSavedPictures(PictureIndex *pictures, const QVector<float> &text,
                                   qint64 startMs, qint64 endMs);
 
+// The description to compare. A rectangle card uses key + "#crop" when that
+// description is stored. Otherwise the whole picture. False when neither is stored.
+bool savedLikeProbe(PictureIndex *pictures, const QString &key, bool rectangle, QVector<float> *probe);
+
+// The chosen card stays first. Other cards keep their order.
+void pinSavedLikeChoice(QVariantList *hits, const QString &key, bool rectangle);
+
 // The service answers with the vector under "clip". That value is a JSON
 // array, or a string that holds a JSON array.
 QVector<float> clipVectorFromPredict(const QByteArray &body, bool *ok);
@@ -135,6 +142,11 @@ public:
     // include today. Earlier days use the descriptions already saved.
     // startMs and endMs of 0 leave that side open. Does not ask a recorder.
     Q_INVOKABLE void rankSaved(const QString &query, int token, qint64 startMs, qint64 endMs);
+    // Scores saved pictures against one picture that already has a description.
+    // rectangle true uses that picture's rectangle when it is stored.
+    // Same days as rankSaved. Does not ask the picture service and does not
+    // describe new pictures. The chosen picture stays in the list.
+    Q_INVOKABLE void rankSavedLike(const QString &key, bool rectangle, int token, qint64 startMs, qint64 endMs);
     // True when this search should describe pictures saved since the last index.
     Q_INVOKABLE bool indexesNewPictures(qint64 startMs, qint64 endMs) const;
     Q_INVOKABLE QString catchUpNote(int done, int total) const;

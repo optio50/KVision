@@ -57,6 +57,7 @@ Window {
     property var aiPictureDays: ({})
     property bool searchedStartSet: false
     property bool searchedEndSet: false
+    property bool likeSearch: false
     property date searchedStartDay: new Date()
     property date searchedEndDay: new Date()
 
@@ -353,6 +354,7 @@ Window {
         if (!savedSearch)
             return;
         stopRank();
+        likeSearch = false;
         savedSearch = false;
         results = [];
         selectedIndex = -1;
@@ -378,6 +380,7 @@ Window {
         batchCount = 0;
         batchGot = 0;
         busy = false;
+        likeSearch = false;
         savedSearch = true;
         results = [];
         selectedIndex = -1;
@@ -422,10 +425,51 @@ Window {
                 span = qsTr("through ") + formatDay(searchedEndDay);
             }
         }
-        var lead = span.length
-                ? qsTr("Highest ranking pictures first, %1.").arg(span)
-                : qsTr("Highest ranking pictures first.");
+        var lead = "";
+        if (likeSearch) {
+            lead = span.length
+                    ? qsTr("Pictures like the one you chose, closest first, %1.").arg(span)
+                    : qsTr("Pictures like the one you chose, closest first.");
+        } else {
+            lead = span.length
+                    ? qsTr("Highest ranking pictures first, %1.").arg(span)
+                    : qsTr("Highest ranking pictures first.");
+        }
         return lead + " " + days + " " + qsTr("Double-click to play from that time.");
+    }
+
+    function showMoreLike(index) {
+        if (!savedSearch || ranking)
+            return;
+        if (index < 0 || index >= results.length)
+            return;
+        var card = results[index];
+        var key = card.indexKey || "";
+        if (key === "") {
+            note = qsTr("This picture has no description.");
+            return;
+        }
+        var rectangle = card.showRectangle === true;
+        stopRank();
+        ranking = true;
+        rankToken = rankToken + 1;
+        likeSearch = true;
+        results = [];
+        selectedIndex = -1;
+        pinPictures = false;
+        pageFlick.contentY = 0;
+        var startMs = 0;
+        var endMs = 0;
+        if (searchedStartSet)
+            startMs = new Date(searchedStartDay.getFullYear(), searchedStartDay.getMonth(), searchedStartDay.getDate()).getTime();
+        if (searchedEndSet) {
+            var next = new Date(searchedEndDay.getFullYear(), searchedEndDay.getMonth(), searchedEndDay.getDate());
+            next.setDate(next.getDate() + 1);
+            endMs = next.getTime();
+        }
+        note = qsTr("Looking for pictures like this one.");
+        gapNote = "";
+        ClipRank.rankSavedLike(key, rectangle, rankToken, startMs, endMs);
     }
 
     function searchSaved() {
@@ -435,6 +479,7 @@ Window {
         stopRank();
         ranking = true;
         rankToken = rankToken + 1;
+        likeSearch = false;
         results = [];
         selectedIndex = -1;
         pinPictures = false;
@@ -1336,7 +1381,7 @@ Window {
             color: "#8898a6"
             font.pixelSize: 12
             wrapMode: Text.WordWrap
-            text: qsTr("Find shows the pictures already described, highest ranking first. When the chosen days include today, up to 200 pictures still waiting are described newest first, and then Find stops. A line under the list names how many are not in the search yet and the times they cover. The Find button says Find again when that list is done. A search of earlier days uses the descriptions already saved. Start and End choose the days. All searches every day. Cameras and tags are not used.")
+            text: qsTr("Find shows the pictures already described, highest ranking first. When the chosen days include today, up to 200 pictures still waiting are described newest first, and then Find stops. A line under the list names how many are not in the search yet and the times they cover. The Find button says Find again when that list is done. A search of earlier days uses the descriptions already saved. Start and End choose the days. All searches every day. Cameras and tags are not used. Right-click a picture and choose Show more like this to list pictures that look like that one, closest first, in the same days. The picture you chose stays at the top. That does not describe new pictures.")
         }
 
         ColumnLayout {
@@ -1714,6 +1759,14 @@ Window {
     Menu {
         id: pictureMenu
         property int resultIndex: -1
+        MenuItem {
+            text: qsTr("Show more like this")
+            visible: smartWindow.savedSearch
+            implicitHeight: smartWindow.savedSearch ? 22 : 0
+            height: implicitHeight
+            enabled: !smartWindow.ranking
+            onTriggered: smartWindow.showMoreLike(pictureMenu.resultIndex)
+        }
         MenuItem {
             text: qsTr("Open picture")
             onTriggered: smartWindow.openResultPicture(pictureMenu.resultIndex)

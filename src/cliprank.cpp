@@ -329,6 +329,99 @@ bool ClipRank::indexesNewPictures(qint64 startMs, qint64 endMs) const
                                          midnight.addDays(1).toMSecsSinceEpoch());
 }
 
+bool savedLikeProbe(PictureIndex *pictures, const QString &key, bool rectangle, QVector<float> *probe)
+{
+    if (!pictures || key.isEmpty())
+        return false;
+    if (rectangle) {
+        const QString cropKey = key.endsWith(QStringLiteral("#crop"))
+                                    ? key
+                                    : key + QStringLiteral("#crop");
+        QVector<float> crop;
+        if (pictures->vectorFor(cropKey, &crop) && !crop.isEmpty()) {
+            if (probe)
+                *probe = crop;
+            return true;
+        }
+    }
+    const QString wholeKey = key.endsWith(QStringLiteral("#crop"))
+                                 ? key.left(key.size() - 5)
+                                 : key;
+    QVector<float> whole;
+    if (!pictures->vectorFor(wholeKey, &whole) || whole.isEmpty())
+        return false;
+    if (probe)
+        *probe = whole;
+    return true;
+}
+
+void pinSavedLikeChoice(QVariantList *hits, const QString &key, bool rectangle)
+{
+    if (!hits || key.isEmpty())
+        return;
+    const QString wholeKey = key.endsWith(QStringLiteral("#crop")) ? key.left(key.size() - 5) : key;
+    for (int i = 0; i < hits->size(); ++i) {
+        const QVariantMap card = hits->at(i).toMap();
+        const bool cardRect = card.value(QStringLiteral("showRectangle")).toBool();
+        if (card.value(QStringLiteral("indexKey")).toString() != wholeKey || cardRect != rectangle)
+            continue;
+        if (i == 0)
+            return;
+        const QVariant chosen = hits->takeAt(i);
+        hits->prepend(chosen);
+        return;
+    }
+}
+
+void ClipRank::rankSavedLike(const QString &key, bool rectangle, int token, qint64 startMs, qint64 endMs)
+{
+    cancel();
+    m_rangeStartMs = startMs;
+    m_rangeEndMs = endMs;
+    m_savedSearch = true;
+    m_catchUp = false;
+    m_token = token;
+    m_query.clear();
+    m_paths.clear();
+    m_keys.clear();
+    m_text.clear();
+    m_scores.clear();
+    m_index = 0;
+    m_savedSinceFlush = 0;
+    if (!m_pictures) {
+        failJob(tr("This picture has no description."));
+        return;
+    }
+    QVector<float> probe;
+    if (!savedLikeProbe(m_pictures, key, rectangle, &probe)) {
+        failJob(tr("This picture has no description."));
+        return;
+    }
+    const int generation = m_generation;
+    PictureIndex *pictures = m_pictures;
+    auto text = std::make_shared<QVector<float>>(probe);
+    text->detach();
+    const QString chosenKey = key;
+    QPointer<ClipRank> self(this);
+    std::thread([self, generation, token, text, startMs, endMs, pictures, chosenKey, rectangle]() {
+        SavedRankResult result = rankSavedPictures(pictures, *text, startMs, endMs);
+        if (result.status == SavedRankStatus::Ready)
+            pinSavedLikeChoice(&result.hits, chosenKey, rectangle);
+        if (!self)
+            return;
+        QMetaObject::invokeMethod(self.data(), [self, generation, token, result]() {
+            if (!self || self->m_generation != generation)
+                return;
+            if (result.status != SavedRankStatus::Ready) {
+                self->failJob(self->savedRankReason(result.status));
+                return;
+            }
+            emit self->gapChanged(token, QString());
+            emit self->savedFinished(token, result.hits);
+        }, Qt::QueuedConnection);
+    }).detach();
+}
+
 void ClipRank::rankSaved(const QString &query, int token, qint64 startMs, qint64 endMs)
 {
     cancel();
